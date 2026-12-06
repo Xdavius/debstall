@@ -1,3 +1,27 @@
+# Debstall
+
+Debstall is Xdavius’s Debian-oriented fork of [Pacstall](https://github.com/pacstall/pacstall).
+It keeps the `pacstall` command and pacscript format. A package built by this fork
+receives APT priority `1001` for the exact version it installs.
+
+Download and review the installer, then run it on Debian:
+
+```sh
+curl -fL https://raw.githubusercontent.com/Xdavius/debstall/develop/install.sh -o install-debstall.sh
+sudo bash install-debstall.sh
+```
+
+The installer configures `pacstall -U` to update from Debstall. Add the optional
+[Debstall recipe repository](https://github.com/Xdavius/debstall-recipes) with:
+
+```sh
+pacstall -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
+```
+
+The upstream Pacstall documentation follows for reference.
+
+---
+
 <p align="center">
 <a href="https://github.com/pacstall/pacstall/releases/latest"><img src="https://img.shields.io/github/v/release/pacstall/pacstall?color=red&style=flat-square"></a>
 <a href="https://www.gnu.org/software/bash/"><img src="https://img.shields.io/badge/bash-v5-brightgreen?style=flat-square&logo" alt="Bash v5"></a>

@@ -31,7 +31,7 @@ export MAN5DIR="/usr/share/man/man5"
 export PODIR="${SCRIPTDIR}/po"
 export BASH_COMPLETION_DIR="/usr/share/bash-completion/completions"
 export FISH_COMPLETION_DIR="/usr/share/fish/vendor_completions.d"
-export REPO="https://raw.githubusercontent.com/pacstall/pacstall/master"
+export REPO="https://raw.githubusercontent.com/Xdavius/debstall/develop"
 export PACSTALL_USER=$(logname 2> /dev/null || echo "${SUDO_USER:-${USER:-$(whoami)}}")
 
 # declare verbose debug output
@@ -210,8 +210,10 @@ function fetch_scripts() {
         "build" "upgrade" "remove" "update" "query-info" "quality-assurance"
         "bwrap" "srcinfo" "manage-repo"
     )
-    rm -f "${SCRIPTDIR}/repo/pacstallrepo" > /dev/null
-    echo "${REPO/pacstall\/pacstall/pacstall\/pacstall-programs}" > "${SCRIPTDIR}/repo/pacstallrepo"
+    if [[ ! -s "${SCRIPTDIR}/repo/pacstallrepo" ]]; then
+        printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > "${SCRIPTDIR}/repo/pacstallrepo" || return 1
+    fi
+    printf '%s\n' 'Xdavius/debstall develop' > "${SCRIPTDIR}/repo/update" || return 1
     for script in "${pacstall_scripts[@]}"; do
         wget -q --show-progress -N "${REPO}/misc/scripts/${script}.sh" -P "${SCRIPTDIR}/scripts" &
     done
