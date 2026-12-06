@@ -208,7 +208,7 @@ function fetch_scripts() {
         "error-log" "add-repo" "search" "dep-tree" "version-constraints"
         "checks" "get-pacscript" "package" "package-base" "fetch-sources"
         "build" "upgrade" "remove" "update" "query-info" "quality-assurance"
-        "bwrap" "srcinfo" "manage-repo" "clean-build"
+        "bwrap" "srcinfo" "manage-repo" "clean-build" "package-groups"
     )
     if [[ ! -s "${SCRIPTDIR}/repo/pacstallrepo" ]]; then
         printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > "${SCRIPTDIR}/repo/pacstallrepo" || return 1

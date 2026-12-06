@@ -18,6 +18,27 @@ The installer configures `pacstall -U` to update from Debstall. Add the optional
 pacstall -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
 ```
 
+## Installed recipes and distribution versions
+
+In a terminal, `pacstall -L` groups installed binaries by recipe. Use
+`pacstall -L --groups` to get that view when redirecting output. Plain `-L`
+continues to print the flat list of metadata names for scripts.
+
+```sh
+pacstall -R mesa --dry-run            # Preview removing the recipe's binaries
+pacstall -R mesa --restore --dry-run  # Preview switching them back to Debian
+pacstall -R mesa --restore            # Apply the switch after reviewing APT's plan
+```
+
+Interactive removal offers restoration for a split recipe when distribution
+versions are available. For restoration, install `python3-apt` and ensure
+APT has current indexes for your Debian or Ubuntu release. Debstall restores
+all members of a recipe together. If any member lacks a distribution version
+or the transaction requires removing another package, it stops. The restore
+uses the current distribution archives, not a snapshot of the versions that
+were installed before Debstall. New installs pin only the exact Debstall
+version at priority `1001` and do not assign a negative pin to other versions.
+
 ## Experimental clean builds
 
 Build a local pacscript in a fresh Debian chroot from an x86-64 Linux system.

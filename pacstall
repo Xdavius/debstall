@@ -889,8 +889,8 @@ Commands:
         Install a package.
     ${BOLD}-S${NC}, ${BOLD}--search${NC} <package>
         Search for a package.
-    ${BOLD}-R${NC}, ${BOLD}--remove${NC} <package>
-        Remove a package.
+    ${BOLD}-R${NC}, ${BOLD}--remove${NC} <package or recipe> [--restore] [--dry-run]
+        Remove a package or recipe. Use --restore for the distribution versions.
     ${BOLD}-D${NC}, ${BOLD}--download${NC} <package>
         Download a pacscript.
     ${BOLD}-A${NC}, ${BOLD}--add-repo${NC} <repo>
@@ -899,7 +899,7 @@ Commands:
         Remove a repository.
     ${BOLD}-U${NC}, ${BOLD}--update${NC} [user] [branch]
         Update Pacstall.
-    ${BOLD}-L${NC}, ${BOLD}--list${NC}
+    ${BOLD}-L${NC}, ${BOLD}--list${NC} [--groups]
         List all installed packages.
     ${BOLD}-Lu${NC}, ${BOLD}--list-upgrades${NC}
         List upgrades for installed packages.
@@ -1146,22 +1146,32 @@ Helpful links:
             ;;
 
         -R | --remove)
-            elevate $@
-
-            if [[ -z $2 ]]; then
+            remove_packages=()
+            restore=0 dry_run=0
+            for arg in "${@:2}"; do
+                case "$arg" in
+                    --restore) restore=1 ;;
+                    --dry-run) dry_run=1 ;;
+                    -*) fancy_message error $"Invalid argument '%s'" "$arg"; exit 1 ;;
+                    *) remove_packages+=("$arg") ;;
+                esac
+            done
+            if ((${#remove_packages[@]} == 0)); then
                 fancy_message error $"You failed to specify a package"
                 exit 1
             fi
-
-            while [[ -n $2 ]]; do
-                PACKAGE=$2
-                shift
-                # shellcheck source=./misc/scripts/remove.sh
-                if ! source "$SCRIPTDIR/scripts/remove.sh"; then
-                    fancy_message error $"Failed to remove %b" "$GREEN$PACKAGE$NC"
-                fi
+            if ((restore && ${#remove_packages[@]} != 1)); then
+                fancy_message error $"Restore one recipe at a time"
+                exit 1
+            fi
+            ((dry_run)) || elevate "$@"
+            # shellcheck source=./misc/scripts/package-groups.sh
+            source "$SCRIPTDIR/scripts/package-groups.sh"
+            remove_status=0
+            for PACKAGE in "${remove_packages[@]}"; do
+                package_group_remove "$PACKAGE" "$restore" "$dry_run" || remove_status=1
             done
-            exit 0
+            exit "$remove_status"
             ;;
 
         -A | --add-repo)
@@ -1294,42 +1304,23 @@ Helpful links:
 
         -L | --list)
             shift
-            if [[ -n $* ]]; then
+            if [[ $# == 1 && $1 == --groups ]] || [[ $# == 0 && -t 1 ]]; then
+                # shellcheck source=./misc/scripts/package-groups.sh
+                source "$SCRIPTDIR/scripts/package-groups.sh"
+                package_group_list || {
+                    fancy_message error $"Nothing installed yet"
+                    exit 1
+                }
+            elif (($#)); then
                 fancy_message error $"Invalid argument '%s'" "$*"
                 exit 1
-            fi
-
-            if [[ ! -d ${METADIR} ]]; then
-                exit 1
-            fi
-
-            cd "${METADIR}" || exit 1
-            shopt -s nullglob
-            packages_installed=(*)
-            if ((${#packages_installed[@]} == 0)) && [[ -t 1 ]]; then
-                fancy_message error $"Nothing installed yet"
-                exit 1
-            elif ((${#packages_installed[@]} == 0)); then
-                exit 1
-            fi
-
-            if [[ -t 1 ]]; then
-                for pkg in "${packages_installed[@]}"; do
-                    unset _pacstall_depends _pacdeps _name _version _install_date _date _homepage _gives _remoterepo _remotebranch _maintainer _mask _upgrade 2> /dev/null
-                    source ./"${pkg}"
-                    echo -e "${BYellow}~${NC} ${BGreen}${_name}${BPurple}@${BCyan}${_version}${NC}"
-                    if [[ -n ${_gives} ]]; then
-                        echo -e "   ${BBlue}gives${NC}        : ${BOLD}${_gives}${NC}"
-                    fi
-                    echo -e "   ${BBlue}maintainer${NC}   : ${BOLD}${_maintainer:-$(dpkg-query '--showformat=${Maintainer}\n' --show "${_gives:-$_name}")}${NC}"
-                    echo -e "   ${BBlue}size${NC}         : ${BOLD}${_install_size:-unknown}${NC}"
-                    echo -e "   ${BBlue}repository${NC}   : ${BOLD}${_remoterepo:-orphan}${NC}"
-                    echo -e "   ${BBlue}install date${NC} : ${BOLD}${_date:-unknown}${NC}"
-                    if [[ ${pkg} != "${packages_installed[-1]}" ]]; then
-                        echo
-                    fi
-                done
             else
+                # Keep the flat output used by scripts and the upgrade command.
+                [[ -d $METADIR ]] || exit 1
+                cd "$METADIR" || exit 1
+                shopt -s nullglob
+                packages_installed=(*)
+                ((${#packages_installed[@]})) || exit 1
                 printf '%s\n' "${packages_installed[@]}"
             fi
             exit 0
