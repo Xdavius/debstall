@@ -885,6 +885,7 @@ A Pacstall-compatible package manager for Debian.
 Commands:
     ${BOLD}--clean-build${NC} --suite <suite> --arch <arch> [--output <dir>] <recipe.pacscript>
         Build a local recipe in a clean Debian chroot.
+        Use --debian-source to build a Debian source package or add --check to resolve its build dependencies only.
     ${BOLD}-I${NC}, ${BOLD}--install${NC} <package>
         Install a package.
     ${BOLD}-S${NC}, ${BOLD}--search${NC} <package>

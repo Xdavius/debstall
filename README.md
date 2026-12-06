@@ -59,6 +59,12 @@ must have the requested architecture (or `all`) and existing files are not
 replaced. This is a build environment for **trusted local recipes**. If the
 target suite lacks a build dependency for `i386`, the build fails in the chroot.
 
+For a recipe that delegates packaging to Debian, use `--debian-source`. Set
+`debian_source="name=version"` and `debian_source_suite` in the local pacscript.
+APT retrieves the exact source from the signed Debian archive and resolves
+binary dependencies in the target suite. Add `--check` to simulate build
+dependency installation without downloading the source archives or compiling.
+
 The upstream Pacstall project and community links are included below.
 
 ---
