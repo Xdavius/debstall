@@ -561,7 +561,7 @@ function makedeb() {
         fi
     done
     unset pre_inst_upg post_inst_upg
-    echo -e "sudo rm -f ${METADIR:?}/$pacname\nsudo rm -f /etc/apt/preferences.d/${pacname//./-}-pin" | sudo tee -a "$STAGEDIR/$pacname/DEBIAN/postrm" > /dev/null
+    printf 'sudo rm -f %s/%s\n' "${METADIR:?}" "$pacname" | sudo tee -a "$STAGEDIR/$pacname/DEBIAN/postrm" > /dev/null
     local postfile
     for postfile in {postrm,postinst,preinst,prerm}; do
         if [[ -f "$STAGEDIR/$pacname/DEBIAN/${postfile}" ]]; then
@@ -679,12 +679,6 @@ function install_deb() {
         sudo rm -rf "${STAGEDIR:?}/${pacname}"
         sudo rm -rf "${PACDIR:?}/${debname}.deb"
 
-        if ! [[ -d /etc/apt/preferences.d/ ]]; then
-            sudo mkdir -p /etc/apt/preferences.d
-        fi
-        # Prefer this exact version on its architecture without banning other versions.
-        printf 'Package: %s:any\nPin: version %s\nPin-Priority: 1001\n' "${gives:-$pacname}" "${full_version}" |
-            sudo tee "/etc/apt/preferences.d/${pacname//./-}-pin" > /dev/null || return 1
         return 0
     else
         sudo mv "$STAGEDIR/$debname.deb" "$PACDEB_DIR"

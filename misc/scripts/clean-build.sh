@@ -101,14 +101,43 @@ export HOME=/root LOGNAME=root USER=root
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 
 [[ $(dpkg --print-architecture) == "$1" ]]
-apt_options=()
-if [[ $3 == debian-source ]]; then
+target_arch=$1
+target_suite=$5
+
+get_binaries() {
+    shopt -s nullglob
+    packages=(./*.deb)
+    ((${#packages[@]})) || { printf '%s\n' 'No binary package was produced' >&2; return 1; }
+    for package in "${packages[@]}"; do
+        [[ -f $package && ! -L $package ]] || return 1
+        architecture="$(dpkg-deb -f "$package" Architecture)"
+        [[ $architecture == "$target_arch" || $architecture == all ]] || {
+            printf 'Wrong architecture for %s: %s (expected %s or all)\n' "$package" "$architecture" "$target_arch" >&2
+            return 1
+        }
+    done
+}
+
+build_debian_recipe() (
+    recipe_file=$1
+    destination=$2
+    check_only=$3
+    shift 3
+    for ancestor in "$@"; do
+        if [[ $recipe_file == "$ancestor" ]]; then
+            printf 'Circular build dependency: %s\n' "${recipe_file#/tmp/debstall-input/recipe/}" >&2
+            exit 1
+        fi
+    done
     # This mode is explicit and reads only the trusted local recipe in the chroot.
-    recipe_dir=/tmp/debstall-input/recipe
+    recipe_dir="${recipe_file%/*}"
     compatible=()
     debian_source_patches=()
+    pacbuilddeps=()
+    apt_options=()
+    unset debian_source debian_backports
     # shellcheck disable=SC1090
-    source "$recipe_dir/$2"
+    source "$recipe_file"
     if [[ ! ${debian_source:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9.+~_-]*\.dsc$ ||
           ! -f $recipe_dir/$debian_source ]]; then
         printf '%s\n' 'Set debian_source to a .dsc filename next to the recipe.' >&2
@@ -127,7 +156,7 @@ if [[ $3 == debian-source ]]; then
             esac
         done
         if ! $compatible_release; then
-            printf 'This recipe targets %s. The %s chroot is %s:%s.\n' "${compatible[*]}" "$5" "$ID" "$VERSION_CODENAME" >&2
+            printf 'This recipe targets %s. The %s chroot is %s:%s.\n' "${compatible[*]}" "$target_suite" "$ID" "$VERSION_CODENAME" >&2
             exit 1
         fi
     fi
@@ -140,8 +169,10 @@ if [[ $3 == debian-source ]]; then
         apt_options=(-t "$backports")
     fi
 
-    install -d -o nobody /tmp/debstall-source
-    cd /tmp/debstall-source
+    build_dir="$(mktemp -d /tmp/debstall-source.XXXXXXXX)"
+    chmod 755 "$build_dir"
+    chown nobody "$build_dir"
+    cd "$build_dir"
     cp -- "$recipe_dir/$debian_source" .
     package_name="$(awk '$1 == "Source:" {print $2; exit}' "$debian_source")"
     [[ $package_name =~ ^[a-z0-9][a-z0-9.+-]+$ ]] || { printf 'Invalid Source field in %s\n' "$debian_source" >&2; exit 1; }
@@ -174,19 +205,44 @@ if [[ $3 == debian-source ]]; then
         fi
         runuser -u nobody -- patch --directory=source --strip=1 --batch --forward --fuzz=0 < "$patch_path"
     done
-    if [[ -d /tmp/debstall-input/build-deps ]]; then
-        apt-get "${apt_options[@]}" -y --no-install-recommends install /tmp/debstall-input/build-deps/*.deb
+    if [[ $destination == /tmp/debstall-output ]]; then
+        if [[ -d /tmp/debstall-input/build-deps ]]; then
+            apt-get "${apt_options[@]}" -y --no-install-recommends install /tmp/debstall-input/build-deps/*.deb
+        fi
+        # Runtime validation excludes dependencies installed only for the build.
+        cp /var/lib/dpkg/status /tmp/debstall-apt-status
     fi
-    printf 'Checking %s for %s in %s (%s)\n' "$debian_source" "$1" "$5" "$VERSION_CODENAME"
+    for dependency in "${pacbuilddeps[@]}"; do
+        dependency_path="$(realpath -e -- "$recipe_dir/$dependency")" || {
+            printf 'Build dependency recipe not found: %s\n' "$dependency" >&2
+            exit 1
+        }
+        if [[ $dependency_path != /tmp/debstall-input/recipe/*.pacscript || ! -f $dependency_path ]]; then
+            printf 'Build dependency must be a pacscript inside the local recipe tree: %s\n' "$dependency" >&2
+            exit 1
+        fi
+        dependency_output="$(mktemp -d /tmp/debstall-builddep.XXXXXXXX)"
+        chmod 755 "$dependency_output"
+        printf 'Building prerequisite %s for %s\n' "$dependency" "$target_arch"
+        build_debian_recipe "$dependency_path" "$dependency_output" false "$@" "$recipe_file"
+        apt-get "${apt_options[@]}" -y --no-install-recommends install "$dependency_output/"*.deb
+    done
+    printf 'Checking %s for %s in %s (%s)\n' "$debian_source" "$target_arch" "$target_suite" "$VERSION_CODENAME"
     apt-get "${apt_options[@]}" --simulate build-dep ./source
-    if [[ $4 == true ]]; then exit 0; fi
+    if [[ $check_only == true ]]; then exit 0; fi
 
-    cp /var/lib/dpkg/status /tmp/debstall-apt-status
     apt-get "${apt_options[@]}" -y build-dep ./source
     (cd source && runuser -u nobody -- env HOME="$PWD" dpkg-buildpackage -b -us -uc)
-    install -d /tmp/debstall-output
-    mv -- ./*.deb /tmp/debstall-output/
-    cd /tmp/debstall-output
+    get_binaries
+    if [[ $destination == /tmp/debstall-output ]]; then
+        apt-get "${apt_options[@]}" -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
+    fi
+    install -d "$destination"
+    mv -- "${packages[@]}" "$destination/"
+)
+
+if [[ $3 == debian-source ]]; then
+    build_debian_recipe "/tmp/debstall-input/recipe/$2" /tmp/debstall-output "$4"
 else
     # The SPDX data package is missing from some Debian suites (including trixie).
     if apt-cache show spdx-licenses >/dev/null 2>&1; then
@@ -204,19 +260,9 @@ else
     cp /var/lib/dpkg/status /tmp/debstall-apt-status
     # The entire client already runs in the isolated rootfs.
     debstall -P -B -Ns -I "/tmp/debstall-input/recipe/$2" </dev/null
+    get_binaries
+    apt-get -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
 fi
-shopt -s nullglob
-packages=(./*.deb)
-((${#packages[@]})) || { printf '%s\n' 'No binary package was produced' >&2; exit 1; }
-for package in "${packages[@]}"; do
-    [[ -f $package && ! -L $package ]] || exit 1
-    architecture="$(dpkg-deb -f "$package" Architecture)"
-    [[ $architecture == "$1" || $architecture == all ]] || {
-        printf 'Wrong architecture for %s: %s (expected %s or all)\n' "$package" "$architecture" "$1" >&2
-        exit 1
-    }
-done
-apt-get "${apt_options[@]}" -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
 RUN
 
 deps='sudo,wget,unzip,git,zstd,iputils-ping,aptitude,jq,distro-info-data,gettext,curl,ca-certificates,procps'

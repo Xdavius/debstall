@@ -36,8 +36,9 @@ APT has current indexes for your Debian or Ubuntu release. Debstall restores
 all members of a recipe together. If any member lacks a distribution version
 or the transaction requires removing another package, it stops. The restore
 uses the current distribution archives, not a snapshot of the versions that
-were installed before Debstall. New installs pin only the exact Debstall
-version at priority `1001` and do not assign a negative pin to other versions.
+were installed before Debstall. APT uses its normal version selection for
+new Debstall installs. Existing Debstall pins can still affect APT until the
+associated packages are replaced or restored, or the preferences are removed.
 
 ## Experimental clean builds
 
@@ -76,6 +77,14 @@ Use `--with-debs DIRECTORY` to install trusted local `.deb` prerequisites in
 the clean chroot before resolving the patched source's dependencies. Pass
 packages built for the target architecture. This also applies during
 `--check`, so APT can check the source against those packages.
+
+Use `pacbuilddeps=("path/to/recipe.pacscript")` in a local Debian source recipe
+to build its prerequisites in the same chroot, including during `--check`.
+Paths are relative to the declaring recipe and must stay within the copied
+recipe tree. Debstall installs the prerequisite outputs in the chroot and
+exports only the requested recipe's binaries. Its runtime installation check
+uses the package state from before these build-only prerequisites were installed.
+The normal install command uses `pacdeps` for runtime recipe dependencies.
 
 The upstream Pacstall project and community links are included below.
 

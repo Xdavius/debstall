@@ -163,11 +163,9 @@ function package_group_remove() {
     fi
     ((dry_run)) && return 0
     [[ ${DISABLE_PROMPTS:-no} != yes ]] || confirmation=(-y)
-    # The generated postrm clears each Pacstall record and pin after dpkg has
-    # replaced or removed the old package. Keep them intact before that point.
+    # Keep records and any legacy pins until dpkg has replaced or removed the old package.
     sudo apt-get "${confirmation[@]}" "${command[@]}" || return 1
-    # Older packages may lack the cleanup hook. Remove leftover files only
-    # for records whose Pacstall version is no longer installed.
+    # Clean up any remaining metadata and legacy pins for packages APT replaced or removed.
     members="$(package_group_members)" || return 1
     while IFS=$'\t' read -r base id spec version; do
         [[ -n $id ]] || continue
