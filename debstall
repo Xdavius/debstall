@@ -589,7 +589,7 @@ function is_package_installed() {
         if [[ ${line} == "${input}" ]]; then
             return 0
         fi
-    done < <(pacstall -L)
+    done < <(debstall -L)
     { ignore_stack=true; return 1; }
 }
 
@@ -655,7 +655,7 @@ function getMasks() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local pkgs pkg
     local -n masks="${1}"
-    mapfile -t pkgs < <(pacstall -L 2> /dev/null)
+    mapfile -t pkgs < <(debstall -L 2> /dev/null)
     if ((${#pkgs[@]} == 0)); then
         return 0
     fi
@@ -671,7 +671,7 @@ function getMasks() {
 function getMasks_offending_pkg() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local the_name="${1}" pkgs
-    mapfile -t pkgs < <(pacstall -L)
+    mapfile -t pkgs < <(debstall -L)
     if ((${#pkgs[@]} == 0)); then
         return 0
     fi
@@ -852,7 +852,7 @@ function elevate() {
             PACSTALL_TMPDIR="$PACSTALL_TMPDIR" NO_COLOR="$NO_COLOR" SUDO_USER="${SUDO_USER}" \
             DISABLE_PROMPTS="$DISABLE_PROMPTS" PACSTALL_ELEVATED=true \
             PACSTALL_XTRACELOG="${PACSTALL_XTRACELOG}" PACSTALL_XTRACEFD="${PACSTALL_XTRACEFD}" \
-            pacstall $debug $keep $build $nocheck $quiet $nosandbox $@
+            debstall $debug $keep $build $nocheck $quiet $nosandbox $@
         exit_code=$?
         if [[ -n ${debug} && -n ${PACSTALL_XTRACELOG} && -n ${PACSTALL_XTRACEFD} ]]; then
             set +x
@@ -878,9 +878,9 @@ while [[ $1 != "--" ]]; do
             ;;
 
         -h | --help)
-            echo -e "Usage: pacstall [-x] [-h] {-I,-S,-R,-D,-A,-Rr,-U,-L,-Lu,-Up,-Qa,-Sd,-Si,-Ci,-M,-T,-V} [-P] [-K] [-B] [-Nc] [-Q] [-Ns]
+            echo -e "Usage: debstall [-x] [-h] {-I,-S,-R,-D,-A,-Rr,-U,-L,-Lu,-Up,-Qa,-Sd,-Si,-Ci,-M,-T,-V} [-P] [-K] [-B] [-Nc] [-Q] [-Ns]
 
-An AUR inspired package manager for Ubuntu.
+A Pacstall-compatible package manager for Debian.
 
 Commands:
     ${BOLD}--clean-build${NC} --suite <suite> --arch <arch> [--output <dir>] <recipe.pacscript>
@@ -898,7 +898,7 @@ Commands:
     ${BOLD}-Rr${NC}, ${BOLD}--remove-repo${NC} <repo>
         Remove a repository.
     ${BOLD}-U${NC}, ${BOLD}--update${NC} [user] [branch]
-        Update Pacstall.
+        Update Debstall.
     ${BOLD}-L${NC}, ${BOLD}--list${NC} [--groups]
         List all installed packages.
     ${BOLD}-Lu${NC}, ${BOLD}--list-upgrades${NC}
@@ -939,11 +939,11 @@ Options:
         Build the package without bwrap.
 
 Helpful links:
-    ${BOLD}https://github.com/pacstall/pacstall${NC}
+    ${BOLD}https://github.com/Xdavius/debstall${NC}
         Official Pacstall GitHub page.
     ${BOLD}https://github.com/pacstall/pacstall-programs/issues${NC}
         If you find a broken package, create an issue here.
-    ${BOLD}https://github.com/pacstall/pacstall/releases/latest${NC}
+    ${BOLD}https://github.com/Xdavius/debstall/releases${NC}
         Link to the latest release of Pacstall."
             exit 0
             ;;
@@ -1043,7 +1043,7 @@ Helpful links:
                     if [[ ! -e "$SCRIPTDIR/repo/" ]]; then
                         sudo mkdir -p "$SCRIPTDIR/repo"
                         sudo touch "$SCRIPTDIR/repo/pacstallrepo"
-                        pacstall -A
+                        debstall -A
                     fi
 
                     check_url "https://github.com" 2> /dev/null || check_url "https://gitlab.com" 2> /dev/null || {
@@ -1065,7 +1065,7 @@ Helpful links:
                     # shellcheck source=./misc/scripts/get-pacscript.sh
                     if ! source "$SCRIPTDIR/scripts/get-pacscript.sh"; then
                         fancy_message error $"Failed to download the %b pacscript" "$GREEN$PACKAGE$NC"
-                        suggested_solution $"Confirm that the package exists by running '%b'" "${UCyan}pacstall -S $PACKAGE${NC}" -- $"Check your internet connection"
+                        suggested_solution $"Confirm that the package exists by running '%b'" "${UCyan}debstall -S $PACKAGE${NC}" -- $"Check your internet connection"
                         continue
                     fi
                 fi
@@ -1192,7 +1192,7 @@ Helpful links:
                 exit 0
             else
                 fancy_message error $"You failed to specify a repo to add"
-                suggested_solution $"Add a repository in the following format:" -- "'${UCyan}pacstall -A https://github.com/username/repository-name${NC}'" -- $"Consult the pacstall man page by running '%b', and searching for the term '%b'" "${UCyan}man pacstall${NC}" "${UPurple}-A${NC}"
+                suggested_solution $"Add a repository in the following format:" -- "'${UCyan}debstall -A https://github.com/username/repository-name${NC}'" -- $"Consult the pacstall man page by running '%b', and searching for the term '%b'" "${UCyan}man debstall${NC}" "${UPurple}-A${NC}"
                 exit 1
             fi
             ;;
@@ -1215,7 +1215,7 @@ Helpful links:
                 exit 0
             else
                 fancy_message error $"You failed to specify a repo to remove"
-                suggested_solution $"Remove a repository in the following format:" -- "'${UCyan}pacstall -A https://github.com/username/repository-name${NC}'" -- $"Consult the pacstall man page by running '%b', and searching for the term '%b'" "${UCyan}man pacstall${NC}" "${UPurple}-Rr${NC}"
+                suggested_solution $"Remove a repository in the following format:" -- "'${UCyan}debstall -A https://github.com/username/repository-name${NC}'" -- $"Consult the pacstall man page by running '%b', and searching for the term '%b'" "${UCyan}man debstall${NC}" "${UPurple}-Rr${NC}"
                 exit 1
             fi
             ;;
@@ -1234,72 +1234,58 @@ Helpful links:
             ;;
 
         -U | --update)
-            elevate $@
+            elevate "$@"
 
-            if ! is_apt_package_installed "pacstall"; then
-                # If the input is `.`, is a directory, and there is no other input
-                if [[ $2 == "." && -d $2 && -z $3 ]]; then
-                    cd "${2}"
-                    if ! git -C . rev-parse 2> /dev/null; then
-                        fancy_message error $"%s is not a git repository" "$PWD"
-                        exit 1
-                    fi
-                    mapfile -d":" GIT_USER < <(git remote get-url origin)
-                    USERNAME="${GIT_USER[1]%%/*}"
-                    BRANCH="$(git rev-parse --abbrev-ref HEAD 2> /dev/null)"
-                else
-                    USERNAME="$2"
-                    BRANCH="$3"
-                fi
-                # This stuff gives the ability for persistent updates
-                if [[ -z $BRANCH && -z $USERNAME ]]; then
-                    if [[ -f "$SCRIPTDIR/repo/update" ]]; then
-                        remote="$(< "$SCRIPTDIR/repo/update")"
-                        USERNAME="${remote%% *}"
-                        BRANCH="${remote##* }"
-                    else
-                        USERNAME="pacstall"
-                        BRANCH="master"
-                    fi
-                fi
-                if [[ -z $BRANCH ]]; then
-                    if [[ $USERNAME == *":"* ]]; then
-                        BRANCH="${USERNAME#*:}"
-                        USERNAME="${USERNAME%:*}"
-                    else
-                        BRANCH="master"
-                    fi
-                fi
-
-                check_url "https://github.com" 2> /dev/null || check_url "https://gitlab.com" 2> /dev/null || {
-                    fancy_message error $"Could not connect to the internet"
-                    suggested_solution $"Confirm that the URLs '%b' or '%b' are accessible" "${UGreen}https://github.com${NC}" "${UGreen}https://gitlab.com${NC}"
-                    exit 1
-                }
-
-                UPDATE_REPOSITORY="${USERNAME}"
-                if [[ ${UPDATE_REPOSITORY} != */* ]]; then
-                    UPDATE_REPOSITORY+="/pacstall"
-                fi
-                UPDATE_URL="https://raw.githubusercontent.com/${UPDATE_REPOSITORY}/${BRANCH}"
-
-                if curl --output /dev/null --silent --head --fail "${UPDATE_URL}/pyproject.toml" || curl --output /dev/null --silent --head --fail "${UPDATE_URL}/Cargo.toml"; then
-                    fancy_message error $"The repository you are trying to upgrade to contains a version of pacstall that cannot be updated from %b" "$(pacstall -V)"
-                    fancy_message error $"Visit %s for more information on how to reinstall. Most packages will also need to be reinstalled" "https://github.com/${UPDATE_REPOSITORY}/tree/${BRANCH}"
-                    exit 1
-                fi
-                if ! sudo wget -q -N "${UPDATE_URL}/misc/scripts/update.sh" -P "$SCRIPTDIR/scripts" 2> /dev/null; then
-                    fancy_message error $"Could not download %s" "${UPDATE_URL}/misc/scripts/update.sh"
-                    exit 1
-                fi
-                # shellcheck source=./misc/scripts/update.sh
-                source "$SCRIPTDIR/scripts/update.sh"
-                exit 0
-            else
-                fancy_message error $"Pacstall was installed from a %s, and cannot be updated with this command" ".deb"
-                suggested_solution $"Install the latest %b from the %b repository" ".deb" "PPR" -- $"Install the latest %b with the command '%b'" "pacscript" "${GREEN}pacstall -I pacstall${NC}"
+            if is_apt_package_installed debstall; then
+                fancy_message error $"Debstall was installed from a .deb. Update it with APT."
                 exit 1
             fi
+            if [[ ${2:-} == . && -z ${3:-} ]]; then
+                if [[ ! -x ./debstall || ! -f ./misc/scripts/update.sh ]]; then
+                    fancy_message error $"Run this command from a Debstall checkout."
+                    exit 1
+                fi
+                GIT_USER=local
+                # shellcheck source=./misc/scripts/update.sh
+                source ./misc/scripts/update.sh
+                exit 0
+            fi
+            if (($# > 3)); then
+                fancy_message error $"Invalid argument '%s'" "$*"
+                exit 1
+            fi
+
+            USERNAME="${2:-}"
+            BRANCH="${3:-}"
+            if [[ -z $USERNAME && -r $SCRIPTDIR/repo/update ]]; then
+                read -r USERNAME BRANCH < "$SCRIPTDIR/repo/update"
+            fi
+            if [[ -z $BRANCH && $USERNAME == *:* ]]; then
+                BRANCH="${USERNAME#*:}"
+                USERNAME="${USERNAME%%:*}"
+            fi
+            USERNAME="${USERNAME:-Xdavius/debstall}"
+            BRANCH="${BRANCH:-develop}"
+            if [[ $USERNAME != */* ]]; then USERNAME+="/debstall"; fi
+            if [[ ! $USERNAME =~ ^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$ ||
+                  ! $BRANCH =~ ^[a-zA-Z0-9._/-]+$ || $BRANCH == *..* ]]; then
+                fancy_message error $"Invalid update repository or branch"
+                exit 1
+            fi
+            UPDATE_URL="https://raw.githubusercontent.com/${USERNAME}/${BRANCH}"
+            if ! curl -fsS --head "$UPDATE_URL/debstall" >/dev/null; then
+                fancy_message error $"No Debstall executable found at %s" "$UPDATE_URL"
+                exit 1
+            fi
+            update_script="$(mktemp)" || exit 1
+            if ! curl -fsSL "$UPDATE_URL/misc/scripts/update.sh" -o "$update_script"; then
+                rm -f -- "$update_script"
+                fancy_message error $"Could not download %s" "$UPDATE_URL/misc/scripts/update.sh"
+                exit 1
+            fi
+            # The updater may terminate the current process with exit.
+            (trap 'rm -f -- "$update_script"' EXIT; source "$update_script")
+            exit $?
             ;;
 
         -L | --list)
@@ -1355,7 +1341,7 @@ Helpful links:
                 # shellcheck source=./misc/scripts/get-pacscript.sh
                 if ! source "$SCRIPTDIR/scripts/get-pacscript.sh"; then
                     fancy_message error $"Failed to download the %b pacscript" "$GREEN$PACKAGE$NC"
-                    suggested_solution $"Confirm that the package exists by running '%b'" "${UCyan}pacstall -S $PACKAGE${NC}" -- $"Check your internet connection"
+                    suggested_solution $"Confirm that the package exists by running '%b'" "${UCyan}debstall -S $PACKAGE${NC}" -- $"Check your internet connection"
                     continue
                 fi
 
@@ -1478,7 +1464,7 @@ Helpful links:
             ;;
 
         *)
-            pacstall -h
+            debstall -h
             exit 3
             ;;
     esac

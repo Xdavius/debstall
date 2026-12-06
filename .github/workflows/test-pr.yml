@@ -31,14 +31,13 @@ jobs:
       - name: Setup Pacstall
         run: |
           echo N | sudo ./install.sh
-          sudo sed -i 's/ignore_stack=false/ignore_stack=true/g' /usr/bin/pacstall
-          pacstall -U ${{ github.event.pull_request.user.login }}:${{ github.event.pull_request.head.sha }}
+          sudo sed -i 's/ignore_stack=false/ignore_stack=true/g' /usr/bin/debstall
           ls -lad /tmp/pacstall
       - name: Run tests
         run: |
           echo "Installing neofetch"
-          pacstall -PI neofetch
+          debstall -PI neofetch
           echo "Installing deb package"
-          pacstall -PI brave-browser-beta-deb
+          debstall -PI brave-browser-beta-deb
           echo "Testing removal"
-          pacstall -PR neofetch
+          debstall -PR neofetch

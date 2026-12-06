@@ -82,4 +82,4 @@ cmd="-I"
 [[ $KEEP ]] && cmd+="K"
 ((PACSTALL_INSTALL == 0)) && cmd+="B"
 [[ $NOSANDBOX ]] && cmd+="Ns"
-pacstall ${precmd} "$cmd" "$inst" || exit 1
+debstall ${precmd} "$cmd" "$inst" || exit 1

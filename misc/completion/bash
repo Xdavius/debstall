@@ -21,7 +21,7 @@
 # You should have received a copy of the GNU General Public License
 # along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
 
-_pacstall_get_repo_urls() {
+_debstall_get_repo_urls() {
     local part split
     while read -r part; do
         if [[ -n $ZSH_NAME ]]; then
@@ -46,7 +46,7 @@ _pacstall_get_repo_urls() {
     done < /usr/share/pacstall/repo/pacstallrepo
 }
 
-_pacstall() {
+_debstall() {
     cur=${COMP_WORDS[COMP_CWORD]}
     prev=${COMP_WORDS[1]}
 
@@ -63,12 +63,12 @@ _pacstall() {
             ;;
 
         -?(P)S?(P) | --search)
-            COMPREPLY=($(compgen -W "$(xargs -I{} echo "{}/packagelist" < <(_pacstall_get_repo_urls) | xargs -n 1 curl -s | sort -u)" -- "$cur"))
+            COMPREPLY=($(compgen -W "$(xargs -I{} echo "{}/packagelist" < <(_debstall_get_repo_urls) | xargs -n 1 curl -s | sort -u)" -- "$cur"))
             return
             ;;
 
         -?(P)I?(P) | -?(K)I?(K) | -?(PK)I?(PK) | -?(KP)I?(KP) | -?(B)I?(B) | -?(BP)I?(BP) | -?(BK)I?(BK) | -?(BPK)I?(BPK) | -?(BKP)I?(BKP) | -?(PBK)I?(PBK) | -?(KBP)I?(KBP) | -?(PKB)I?(PKB) | -?(KPB)I?(KPB) | --install)
-            COMPREPLY=($(compgen -W "$(xargs -I{} echo "{}/packagelist" < <(_pacstall_get_repo_urls) | xargs -n 1 curl -s | sort -u)" -- "$cur"))
+            COMPREPLY=($(compgen -W "$(xargs -I{} echo "{}/packagelist" < <(_debstall_get_repo_urls) | xargs -n 1 curl -s | sort -u)" -- "$cur"))
             return
             ;;
 
@@ -83,7 +83,7 @@ _pacstall() {
             ;;
 
         -?(P)D?(P) | --download)
-            COMPREPLY=($(compgen -W "$(xargs -I{} echo "{}/packagelist" < <(_pacstall_get_repo_urls) | xargs -n 1 curl -s | sort -u)" -- "$cur"))
+            COMPREPLY=($(compgen -W "$(xargs -I{} echo "{}/packagelist" < <(_debstall_get_repo_urls) | xargs -n 1 curl -s | sort -u)" -- "$cur"))
             return
             ;;
 
@@ -178,5 +178,5 @@ _pacstall() {
             return
             ;;
     esac
-} && complete -o filenames -o bashdefault -F _pacstall pacstall
+} && complete -o filenames -o bashdefault -F _debstall debstall
 # vim:set ft=sh ts=4 sw=4 et:

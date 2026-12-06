@@ -32,6 +32,19 @@ export PODIR="${SCRIPTDIR}/po"
 export BASH_COMPLETION_DIR="/usr/share/bash-completion/completions"
 export FISH_COMPLETION_DIR="/usr/share/fish/vendor_completions.d"
 export REPO="https://raw.githubusercontent.com/Xdavius/debstall/develop"
+update_channel='Xdavius/debstall develop'
+updating=false
+installer_dir=''
+if [[ -f ${BASH_SOURCE[0]:-} ]]; then
+    installer_dir="$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")"
+fi
+if [[ ${1:-} == --update ]]; then
+    updating=true
+    REPO="${2:?Missing update source}"
+    update_channel="${3:-}"
+elif [[ -n $installer_dir && -x $installer_dir/debstall && -f $installer_dir/misc/po/LINGUAS ]]; then
+    REPO="file://$installer_dir"
+fi
 export PACSTALL_USER=$(logname 2> /dev/null || echo "${SUDO_USER:-${USER:-$(whoami)}}")
 
 # declare verbose debug output
@@ -117,6 +130,20 @@ function pre_check() {
         fancy_message warn "Reading input from pipe"
     fi
 
+    migrate_legacy=false
+    if [[ -e /usr/bin/pacstall || -L /usr/bin/pacstall ]]; then
+        local previous_channel=''
+        if [[ -r $SCRIPTDIR/repo/update ]]; then
+            previous_channel="$(< "$SCRIPTDIR/repo/update")"
+        fi
+        if dpkg-query -S /usr/bin/pacstall >/dev/null 2>&1 ||
+            [[ $previous_channel != 'Xdavius/debstall '* && $previous_channel != 'Xdavius/pacstall '* && $previous_channel != 'Xdavius '* ]]; then
+            fancy_message error 'An independent Pacstall installation uses the same runtime directories. Debstall cannot install over it.'
+            return 1
+        fi
+        migrate_legacy=true
+    fi
+
     if ! command -v apt &> /dev/null; then
         fancy_message error "apt could not be found"
         return 1
@@ -153,14 +180,14 @@ function install_deps() {
         "jq" "distro-info-data" "spdx-licenses" "gettext"
         "curl" "iputils-ping" "ca-certificates"
     )
-    echo -ne "Do you want to install axel (faster downloads)? [${BGreen}Y${NC}/${RED}n${NC}] "
-    read -r reply <&0
-    case "$reply" in
-        N* | n*) ;;
-        *)
-            pacstall_deps+=("axel")
-            ;;
-    esac
+    if ! $updating; then
+        echo -ne "Do you want to install axel (faster downloads)? [${BGreen}Y${NC}/${RED}n${NC}] "
+        read -r reply <&0
+        case "$reply" in
+            N* | n*) ;;
+            *) pacstall_deps+=("axel") ;;
+        esac
+    fi
 
     for pkg in "${pacstall_deps[@]}"; do
         if ! dpkg -s "${pkg}" > /dev/null 2>&1; then
@@ -185,10 +212,24 @@ function install_deps() {
     fi
 }
 
+function fetch_client_file() {
+    if [[ $REPO == file://* ]]; then
+        cp -- "${REPO#file://}/$1" "$2"
+    else
+        curl -fsSL -- "$REPO/$1" -o "$2"
+    fi
+}
+
 function fetch_i18n() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Fetching translation list"
-    mapfile -t linguas < <(wget -qO- "${REPO}/misc/po/LINGUAS") || return 1
+    local list
+    list="$(mktemp)" || return 1
+    if ! fetch_client_file misc/po/LINGUAS "$list"; then
+        rm -f -- "$list"
+        return 1
+    fi
+    mapfile -t linguas < "$list"
+    rm -f -- "$list"
 }
 
 function build_dirs() {
@@ -201,32 +242,53 @@ function build_dirs() {
     done
 }
 
-function fetch_scripts() {
+function fetch_scripts() (
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    fancy_message info "Pulling scripts from GitHub"
-    pacstall_scripts=(
+    fancy_message info "Preparing Debstall files"
+    local staging script lang pid failed=0
+    local -a pids=() pacstall_scripts=(
         "error-log" "add-repo" "search" "dep-tree" "version-constraints"
         "checks" "get-pacscript" "package" "package-base" "fetch-sources"
         "build" "upgrade" "remove" "update" "query-info" "quality-assurance"
         "bwrap" "srcinfo" "manage-repo" "clean-build" "package-groups"
     )
-    if [[ ! -s "${SCRIPTDIR}/repo/pacstallrepo" ]]; then
-        printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > "${SCRIPTDIR}/repo/pacstallrepo" || return 1
-    fi
-    printf '%s\n' 'Xdavius/debstall develop' > "${SCRIPTDIR}/repo/update" || return 1
+    staging="$(mktemp -d)" || return 1
+    trap 'rm -rf -- "$staging"' EXIT
+    mkdir -p "$staging/scripts" "$staging/po" || return 1
     for script in "${pacstall_scripts[@]}"; do
-        wget -q --show-progress -N "${REPO}/misc/scripts/${script}.sh" -P "${SCRIPTDIR}/scripts" &
+        fetch_client_file "misc/scripts/$script.sh" "$staging/scripts/$script.sh" &
+        pids+=("$!")
     done
     for lang in "${linguas[@]}"; do
-        wget -q --show-progress -N "${REPO}/misc/po/${lang}.po" -P "${PODIR}" &
+        fetch_client_file "misc/po/$lang.po" "$staging/po/$lang.po" &
+        pids+=("$!")
     done
-    wget -q --show-progress --progress=bar:force -O "/usr/bin/pacstall" "${REPO}/pacstall" &
-    wget -q --show-progress --progress=bar:force -O "${MAN8DIR}/pacstall.8" "${REPO}/misc/man/pacstall.8" &
-    wget -q --show-progress --progress=bar:force -O "${MAN5DIR}/pacstall.5" "${REPO}/misc/man/pacstall.5" &
-    wget -q --show-progress --progress=bar:force -O "${BASH_COMPLETION_DIR}/pacstall" "${REPO}/misc/completion/bash" &
-    wget -q --show-progress --progress=bar:force -O "${FISH_COMPLETION_DIR}/pacstall.fish" "${REPO}/misc/completion/fish" &
-    wait
-}
+    fetch_client_file debstall "$staging/debstall" & pids+=("$!")
+    fetch_client_file misc/man/debstall.8 "$staging/debstall.8" & pids+=("$!")
+    fetch_client_file misc/man/debstall.5 "$staging/debstall.5" & pids+=("$!")
+    fetch_client_file misc/completion/bash "$staging/debstall-bash" & pids+=("$!")
+    fetch_client_file misc/completion/fish "$staging/debstall.fish" & pids+=("$!")
+    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    ((failed == 0)) || return 1
+    bash -n "$staging/debstall" || return 1
+
+    install -m755 -t "$SCRIPTDIR/scripts" "$staging/scripts/"*.sh || return 1
+    if ((${#linguas[@]})); then
+        install -m644 -t "$PODIR" "$staging/po/"*.po || return 1
+    fi
+    install -m644 "$staging/debstall.8" "$MAN8DIR/debstall.8" || return 1
+    install -m644 "$staging/debstall.5" "$MAN5DIR/debstall.5" || return 1
+    install -m644 "$staging/debstall-bash" "$BASH_COMPLETION_DIR/debstall" || return 1
+    install -m644 "$staging/debstall.fish" "$FISH_COMPLETION_DIR/debstall.fish" || return 1
+    install -m755 "$staging/debstall" /usr/bin/debstall || return 1
+
+    if [[ ! -s $SCRIPTDIR/repo/pacstallrepo ]]; then
+        printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > "$SCRIPTDIR/repo/pacstallrepo" || return 1
+    fi
+    if [[ -n $update_channel || ! -s $SCRIPTDIR/repo/update ]]; then
+        printf '%s\n' "${update_channel:-Xdavius/debstall develop}" > "$SCRIPTDIR/repo/update" || return 1
+    fi
+)
 
 function build_i18n() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
@@ -239,23 +301,23 @@ function build_i18n() {
 function build_man() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Building manpages"
-    gzip --force -9n "${MAN8DIR}/pacstall.8" || return 1
-    gzip --force -9n "${MAN5DIR}/pacstall.5" || return 1
+    gzip --force -9n "${MAN8DIR}/debstall.8" || return 1
+    gzip --force -9n "${MAN5DIR}/debstall.5" || return 1
 }
 
 function set_exec() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Making scripts executable"
-    chmod +x "/usr/bin/pacstall" || return 1
+    chmod +x "/usr/bin/debstall" || return 1
     chmod +x "${SCRIPTDIR}/scripts/"* || return 1
 }
 
 function run_install() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     set_colors
-    ((EUID != 0)) && { fancy_message error "Must be root to install Pacstall!"; ignore_stack=true; exit 1; }
+    ((EUID != 0)) && { fancy_message error "Must be root to install Debstall!"; ignore_stack=true; exit 1; }
     pre_check || return 1
-    echo -e "${PACYELLOW}┌────────────────────────┐\n│   ${PACCYAN}Pacstall Installer${PACYELLOW}   │\n└────────────────────────┘${NC}\n"
+    echo -e "${PACYELLOW}┌────────────────────────┐\n│   ${PACCYAN}Debstall Installer${PACYELLOW}   │\n└────────────────────────┘${NC}\n"
     pre_update || return 1
     install_deps || return 1
     fetch_i18n || return 1
@@ -264,6 +326,11 @@ function run_install() {
     build_i18n || return 1
     build_man || return 1
     set_exec || return 1
+    if $migrate_legacy; then
+        rm -f -- /usr/bin/pacstall "$MAN8DIR/pacstall.8.gz" "$MAN5DIR/pacstall.5.gz" \
+            "$BASH_COMPLETION_DIR/pacstall" "$FISH_COMPLETION_DIR/pacstall.fish" || return 1
+    fi
+    fancy_message info 'Debstall is available as debstall.'
     fancy_message info "Installation complete"
 }
 

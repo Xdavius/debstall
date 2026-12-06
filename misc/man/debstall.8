@@ -18,45 +18,43 @@
 .hy
 .SH NAME
 .PP
-Pacstall - The AUR for Ubuntu
+Debstall - a Pacstall-compatible package manager for Debian
 .SH SYNOPSIS
 .PP
-\f[B]pacstall -V\f[R]
+\f[B]debstall -V\f[R]
 .PP
-\f[B]pacstall\f[R] [\f[B]-x\f[R]] [\f[B]-P -K -B -Q -Nc -Ns\f[R]]
+\f[B]debstall\f[R] [\f[B]-x\f[R]] [\f[B]-P -K -B -Q -Nc -Ns\f[R]]
 \f[B]-I\f[R] \f[I]package\f[R] \&...
 .PP
-\f[B]pacstall\f[R] [\f[B]-S -Sd\f[R]] \f[I]term\f[R]
+\f[B]debstall\f[R] [\f[B]-S -Sd\f[R]] \f[I]term\f[R]
 .PP
-\f[B]pacstall -Si\f[R] \f[I]package\f[R]
+\f[B]debstall -Si\f[R] \f[I]package\f[R]
 .PP
-\f[B]pacstall\f[R] [\f[B]-P\f[R]] \f[B]-R\f[R] \f[I]package\f[R] \&...
+\f[B]debstall\f[R] [\f[B]-P\f[R]] \f[B]-R\f[R] \f[I]package\f[R] \&...
 .PP
-\f[B]pacstall -D\f[R] \f[I]package\f[R] \&...
+\f[B]debstall -D\f[R] \f[I]package\f[R] \&...
 .PP
-\f[B]pacstall -A\f[R] \f[I]repository\f[R]
+\f[B]debstall -A\f[R] \f[I]repository\f[R]
 .PP
-\f[B]pacstall -Rr\f[R] \f[I]repository\f[R]
+\f[B]debstall -Rr\f[R] \f[I]repository\f[R]
 .PP
-\f[B]pacstall -U\f[R] [\f[I]username branch\f[R]]
+\f[B]debstall -U\f[R] [\f[I]username branch\f[R]]
 .PP
-\f[B]pacstall\f[R] [\f[B]-L -Lu\f[R]]
+\f[B]debstall\f[R] [\f[B]-L -Lu\f[R]]
 .PP
-\f[B]pacstall\f[R] [\f[B]-P -K\f[R]] \f[B]-Up\f[R]
+\f[B]debstall\f[R] [\f[B]-P -K\f[R]] \f[B]-Up\f[R]
 .PP
-\f[B]pacstall -M\f[R] \f[I]package\f[R] [\f[B]hold unhold\f[R]]
+\f[B]debstall -M\f[R] \f[I]package\f[R] [\f[B]hold unhold\f[R]]
 .PP
-\f[B]pacstall -Ci\f[R] \f[I]package\f[R] [\f[I]key\f[R]]
+\f[B]debstall -Ci\f[R] \f[I]package\f[R] [\f[I]key\f[R]]
 .PP
-\f[B]pacstall -Qa\f[R]
+\f[B]debstall -Qa\f[R]
 \f[I]package\f[R]#\f[I]number\f[R](\[at]*metalink*)
 .PP
-\f[B]pacstall -T\f[R] \f[I]package\f[R]
+\f[B]debstall -T\f[R] \f[I]package\f[R]
 .SH DESCRIPTION
 .PP
-Pacstall is the AUR Ubuntu wishes it had.
-It takes the AUR and puts a spin on it, making it easier to install
-programs without scouring github repositories and the likes.
+Debstall builds and installs Debian packages from Pacstall recipes.
 .SH OPTIONS
 .TP
 \f[B]-h\f[R], \f[B]--help\f[R]
@@ -70,8 +68,8 @@ following repository providers: \f[I]github:\f[R], \f[I]gitlab:\f[R],
 Other git providers may use a direct link.
 These must be added beforehand to the repository list with
 \f[B]-A\f[R]/\f[B]\[en]add-repo\f[R].
-If multiple repositories are enabled, \f[B]pacstall\f[R] will default to
-\f[B]pacstall/pacstall-programs\f[R], but you can still choose to
+If multiple repositories are enabled, \f[B]debstall\f[R] will default to
+\f[B]debstall/pacstall-programs\f[R], but you can still choose to
 install from another repository.
 You can also specify a local pacscript by including the `.pacscript'
 suffix.
@@ -79,13 +77,13 @@ The following are valid examples of the \f[B]-I\f[R] flag:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -I neofetch\f[R] # Install \f[B]neofetch\f[R]
+$ \f[B]debstall -I neofetch\f[R] # Install \f[B]neofetch\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -I\f[R]
+$ \f[B]debstall -I\f[R]
 \[lq]\f[B]alacritty\f[R]\[at]\f[I]github\f[R]:\f[I]user\f[R]/\f[I]reponame\f[R]\[rq]
 # Install \f[B]alacritty\f[R] from
 <\f[B]https://github.com/user/reponame\f[R]>
@@ -94,7 +92,7 @@ $ \f[B]pacstall -I\f[R]
 .RS
 .RS
 .PP
-$ \f[B]pacstall -I\f[R]
+$ \f[B]debstall -I\f[R]
 \[lq]\f[B]alacritty\f[R]\[at]\f[B]https://raw.githubusercontent.com/user/reponame/master\f[R]
 # Install \f[B]alacritty\f[R] from the raw link
 .RE
@@ -102,28 +100,28 @@ $ \f[B]pacstall -I\f[R]
 .RS
 .RS
 .PP
-$ \f[B]pacstall -I\f[R] \[lq]\f[B]alacritty\f[R]\[at]\f[B]myrepo\f[R] #
+$ \f[B]debstall -I\f[R] \[lq]\f[B]alacritty\f[R]\[at]\f[B]myrepo\f[R] #
 Install \f[B]alacritty\f[R] from the \[at]**myrepo** alias
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -I neofetch.pacscript\f[R] # Install \f[B]neofetch\f[R]
+$ \f[B]debstall -I neofetch.pacscript\f[R] # Install \f[B]neofetch\f[R]
 from local pacscript
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -I ${parent}:pkgbase\f[R] # Install all pkgnames in the
+$ \f[B]debstall -I ${parent}:pkgbase\f[R] # Install all pkgnames in the
 pkgbase named \f[B]parent\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -I
+$ \f[B]debstall -I
 \f[BI]p\f[B]\f[BI]a\f[B]\f[BI]r\f[B]\f[BI]e\f[B]\f[BI]n\f[B]\f[BI]t\f[B]:{child}\f[R]
 # Install only the pkgname \f[B]child\f[R] from the pkgbase
 \f[B]parent\f[R]
@@ -132,7 +130,7 @@ $ \f[B]pacstall -I
 .RS
 .RS
 .PP
-$ \f[B]pacstall -I package.pacscript:${child}\f[R] # Install only the
+$ \f[B]debstall -I package.pacscript:${child}\f[R] # Install only the
 pkgname \f[B]child\f[R] from a local split package
 .RE
 .RE
@@ -143,7 +141,7 @@ For example:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -R\f[R] \f[I]neofetch\f[R]
+$ \f[B]debstall -R\f[R] \f[I]neofetch\f[R]
 .RE
 .RE
 .TP
@@ -156,13 +154,13 @@ To search in a specific repository, use the **\[at]** separator.
 .RS
 .RS
 .PP
-$ \f[B]pacstall -S\f[R] \f[I]-git\f[R] # search for all git packages
+$ \f[B]debstall -S\f[R] \f[I]-git\f[R] # search for all git packages
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -S\f[R]
+$ \f[B]debstall -S\f[R]
 \f[I]-bin\f[R]\[at]\f[I]github\f[R]:\f[I]user\f[R]/\f[I]reponame\f[R]\[rq]
 # search for all binary packages from
 <\f[B]https://github.com/user/reponame\f[R]>
@@ -177,14 +175,14 @@ To do a case-sensitive search, use quotes within quotes
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Sd\f[R] \f[I]browser\f[R] # search for all packages
+$ \f[B]debstall -Sd\f[R] \f[I]browser\f[R] # search for all packages
 which have browser in their name or description
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Sd\f[R] \f[I]\[lq]`Browser'\[rq]\f[R] # search for all
+$ \f[B]debstall -Sd\f[R] \f[I]\[lq]`Browser'\[rq]\f[R] # search for all
 packages which have Browser in their description
 .RE
 .RE
@@ -195,13 +193,13 @@ Only accepts real package names.
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Si neofetch\f[R] # Search \f[B]neofetch\f[R] info
+$ \f[B]debstall -Si neofetch\f[R] # Search \f[B]neofetch\f[R] info
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Si\f[R]
+$ \f[B]debstall -Si\f[R]
 \[lq]\f[B]alacritty\f[R]\[at]\f[I]github\f[R]:\f[I]user\f[R]/\f[I]reponame\f[R]\[rq]
 # Search \f[B]alacritty\f[R] info from
 <\f[B]https://github.com/user/reponame\f[R]>
@@ -210,7 +208,7 @@ $ \f[B]pacstall -Si\f[R]
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Si\f[R]
+$ \f[B]debstall -Si\f[R]
 \[lq]\f[B]alacritty\f[R]\[at]\f[B]https://raw.githubusercontent.com/user/reponame/master\f[R]
 # Search \f[B]alacritty\f[R] info from the raw link
 .RE
@@ -218,14 +216,14 @@ $ \f[B]pacstall -Si\f[R]
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Si ${parent}:pkgbase\f[R] # Search all pkgnames in the
+$ \f[B]debstall -Si ${parent}:pkgbase\f[R] # Search all pkgnames in the
 pkgbase named \f[B]parent\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Si
+$ \f[B]debstall -Si
 \f[BI]p\f[B]\f[BI]a\f[B]\f[BI]r\f[B]\f[BI]e\f[B]\f[BI]n\f[B]\f[BI]t\f[B]:{child}\f[R]
 # Search only the pkgname \f[B]child\f[R] from the pkgbase
 \f[B]parent\f[R]
@@ -233,9 +231,9 @@ $ \f[B]pacstall -Si
 .RE
 .TP
 \f[B]-A\f[R], \f[B]--add-repo\f[R]
-Add a given repository to \f[B]pacstall\f[R].
+Add a given repository to \f[B]debstall\f[R].
 If a plain GitHub or GitLab link is given without a \f[I]branch\f[R],
-\f[B]pacstall\f[R] will default to \f[B]master\f[R], but you can specify
+\f[B]debstall\f[R] will default to \f[B]master\f[R], but you can specify
 a \f[I]branch\f[R].
 Local repositories are also supported, which can be useful for testing
 pacscripts without pushing remotely, having a portable repository on a
@@ -246,58 +244,58 @@ The following commands are valid ways to add a repository:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A https://github.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]
+$ \f[B]debstall -A https://github.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A
+$ \f[B]debstall -A
 https://github.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]/\f[B]tree\f[R]/\f[I]branch\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A github:user/repo\f[R]
+$ \f[B]debstall -A github:user/repo\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A github:user/repo#branch\f[R]
+$ \f[B]debstall -A github:user/repo#branch\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A github:user/repo\f[R] \[at]*alias*
+$ \f[B]debstall -A github:user/repo\f[R] \[at]*alias*
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A https://gitlab.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]
+$ \f[B]debstall -A https://gitlab.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A
+$ \f[B]debstall -A
 https://gitlab.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]/\f[B]-\f[R]/\f[B]tree\f[R]/\f[I]branch\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A
+$ \f[B]debstall -A
 https://raw.githubusercontent.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]/\f[I]master\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A
+$ \f[B]debstall -A
 https://gitlab.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]/\f[B]-\f[R]/\f[B]raw\f[R]/\f[I]master\f[R]
 \f[I]\[at]myrepo\f[R]
 .RE
@@ -305,133 +303,133 @@ https://gitlab.com\f[R]/\f[I]user\f[R]/\f[I]repo\f[R]/\f[B]-\f[R]/\f[B]raw\f[R]/
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A gitlab:user/repo\f[R]
+$ \f[B]debstall -A gitlab:user/repo\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A gitlab:user/repo#branch\f[R]
+$ \f[B]debstall -A gitlab:user/repo#branch\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A sourcehut:user/repo\f[R]
+$ \f[B]debstall -A sourcehut:user/repo\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A sourcehut:user/repo#branch\f[R]
+$ \f[B]debstall -A sourcehut:user/repo#branch\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A codeberg:user/repo\f[R]
+$ \f[B]debstall -A codeberg:user/repo\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A codeberg:user/repo#branch\f[R]
+$ \f[B]debstall -A codeberg:user/repo#branch\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A file:///home/user/local-repository\f[R]
+$ \f[B]debstall -A file:///home/user/local-repository\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A /home/user/local-repository\f[R]
+$ \f[B]debstall -A /home/user/local-repository\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A local:/home/user/local-repository\f[R]
+$ \f[B]debstall -A local:/home/user/local-repository\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -A
+$ \f[B]debstall -A
 https://myonlinerepository.com/directory_containing_packagelist\f[R]
 \f[I]\[at]myrepo\f[R]
 .RE
 .RE
 .TP
 \f[B]-Rr\f[R], \f[B]--remove-repo\f[R]
-Remove a given repository from \f[B]pacstall\f[R].
+Remove a given repository from \f[B]debstall\f[R].
 See \f[I]-A\f[R], \f[I]--add-repo\f[R] for syntax usage, swapping
 \f[I]-A\f[R] with \f[I]-Rr\f[R].
 Passing just an alias can also prompt it to be removed:
 .RS
 .RS
 .PP
-$ **pacstall -Rr \f[I]\[at]myrepo\f[R]
+$ **debstall -Rr \f[I]\[at]myrepo\f[R]
 .RE
 .RE
 .TP
 \f[B]-U\f[R], \f[B]--update\f[R]
-Updates \f[B]pacstall\f[R] and needed scripts.
+Updates \f[B]debstall\f[R] and needed scripts.
 Arguments to this flag are as follows: The \f[I]first\f[R] flag is the
 \f[I]username\f[R], while the \f[I]second\f[R] flag is the
 \f[I]branch\f[R].
 The second argument is optional as long as the first argument is given,
 however both the first and second arguments are optional together.
 If no argument for the \f[I]branch\f[R] is given, it will default to
-\f[B]master\f[R].
+\f[B]develop\f[R].
 When updating to a specific repository, the arguments used will be saved
 so that the next time the \f[B]-U\f[R] flag is used, if no arguments are
-given, \f[B]pacstall\f[R] will update through the same user and branch.
+given, \f[B]debstall\f[R] will update through the same user and branch.
 If there is a typo in \f[I]username\f[R] or \f[I]branch\f[R],
-\f[B]pacstall\f[R] will not update, and your current state will not be
+\f[B]debstall\f[R] will not update, and your current state will not be
 touched.
 You may also replace the \f[I]username\f[R] and \f[I]branch\f[R]
-arguments with a \f[I].\f[R], which will update from a local Pacstall
-repository.
+arguments with a \f[I].\f[R], which will update from a local Debstall
+checkout.
 The following are valid examples:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -U\f[R] \f[I]pacstall\f[R] \f[I]develop\f[R] # This will
-update pacstall from
-<\f[B]https://github.com/pacstall/pacstall/tree/develop\f[R]>
+$ \f[B]debstall -U\f[R] \f[I]Xdavius/debstall\f[R] \f[I]develop\f[R] # This will
+update Debstall from
+<\f[B]https://github.com/Xdavius/debstall/tree/develop\f[R]>
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -U\f[R] \f[I]pacstall\f[R]:\f[I]develop\f[R] # This will
-update pacstall from
-<\f[B]https://github.com/pacstall/pacstall/tree/develop\f[R]>
+$ \f[B]debstall -U\f[R] \f[I]Xdavius/debstall\f[R]:\f[I]develop\f[R] # This will
+update Debstall from
+<\f[B]https://github.com/Xdavius/debstall/tree/develop\f[R]>
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -U\f[R] # This will update pacstall from
-<\f[B]https://github.com/pacstall/pacstall/tree/develop\f[R]>, because
+$ \f[B]debstall -U\f[R] # This will update Debstall from
+<\f[B]https://github.com/Xdavius/debstall/tree/develop\f[R]>, because
 the previous arguments were saved
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -U\f[R] \f[I]user\f[R] # This will update pacstall from
-<\f[B]https://github.com/user/pacstall/tree/master\f[R]>
+$ \f[B]debstall -U\f[R] \f[I]user\f[R] # This will update Debstall from
+<\f[B]https://github.com/user/debstall/tree/develop\f[R]>
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -U .\f[R] # This will update pacstall from a local
-Pacstall repository
+$ \f[B]debstall -U .\f[R] # This will update Debstall from a local
+Debstall checkout
 .RE
 .RE
 .TP
@@ -448,7 +446,7 @@ List available upgrades for packages.
 Display a tree graph of a package.
 .TP
 \f[B]-V\f[R], \f[B]--version\f[R]
-Lists \f[B]pacstall\f[R] version and name.
+Lists \f[B]debstall\f[R] version and name.
 .TP
 \f[B]-D\f[R], \f[B]--download\f[R]
 Download pacscript to current directory.
@@ -456,7 +454,7 @@ You can specify an arbitrary repository like so:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -D neofetch\f[R]\[at]\f[I]user\f[R]/\f[I]reponame\f[R] #
+$ \f[B]debstall -D neofetch\f[R]\[at]\f[I]user\f[R]/\f[I]reponame\f[R] #
 This downloads the neofetch pacscript from
 <\f[B]https://github.com/user/reponame\f[R]>
 .RE
@@ -470,14 +468,14 @@ Used like so:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -M\f[R] \f[I]neofetch\f[R] \f[I]hold\f[R] # marks
+$ \f[B]debstall -M\f[R] \f[I]neofetch\f[R] \f[I]hold\f[R] # marks
 neofetch to be held from upgrades
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -M\f[R] \f[I]neofetch\f[R] \f[I]unhold\f[R] # marks
+$ \f[B]debstall -M\f[R] \f[I]neofetch\f[R] \f[I]unhold\f[R] # marks
 neofetch to check for upgrades again
 .RE
 .RE
@@ -491,13 +489,13 @@ For example:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Ci\f[R] \f[I]neofetch\f[R] \f[I]install_type\f[R]
+$ \f[B]debstall -Ci\f[R] \f[I]neofetch\f[R] \f[I]install_type\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Ci\f[R] \f[I]alacritty\f[R]
+$ \f[B]debstall -Ci\f[R] \f[I]alacritty\f[R]
 .RE
 .RE
 .TP
@@ -507,20 +505,20 @@ Used like:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Qa\f[R] \f[I]firefox-bin\f[R]#\f[I]5853\f[R]
+$ \f[B]debstall -Qa\f[R] \f[I]firefox-bin\f[R]#\f[I]5853\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Qa\f[R]
+$ \f[B]debstall -Qa\f[R]
 \f[I]firefox-bin\f[R]#\f[I]5853\f[R]\[at]\f[I]github:pacstall/pacstall-programs\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
-$ \f[B]pacstall -Qa\f[R]
+$ \f[B]debstall -Qa\f[R]
 \f[I]firefox-bin\f[R]\[at]\f[I]github:pacstall/pacstall-programs\f[R]#\f[I]5853\f[R]
 .RE
 .RE
@@ -541,7 +539,7 @@ For example:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -PR\f[R] \f[I]neofetch\f[R]
+$ \f[B]debstall -PR\f[R] \f[I]neofetch\f[R]
 .RE
 .RE
 .TP
@@ -577,7 +575,7 @@ For example:
 .RS
 .RS
 .PP
-$ \f[B]pacstall -x -I\f[R] \f[I]foobar\f[R] # produce debug output
+$ \f[B]debstall -x -I\f[R] \f[I]foobar\f[R] # produce debug output
 directly to terminal
 .RE
 .RE
@@ -585,7 +583,7 @@ directly to terminal
 .RS
 .PP
 $ PACSTALL_XTRACEFD=3 PACSTALL_XTRACELOG=/tmp/pac-debug.log
-\f[B]pacstall -x -I\f[R] \f[I]foobar\f[R] # produce debug output to
+\f[B]debstall -x -I\f[R] \f[I]foobar\f[R] # produce debug output to
 external file
 .RE
 .RE
@@ -639,7 +637,7 @@ Repository database.
 Saved arguments used by the \f[B]-U\f[R] flag.
 .TP
 \f[B]/usr/share/pacstall/scripts\f[R]
-Assorted scripts used by \f[B]pacstall\f[R] to operate.
+Assorted scripts used by \f[B]debstall\f[R] to operate.
 .SH BUGS
 .PP
 If you find any bugs in Pacstall itself, please submit a bug request at
@@ -668,4 +666,4 @@ oklopfer
 0oAstro
 .SH SEE ALSO
 .PP
-\f[B]pacstall(5)\f[R]
+\f[B]debstall(5)\f[R]

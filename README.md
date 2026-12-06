@@ -1,7 +1,7 @@
 # Debstall
 
 Debstall is Xdavius’s Debian-oriented fork of [Pacstall](https://github.com/pacstall/pacstall).
-It keeps the `pacstall` command and pacscript format. A package built by this fork
+Its command is `debstall` and it uses the Pacstall recipe format. A package built by this fork
 receives APT priority `1001` for the exact version it installs.
 
 Download and review the installer, then run it on Debian:
@@ -11,23 +11,23 @@ curl -fL https://raw.githubusercontent.com/Xdavius/debstall/develop/install.sh -
 sudo bash install-debstall.sh
 ```
 
-The installer configures `pacstall -U` to update from Debstall. Add the optional
+The installer configures `debstall -U` to update from Debstall. Add the optional
 [Debstall recipe repository](https://github.com/Xdavius/debstall-recipes) with:
 
 ```sh
-pacstall -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
+debstall -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
 ```
 
 ## Installed recipes and distribution versions
 
-In a terminal, `pacstall -L` groups installed binaries by recipe. Use
-`pacstall -L --groups` to get that view when redirecting output. Plain `-L`
+In a terminal, `debstall -L` groups installed binaries by recipe. Use
+`debstall -L --groups` to get that view when redirecting output. Plain `-L`
 continues to print the flat list of metadata names for scripts.
 
 ```sh
-pacstall -R mesa --dry-run            # Preview removing the recipe's binaries
-pacstall -R mesa --restore --dry-run  # Preview switching them back to Debian
-pacstall -R mesa --restore            # Apply the switch after reviewing APT's plan
+debstall -R mesa --dry-run            # Preview removing the recipe's binaries
+debstall -R mesa --restore --dry-run  # Preview switching them back to Debian
+debstall -R mesa --restore            # Apply the switch after reviewing APT's plan
 ```
 
 Interactive removal offers restoration for a split recipe when distribution
@@ -47,7 +47,7 @@ build machine, then run as a regular user with user namespaces and subordinate
 UID/GID ranges enabled. From a Debstall checkout, try the included smoke recipe:
 
 ```sh
-./pacstall --clean-build --suite trixie --arch i386 --output ./debs \
+./debstall --clean-build --suite trixie --arch i386 --output ./debs \
   ./tests/fixtures/zlib-probe/zlib-probe.pacscript
 ```
 
@@ -59,7 +59,7 @@ must have the requested architecture (or `all`) and existing files are not
 replaced. This is a build environment for **trusted local recipes**. If the
 target suite lacks a build dependency for `i386`, the build fails in the chroot.
 
-The upstream Pacstall documentation follows for reference.
+The upstream Pacstall project and community links are included below.
 
 ---
 
@@ -102,75 +102,52 @@ centralized repository.
 
 ---
 
-### Installing
+### Updating and uninstalling
 
-We offer 3 ways to install Pacstall:
+Run `debstall -U` to update from the configured Debstall branch. Run
+`debstall -U .` from a local Debstall checkout to install that revision.
+Reinstalling or updating an older Debstall release migrates the command from
+`pacstall` to `debstall` and keeps its metadata and recipe sources.
 
-1. From a bash script:
+To uninstall a script installation, download and run the Debstall uninstaller:
 
-```bash
-sudo bash -c "$(curl -fsSL https://pacstall.dev/q/install || wget -q https://pacstall.dev/q/install -O -)"
+```sh
+curl -fL https://raw.githubusercontent.com/Xdavius/debstall/develop/uninstall.sh -o uninstall-debstall.sh
+bash uninstall-debstall.sh
 ```
-
-2. From [the PPR](https://ppr.pacstall.dev):
-
-```bash
-sudo apt install pacstall
-```
-
-3. From a `.deb` in our [release assets](https://github.com/pacstall/pacstall/releases/latest).
-
-### Uninstalling
-
-If you installed Pacstall from the bash script, you can run the command below. If you are unsure how you installed Pacstall, please run `pacstall -U`. If it displays an error message, you have installed it with APT.
-
-> [!IMPORTANT]
-> If you installed Pacstall with APT, please make sure to remove any unwanted packages with `pacstall -R pkgname` before uninstalling. You can run `pacstall -L` to list the packages currently installed through Pacstall.
-
-#### Bash
-```bash
-bash -c "$(curl -fsSL https://pacstall.dev/q/uninstall || wget -q https://pacstall.dev/q/uninstall -O -)"
-```
-
-#### APT
-```bash
-sudo apt remove pacstall
-```
-
----
 
 ### Basic Commands
 Install `foo` (Equivalent of `apt install`):
 ```bash
-pacstall -I foo
+debstall -I foo
 ```
 
 Remove `foo` (Equivalent of `apt remove`):
 ```bash
-pacstall -R foo
+debstall -R foo
 ```
 
 Search for `foo` (Equivalent of `apt search`):
 ```bash
-pacstall -S foo
+debstall -S foo
 ```
 
 Adding a Repository:
 ```bash
-pacstall -A REPOSITORY_NAME
+debstall -A REPOSITORY_NAME
 ```
 
 Update Pacstall's Scripts:
 ```bash
-pacstall -U
+debstall -U
 ```
 
 Update Packages (Equivalent of `apt upgrade`):
 ```bash
-pacstall -Up
+debstall -Up
 ```
 
-These are the basic commands, for more info, run `pacstall -h`
+These are the basic commands, for more info, run `debstall -h`
 
 ---
 ### Auto completions
@@ -180,7 +157,7 @@ Zsh can emulate bash completion scripts by default so all you have to do is add 
 ```bash
 autoload bashcompinit
 bashcompinit
-source /usr/share/bash-completion/completions/pacstall
+source /usr/share/bash-completion/completions/debstall
 ```
 
 ---

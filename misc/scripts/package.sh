@@ -131,7 +131,7 @@ else
     full_version="${epoch+$epoch:}${pkgver}-pacstall${pkgrel:-1}"
 fi
 
-if ((PACSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(pacstall -Ci "${pacname}" pacversion)" ]]; then
+if ((PACSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(debstall -Ci "${pacname}" pacversion)" ]]; then
     fancy_message warn $"Reinstalling '%s'" "${pacname}"
 fi
 
@@ -168,7 +168,7 @@ if ! is_package_installed "${pacname}"; then
                     # Same thing, but check if anything is installed with pacstall
                     # shellcheck disable=SC2031
                     fancy_message error $"%b conflicts with %s, which is currently installed by pacstall" "${RED}$pacname${NC}" "$pkg"
-                    suggested_solution $"Remove the pacstall package by running '%b'" "${UCyan}pacstall -R $pkg${NC}"
+                    suggested_solution $"Remove the pacstall package by running '%b'" "${UCyan}debstall -R $pkg${NC}"
                     error_log 13 "install ${pacname}"
                     clean_fail_down
                 fi
@@ -189,7 +189,7 @@ if ! is_package_installed "${pacname}"; then
                 if [[ ${pkg} != "${pacname}" ]] && is_package_installed "${pkg}"; then
                     # Same thing, but check if anything is installed with pacstall
                     fancy_message error $"%b breaks %s, which is currently installed by pacstall" "${RED}$pacname${NC}" "$pkg"
-                    suggested_solution $"Remove the pacstall package by running '%b'" "${UCyan}pacstall -R $pkg${NC}"
+                    suggested_solution $"Remove the pacstall package by running '%b'" "${UCyan}debstall -R $pkg${NC}"
                     error_log 13 "install ${pacname}"
                     clean_fail_down
                 fi
@@ -212,14 +212,14 @@ if [[ -n ${pacdeps[*]} ]]; then
         [[ $NOSANDBOX ]] && cmd+="Ns"
         ${PACSTALL_VERBOSE} || cmd+="Q"
 
-        if [[ -n ${REPO} ]] && pacstall -S "${pdep}@${REPO}" &> /dev/null; then
+        if [[ -n ${REPO} ]] && debstall -S "${pdep}@${REPO}" &> /dev/null; then
             repo="@${REPO}"
         fi
         if is_package_installed "${pdep}"; then
             pacstall_pacdep_status="$(compare_remote_version "$pdep")"
             if [[ $pacstall_pacdep_status == "update" ]]; then
                 fancy_message sub $"%b [update]" "${PURPLE}${pdep}${NC} ${GREEN}↑${YELLOW}↓${NC}"
-                if ! pacstall ${precmd} "$cmd" "${pdep}${repo}"; then
+                if ! debstall ${precmd} "$cmd" "${pdep}${repo}"; then
                     fancy_message error $"Failed to install dependency (%s from %s)" "${pdep}" "${PACKAGE}"
                     error_log 8 "install ${pacname}"
                     clean_fail_down
@@ -230,7 +230,7 @@ if [[ -n ${pacdeps[*]} ]]; then
                     echo '_pacstall_depends="true"' | sudo tee -a "${METADIR}/${pdep}" > /dev/null
                 fi
             fi
-        elif fancy_message sub $"%b [required]" "${PURPLE}${pdep}${NC} ${RED}✗${NC}" && ! pacstall "$cmd" "${pdep}${repo}"; then
+        elif fancy_message sub $"%b [required]" "${PURPLE}${pdep}${NC} ${RED}✗${NC}" && ! debstall "$cmd" "${pdep}${repo}"; then
             fancy_message error $"Failed to install dependency (%s from %s)" "${pdep}" "${PACKAGE}"
             error_log 8 "install ${pacname}"
             clean_fail_down

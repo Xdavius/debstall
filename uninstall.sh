@@ -63,47 +63,48 @@ if [[ ! -t 0 ]]; then
     fancy_message warn "Reading input from pipe"
 fi
 
-# Check if pacstall is installed
-if ! command -v pacstall &> /dev/null; then
-    fancy_message error "Pacstall is not installed!"
+# Check if Debstall is installed
+if [[ ! -x /usr/bin/debstall ]]; then
+    fancy_message error "Debstall is not installed!"
     exit 1
 fi
 
-fancy_message info "You can keep the installed packages even after uninstalling Pacstall"
+fancy_message info "You can keep the installed packages even after uninstalling Debstall"
 fancy_message info "Choose between the options:"
-echo "	1. Remove Pacstall and installed packages."
-echo "	2. Remove Pacstall only (Keep installed packages)."
+echo "	1. Remove Debstall and installed packages."
+echo "	2. Remove Debstall only (Keep installed packages)."
 
 while true; do
     echo -ne "Type selection number [${BIRed}1${NC}/${BIGreen}2${NC}] "
     read -r reply <&0
     if ((reply == 1)) || ((reply == 2)); then
         if ((reply == 1)); then
-            fancy_message info "Removing Pacstall and installed packages..."
+            fancy_message info "Removing Debstall and installed packages..."
 
             # Remove packages
-            if [[ -z $(pacstall -L) ]]; then
-                fancy_message warn "Nothing is installed using Pacstall yet"
+            if [[ -z $(debstall -L) ]]; then
+                fancy_message warn "Nothing is installed using Debstall yet"
                 fancy_message warn "Skipping package uninstallation"
             else
-                for i in $(pacstall -L); do
-                    pacstall -PR "$i"
+                for i in $(debstall -L); do
+                    debstall -PR "$i"
                     rm -rfv "/etc/apt/preferences.d/${i//./-}-pin"
                 done
             fi
             fancy_message info "Removing package metadata"
             sudo rm -rfv /var/lib/pacstall/metadata/
         fi
-        fancy_message info "Removing Pacstall"
-        sudo rm -v "$(command -v pacstall)"
+        fancy_message info "Removing Debstall"
+        sudo rm -v /usr/bin/debstall
 
         # Remove scripts and repos
         fancy_message info "Removing scripts and repositories"
         sudo rm -rfv /usr/share/pacstall/
         # Remove man page
         fancy_message info "Removing man pages"
-        sudo rm -v /usr/share/man/man8/pacstall.8.gz
-        sudo rm -v /usr/share/man/man5/pacstall.5.gz
+        sudo rm -v /usr/share/man/man8/debstall.8.gz
+        sudo rm -v /usr/share/man/man5/debstall.5.gz
+        sudo rm -f /usr/share/bash-completion/completions/debstall /usr/share/fish/vendor_completions.d/debstall.fish
 
         # Remove logs
         fancy_message info "Removing log files"
@@ -118,5 +119,5 @@ while true; do
         break
     fi
 done
-fancy_message info "Uninstallation complete. Thanks for using Pacstall!"
+fancy_message info "Uninstallation complete. Thanks for using Debstall!"
 # vim:set ft=sh ts=4 sw=4 et:

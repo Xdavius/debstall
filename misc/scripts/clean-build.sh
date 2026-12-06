@@ -4,7 +4,7 @@
 set -euo pipefail
 
 usage() {
-    printf '%s\n' 'Usage: pacstall --clean-build --suite SUITE --arch ARCH [--output DIRECTORY] RECIPE.pacscript' \
+    printf '%s\n' 'Usage: debstall --clean-build --suite SUITE --arch ARCH [--output DIRECTORY] RECIPE.pacscript' \
         'Build a trusted local pacscript in a fresh Debian chroot. Requires mmdebstrap, uidmap, arch-test, Debian archive keys and unprivileged user namespaces.' \
         'Supported architectures: amd64, i386. The recipe and its sibling files are copied into the chroot.'
 }
@@ -57,7 +57,7 @@ work="$(mktemp -d /tmp/debstall-build.XXXXXXXX)"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/debstall-input/recipe" "$work/debstall-input/scripts"
 scripts="$(dirname -- "${BASH_SOURCE[0]}")"
-cp -- "$client" "$work/debstall-input/pacstall"
+cp -- "$client" "$work/debstall-input/debstall"
 cp -- "$scripts/"*.sh "$work/debstall-input/scripts/"
 # Copy the recipe before the build. Do not mount the checkout into the chroot.
 # Exclude VCS data and the destination if it is under the recipe directory.
@@ -85,14 +85,14 @@ else
     printf '%s  %s\n' 'e6693968d990377cd8ed2cda870937e9f952ee7c56e4f577c9c8ad6ba5914548' /tmp/spdx-licenses.deb | sha256sum --check
     dpkg -i /tmp/spdx-licenses.deb
 fi
-install -Dm755 /tmp/debstall-input/pacstall /usr/bin/pacstall
+install -Dm755 /tmp/debstall-input/debstall /usr/bin/debstall
 install -Dm755 -t /usr/share/pacstall/scripts /tmp/debstall-input/scripts/*.sh
 install -d /usr/share/pacstall/repo /usr/src/pacstall /var/lib/pacstall/metadata /var/log/pacstall/error_log /tmp/debstall-output
 printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > /usr/share/pacstall/repo/pacstallrepo
 cd /tmp/debstall-output
 cp /var/lib/dpkg/status /tmp/debstall-apt-status
 # The entire client already runs in the isolated rootfs.
-pacstall -P -B -Ns -I "/tmp/debstall-input/recipe/$2" </dev/null
+debstall -P -B -Ns -I "/tmp/debstall-input/recipe/$2" </dev/null
 shopt -s nullglob
 packages=(./*.deb)
 ((${#packages[@]})) || { printf '%s\n' 'No binary package was produced' >&2; exit 1; }
