@@ -59,11 +59,18 @@ must have the requested architecture (or `all`) and existing files are not
 replaced. This is a build environment for **trusted local recipes**. If the
 target suite lacks a build dependency for `i386`, the build fails in the chroot.
 
-For a recipe that delegates packaging to Debian, use `--debian-source`. Set
-`debian_source="name=version"` and `debian_source_suite` in the local pacscript.
-APT retrieves the exact source from the signed Debian archive and resolves
-binary dependencies in the target suite. Add `--check` to simulate build
-dependency installation without downloading the source archives or compiling.
+For a recipe that delegates packaging to Debian, use `--debian-source` and set
+`debian_source="package_version.dsc"`. Keep the trusted `.dsc` next to the recipe.
+Debstall checks its source archives against the SHA256 checksums in the descriptor.
+It uses matching local files first, then the Debian main pool, then Debian
+Snapshot if a file has left the pool.
+
+Use `compatible=("debian:trixie")` to constrain the target release and
+`debian_backports=true` to use that release's backports for binary dependencies.
+Optional `debian_source_patches=("fix.patch")` entries are relative to the
+recipe directory. Debstall applies them before APT reads `debian/control`.
+Add `--check` to fetch and verify the source, apply patches and simulate build
+dependency installation without compiling.
 
 The upstream Pacstall project and community links are included below.
 

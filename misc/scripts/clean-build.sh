@@ -7,7 +7,7 @@ usage() {
     printf '%s\n' 'Usage: debstall --clean-build --suite SUITE --arch ARCH [--output DIRECTORY] RECIPE.pacscript' \
         'Build a trusted local pacscript in a fresh Debian chroot. Requires mmdebstrap, uidmap, arch-test, Debian archive keys and unprivileged user namespaces.' \
         'Supported architectures: amd64, i386. The recipe and its sibling files are copied into the chroot.' \
-        'Use --debian-source to build an exact Debian source version from the recipe.' \
+        'Use --debian-source to build the local .dsc specified by the recipe.' \
         'Use --debian-source --check to resolve build dependencies without compiling.'
 }
 
@@ -86,33 +86,86 @@ export HOME=/root LOGNAME=root USER=root
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 
 [[ $(dpkg --print-architecture) == "$1" ]]
+apt_options=()
 if [[ $3 == debian-source ]]; then
     # This mode is explicit and reads only the trusted local recipe in the chroot.
+    recipe_dir=/tmp/debstall-input/recipe
+    compatible=()
+    debian_source_patches=()
     # shellcheck disable=SC1090
-    source "/tmp/debstall-input/recipe/$2"
-    if [[ ! ${debian_source:-} =~ ^[a-z0-9][a-z0-9.+-]+=[a-zA-Z0-9.+:~-]+$ ||
-          ! ${debian_source_suite:-} =~ ^[a-z][a-z0-9-]*$ ]]; then
-        printf '%s\n' 'Set debian_source=package=version and debian_source_suite in the recipe.' >&2
+    source "$recipe_dir/$2"
+    if [[ ! ${debian_source:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9.+~_-]*\.dsc$ ||
+          ! -f $recipe_dir/$debian_source ]]; then
+        printf '%s\n' 'Set debian_source to a .dsc filename next to the recipe.' >&2
         exit 1
     fi
-    # Add a source index only. Binary dependencies come from the target suite.
-    printf 'deb-src https://deb.debian.org/debian %s main\n' "$debian_source_suite" \
-        > /etc/apt/sources.list.d/debstall-build-source.list
-    apt-get -o APT::Update::Error-Mode=any update
-    printf 'Checking %s from %s for %s in %s\n' "$debian_source" "$debian_source_suite" "$1" "$5"
-    apt-get --simulate --only-source build-dep "$debian_source"
+    # shellcheck disable=SC1091
+    source /etc/os-release
+    if ((${#compatible[@]})); then
+        compatible_release=false
+        for release in "${compatible[@]}"; do
+            case "$release" in
+                "$ID:$VERSION_CODENAME"|"$ID:${VERSION_ID:-}"|"$ID:*"|"*:$VERSION_CODENAME"|"*:${VERSION_ID:-}")
+                    compatible_release=true
+                    break
+                    ;;
+            esac
+        done
+        if ! $compatible_release; then
+            printf 'This recipe targets %s. The %s chroot is %s:%s.\n' "${compatible[*]}" "$5" "$ID" "$VERSION_CODENAME" >&2
+            exit 1
+        fi
+    fi
+
+    if [[ ${debian_backports:-false} == true ]]; then
+        backports="$VERSION_CODENAME-backports"
+        printf 'deb https://deb.debian.org/debian %s main\n' "$backports" \
+            > /etc/apt/sources.list.d/debstall-build-backports.list
+        apt-get -o APT::Update::Error-Mode=any update
+        apt_options=(-t "$backports")
+    fi
+
+    install -d -o nobody /tmp/debstall-source
+    cd /tmp/debstall-source
+    cp -- "$recipe_dir/$debian_source" .
+    package_name="$(awk '$1 == "Source:" {print $2; exit}' "$debian_source")"
+    [[ $package_name =~ ^[a-z0-9][a-z0-9.+-]+$ ]] || { printf 'Invalid Source field in %s\n' "$debian_source" >&2; exit 1; }
+    pool_prefix="${package_name:0:1}"
+    if [[ $package_name == lib* ]]; then pool_prefix="${package_name:0:4}"; fi
+    pool="https://deb.debian.org/debian/pool/main/$pool_prefix/$package_name"
+    awk '/^Checksums-Sha256:/{checksums=1; next} /^[^ ]/{checksums=0} checksums && NF' "$debian_source" > checksums
+    [[ -s checksums ]] || { printf 'Missing SHA256 checksums in %s\n' "$debian_source" >&2; exit 1; }
+    while read -r sha256 size file; do
+        if [[ ! $sha256 =~ ^[a-f0-9]{64}$ || ! $size =~ ^[0-9]+$ ||
+              ! $file =~ ^[a-zA-Z0-9][a-zA-Z0-9.+~_-]*$ || $file == "$debian_source" || $file == checksums ]]; then
+            printf 'Invalid SHA256 entry in %s\n' "$debian_source" >&2
+            exit 1
+        fi
+        if [[ -f $recipe_dir/$file ]]; then
+            cp -- "$recipe_dir/$file" "$file"
+        elif ! curl -fsSL --retry 2 -o "$file" "$pool/$file"; then
+            sha1="$(awk -v file="$file" '/^Checksums-Sha1:/{checksums=1; next} /^[^ ]/{checksums=0} checksums && $3 == file {print $1; exit}' "$debian_source")"
+            [[ $sha1 =~ ^[a-f0-9]{40}$ ]] || { printf 'No snapshot hash available for %s\n' "$file" >&2; exit 1; }
+            curl -fsSL --retry 2 -o "$file" "https://snapshot.debian.org/file/$sha1"
+        fi
+        printf '%s  %s\n' "$sha256" "$file" | sha256sum --check
+    done < checksums
+    runuser -u nobody -- env HOME="$PWD" dpkg-source -x "$debian_source" source
+    for patch_file in "${debian_source_patches[@]}"; do
+        patch_path="$(realpath -e -- "$recipe_dir/$patch_file")"
+        if [[ $patch_path != "$recipe_dir/"* || ! -f $patch_path ]]; then
+            printf 'Patch must be a file inside the recipe directory: %s\n' "$patch_file" >&2
+            exit 1
+        fi
+        runuser -u nobody -- patch --directory=source --strip=1 --batch --forward --fuzz=0 < "$patch_path"
+    done
+    printf 'Checking %s for %s in %s (%s)\n' "$debian_source" "$1" "$5" "$VERSION_CODENAME"
+    apt-get "${apt_options[@]}" --simulate build-dep ./source
     if [[ $4 == true ]]; then exit 0; fi
 
     cp /var/lib/dpkg/status /tmp/debstall-apt-status
-    apt-get -y --only-source build-dep "$debian_source"
-    install -d -o nobody /tmp/debstall-source
-    cd /tmp/debstall-source
-    runuser -u nobody -- env HOME="$PWD" bash -eu -c '
-        apt-get --download-only --only-source source "$1"
-        dpkg-source -x ./*.dsc source
-        cd source
-        dpkg-buildpackage -b -us -uc
-    ' bash "$debian_source"
+    apt-get "${apt_options[@]}" -y build-dep ./source
+    (cd source && runuser -u nobody -- env HOME="$PWD" dpkg-buildpackage -b -us -uc)
     install -d /tmp/debstall-output
     mv -- ./*.deb /tmp/debstall-output/
     cd /tmp/debstall-output
@@ -145,12 +198,12 @@ for package in "${packages[@]}"; do
         exit 1
     }
 done
-apt-get -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
+apt-get "${apt_options[@]}" -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
 RUN
 
 deps='sudo,wget,unzip,git,zstd,iputils-ping,aptitude,jq,distro-info-data,gettext,curl,ca-certificates,procps'
 if [[ $mode == debian-source ]]; then
-    deps='ca-certificates,dpkg-dev'
+    deps='ca-certificates,curl,dpkg-dev,patch'
 fi
 runner=/bin/bash
 if [[ $arch == i386 ]]; then runner='/usr/bin/linux32 /bin/bash'; fi
