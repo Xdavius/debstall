@@ -685,8 +685,11 @@ function install_deb() {
         if ! array.contains provides "${gives:-${pacname}}"; then
             provides+=("${gives:-${pacname}}")
         fi
-        echo -e "Package: ${provides[*]}\nPin: release o=*\nPin-Priority: -1\n" | sudo tee "/etc/apt/preferences.d/${pacname//./-}-pin" > /dev/null
-        echo -e "Package: ${provides[*]}\nPin: version ${full_version}\nPin-Priority: 100" | sudo tee -a "/etc/apt/preferences.d/${pacname//./-}-pin" > /dev/null
+        # APT uses the first matching package-specific pin.
+        {
+            printf 'Package: %s\nPin: version %s\nPin-Priority: 1001\n\n' "${gives:-$pacname}" "${full_version}"
+            printf 'Package: %s\nPin: release o=*\nPin-Priority: -1\n' "${provides[*]}"
+        } | sudo tee "/etc/apt/preferences.d/${pacname//./-}-pin" > /dev/null || return 1
         return 0
     else
         sudo mv "$STAGEDIR/$debname.deb" "$PACDEB_DIR"
