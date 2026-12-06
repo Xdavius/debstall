@@ -35,6 +35,17 @@ export LOGFILE
 export PACTMP="${PACSTALL_TMPDIR:-/tmp}"
 export PACDIR="${PACTMP}/pacstall"
 export SCRIPTDIR="/usr/share/pacstall"
+
+# Dispatch clean builds before the regular client checks the local APT state.
+if [[ ${1:-} == --clean-build ]]; then
+    shift
+    client_path="$(realpath -- "${BASH_SOURCE[0]}")" || exit 1
+    clean_build_scripts="$SCRIPTDIR/scripts"
+    if [[ -f "${client_path%/*}/misc/scripts/clean-build.sh" ]]; then
+        clean_build_scripts="${client_path%/*}/misc/scripts"
+    fi
+    exec bash "$clean_build_scripts/clean-build.sh" "$client_path" "$@"
+fi
 export STAGEDIR="/usr/src/pacstall"
 export TEXTDOMAIN="pacstall"
 export TEXTDOMAINDIR="/usr/share/locale"
@@ -872,6 +883,8 @@ while [[ $1 != "--" ]]; do
 An AUR inspired package manager for Ubuntu.
 
 Commands:
+    ${BOLD}--clean-build${NC} --suite <suite> --arch <arch> [--output <dir>] <recipe.pacscript>
+        Build a local recipe in a clean Debian chroot.
     ${BOLD}-I${NC}, ${BOLD}--install${NC} <package>
         Install a package.
     ${BOLD}-S${NC}, ${BOLD}--search${NC} <package>

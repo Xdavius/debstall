@@ -120,7 +120,7 @@ pacstall_scripts=(
     "error-log" "add-repo" "search" "dep-tree" "version-constraints"
     "checks" "get-pacscript" "package" "package-base" "fetch-sources"
     "build" "upgrade" "remove" "update" "query-info" "quality-assurance"
-    "bwrap" "srcinfo" "manage-repo"
+    "bwrap" "srcinfo" "manage-repo" "clean-build"
 )
 for script in "${pacstall_scripts[@]}"; do
     sudo wget -q -O "$SCRIPTDIR/scripts/${script}.sh" "${REPO}/misc/scripts/${script}.sh" &

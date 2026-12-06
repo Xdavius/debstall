@@ -18,6 +18,26 @@ The installer configures `pacstall -U` to update from Debstall. Add the optional
 pacstall -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
 ```
 
+## Experimental clean builds
+
+Build a local pacscript in a fresh Debian chroot from an x86-64 Linux system.
+Install `mmdebstrap`, `uidmap`, `arch-test`, `ca-certificates` and `debian-archive-keyring` on the
+build machine, then run as a regular user with user namespaces and subordinate
+UID/GID ranges enabled. From a Debstall checkout, try the included smoke recipe:
+
+```sh
+./pacstall --clean-build --suite trixie --arch i386 --output ./debs \
+  ./tests/fixtures/zlib-probe/zlib-probe.pacscript
+```
+
+Use `--arch amd64` to build the same recipe for 64-bit Debian. The recipe and
+its sibling files are copied into the chroot, which uses Debian `main` for APT
+and does not import the host's sources. The client runs its normal build and
+`check()` phases and simulates installing the results with APT. The output
+must have the requested architecture (or `all`) and existing files are not
+replaced. This is a build environment for **trusted local recipes**. If the
+target suite lacks a build dependency for `i386`, the build fails in the chroot.
+
 The upstream Pacstall documentation follows for reference.
 
 ---
