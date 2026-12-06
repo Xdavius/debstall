@@ -4,12 +4,12 @@
 set -euo pipefail
 
 usage() {
-    printf '%s\n' 'Usage: debstall --clean-build --suite SUITE --arch ARCH [--output DIRECTORY] RECIPE.pacscript' \
+    printf '%s\n' 'Usage: debstall --clean-build [--suite SUITE] [--arch ARCH] [--output DIRECTORY] RECIPE.pacscript' \
         'Build a trusted local pacscript in a fresh Debian chroot. Requires mmdebstrap, uidmap, arch-test, Debian archive keys and unprivileged user namespaces.' \
         'Supported architectures: amd64, i386. The recipe and its sibling files are copied into the chroot.' \
-        'Use --debian-source to build the local .dsc specified by the recipe.' \
+        'Recipes declaring debian_source automatically build the specified local .dsc.' \
         'Use --with-debs DIRECTORY to install local build prerequisites inside that chroot.' \
-        'Use --debian-source --check to resolve build dependencies without compiling.'
+        'Use --check on a Debian source recipe to resolve build dependencies without compiling it.'
 }
 
 fail() {
@@ -49,21 +49,29 @@ while (($#)); do
             ;;
     esac
 done
-[[ $suite =~ ^[a-z][a-z0-9-]*$ ]] || fail 'Specify a Debian suite such as trixie'
-if $check && [[ $mode != debian-source ]]; then
-    fail '--check requires --debian-source'
-fi
-if [[ -n $build_deps ]]; then
-    [[ $mode == debian-source ]] || fail '--with-debs requires --debian-source'
-    [[ -d $build_deps ]] || fail '--with-debs requires a directory of local .deb files'
-    build_deps="$(realpath -- "$build_deps")"
-fi
-case "$arch" in amd64|i386) ;; *) fail 'Specify --arch amd64 or --arch i386' ;; esac
-[[ $(uname -m) == x86_64 ]] || fail 'amd64 and i386 clean builds currently require an x86-64 kernel'
 [[ -f $recipe ]] || fail 'Specify a readable local .pacscript'
 recipe="$(realpath -- "$recipe")"
 name="${recipe##*/}"
-[[ $name =~ ^[a-z0-9][a-z0-9.+-]*\.pacscript$ ]] || fail 'The recipe filename must be a Pacstall package name ending in .pacscript'
+[[ $name =~ ^[a-z0-9][a-z0-9.+-]*\.pacscript$ ]] || fail 'The recipe filename must be a package name ending in .pacscript'
+if grep -Eq '^[[:blank:]]*debian_source=' "$recipe"; then mode=debian-source; fi
+if [[ -z $suite ]]; then
+    suite="$(awk -F= '$1 == "ID" {id=$2} $1 == "VERSION_CODENAME" {codename=$2}
+        END {gsub(/"/, "", id); gsub(/"/, "", codename); print (id == "debian" && codename != "" ? codename : "trixie")}' /etc/os-release)"
+fi
+[[ $suite =~ ^[a-z][a-z0-9-]*$ ]] || fail 'Specify a Debian suite such as trixie'
+if $check && [[ $mode != debian-source ]]; then
+    fail '--check requires a recipe declaring debian_source'
+fi
+if [[ -n $build_deps ]]; then
+    [[ $mode == debian-source ]] || fail '--with-debs requires a recipe declaring debian_source'
+    [[ -d $build_deps ]] || fail '--with-debs requires a directory of local .deb files'
+    build_deps="$(realpath -- "$build_deps")"
+fi
+if [[ -z $arch ]]; then
+    if command -v dpkg >/dev/null; then arch="$(dpkg --print-architecture)"; else arch=amd64; fi
+fi
+case "$arch" in amd64|i386) ;; *) fail 'Specify --arch amd64 or --arch i386' ;; esac
+[[ $(uname -m) == x86_64 ]] || fail 'amd64 and i386 clean builds currently require an x86-64 kernel'
 ((EUID != 0)) || fail 'Run as a regular user without sudo'
 [[ -r /etc/ssl/certs/ca-certificates.crt ]] || fail 'Install ca-certificates on your build machine'
 command -v mmdebstrap >/dev/null || fail 'Install mmdebstrap, uidmap and arch-test on your Debian build machine'
@@ -103,6 +111,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninte
 [[ $(dpkg --print-architecture) == "$1" ]]
 target_arch=$1
 target_suite=$5
+runtime_output=/tmp/debstall-runtime
 
 get_binaries() {
     shopt -s nullglob
@@ -134,6 +143,8 @@ build_debian_recipe() (
     compatible=()
     debian_source_patches=()
     pacbuilddeps=()
+    pacdeps=()
+    debian_runtime=()
     apt_options=()
     unset debian_source debian_backports
     # shellcheck disable=SC1090
@@ -212,7 +223,9 @@ build_debian_recipe() (
         # Runtime validation excludes dependencies installed only for the build.
         cp /var/lib/dpkg/status /tmp/debstall-apt-status
     fi
-    for dependency in "${pacbuilddeps[@]}"; do
+    for kind in pacdeps pacbuilddeps; do
+      declare -n dependencies="$kind"
+      for dependency in "${dependencies[@]}"; do
         dependency_path="$(realpath -e -- "$recipe_dir/$dependency")" || {
             printf 'Build dependency recipe not found: %s\n' "$dependency" >&2
             exit 1
@@ -223,9 +236,15 @@ build_debian_recipe() (
         fi
         dependency_output="$(mktemp -d /tmp/debstall-builddep.XXXXXXXX)"
         chmod 755 "$dependency_output"
-        printf 'Building prerequisite %s for %s\n' "$dependency" "$target_arch"
-        build_debian_recipe "$dependency_path" "$dependency_output" false "$@" "$recipe_file"
+        printf 'Building %s prerequisite %s for %s\n' "$kind" "$dependency" "$target_arch"
+        if [[ $kind == pacdeps ]]; then
+            build_debian_recipe "$dependency_path" "$dependency_output" false "$@" "$recipe_file"
+        else
+            (runtime_output=''; build_debian_recipe "$dependency_path" "$dependency_output" false "$@" "$recipe_file")
+        fi
         apt-get "${apt_options[@]}" -y --no-install-recommends install "$dependency_output/"*.deb
+      done
+      unset -n dependencies
     done
     printf 'Checking %s for %s in %s (%s)\n' "$debian_source" "$target_arch" "$target_suite" "$VERSION_CODENAME"
     apt-get "${apt_options[@]}" --simulate build-dep ./source
@@ -234,11 +253,34 @@ build_debian_recipe() (
     apt-get "${apt_options[@]}" -y build-dep ./source
     (cd source && runuser -u nobody -- env HOME="$PWD" dpkg-buildpackage -b -us -uc)
     get_binaries
-    if [[ $destination == /tmp/debstall-output ]]; then
-        apt-get "${apt_options[@]}" -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
+    runtime_packages=()
+    if [[ -n $runtime_output ]]; then
+        if ((${#debian_runtime[@]})); then
+            for binary in "${debian_runtime[@]}"; do
+                matches=("$binary"_*.deb)
+                if ((${#matches[@]} != 1)); then
+                    printf 'Expected one binary package for %s from %s\n' "$binary" "$debian_source" >&2
+                    exit 1
+                fi
+                runtime_packages+=("${matches[0]}")
+            done
+        else
+            runtime_packages=("${packages[@]}")
+        fi
     fi
     install -d "$destination"
-    mv -- "${packages[@]}" "$destination/"
+    if [[ $destination == /tmp/debstall-output ]]; then
+        runtime_dependencies=("$runtime_output/"*.deb)
+        apt-get "${apt_options[@]}" -s -o Dir::State::status=/tmp/debstall-apt-status \
+            --no-remove install "${runtime_packages[@]/#/.\/}" "${runtime_dependencies[@]}"
+        cp -- "${runtime_packages[@]}" "${runtime_dependencies[@]}" "$destination/"
+    else
+        if [[ -n $runtime_output ]]; then
+            install -d "$runtime_output"
+            cp -- "${runtime_packages[@]}" "$runtime_output/"
+        fi
+        mv -- "${packages[@]}" "$destination/"
+    fi
 )
 
 if [[ $3 == debian-source ]]; then

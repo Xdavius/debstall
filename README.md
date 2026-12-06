@@ -60,8 +60,11 @@ must have the requested architecture (or `all`) and existing files are not
 replaced. This is a build environment for **trusted local recipes**. If the
 target suite lacks a build dependency for `i386`, the build fails in the chroot.
 
-For a recipe that delegates packaging to Debian, use `--debian-source` and set
+For a recipe that delegates packaging to Debian, set
 `debian_source="package_version.dsc"`. Keep the trusted `.dsc` next to the recipe.
+Debstall selects the clean build automatically for these recipes with
+`debstall -I <recipe>`. Published recipes list their sidecar paths in
+`.debstall-files`, one per line.
 Debstall checks its source archives against the SHA256 checksums in the descriptor.
 It uses matching local files first, then the Debian main pool, then Debian
 Snapshot if a file has left the pool.
@@ -84,7 +87,10 @@ Paths are relative to the declaring recipe and must stay within the copied
 recipe tree. Debstall installs the prerequisite outputs in the chroot and
 exports only the requested recipe's binaries. Its runtime installation check
 uses the package state from before these build-only prerequisites were installed.
-The normal install command uses `pacdeps` for runtime recipe dependencies.
+In a Debian source recipe, `pacdeps` lists local recipe paths for runtime
+prerequisites. Their selected runtime packages join the requested recipe in
+one APT install. Use `debian_runtime` to select the binary package names from
+each Debian source build. Other recipes use `pacdeps` as repository package names.
 
 The upstream Pacstall project and community links are included below.
 

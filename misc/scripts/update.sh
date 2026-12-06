@@ -36,7 +36,7 @@ update_channel="${USERNAME:-Xdavius/debstall} ${BRANCH:-develop}"
 (
     installer="$(mktemp)" || exit 1
     trap 'rm -f -- "$installer"' EXIT
-    curl -fsSL -- "$update_source/install.sh" -o "$installer" || exit 1
+    curl -fsSL -o "$installer" -- "$update_source/install.sh" || exit 1
     bash "$installer" --update "$update_source" "$update_channel"
 )
 exit $?

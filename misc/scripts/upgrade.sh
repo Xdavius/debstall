@@ -108,6 +108,11 @@ fancy_message info $"Checking for updates"
 
 # Get the list of the installed packages
 mapfile -t list < <(debstall -L)
+classic_packages=()
+for package in "${list[@]}"; do
+    grep -Fxq '_debian_source_group="true"' "$METADIR/$package" || classic_packages+=("$package")
+done
+list=("${classic_packages[@]}")
 if ((${#list[@]} == 0)); then
     fancy_message info $"Nothing to upgrade"
     return 0
