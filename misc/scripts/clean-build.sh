@@ -8,6 +8,7 @@ usage() {
         'Build a trusted local pacscript in a fresh Debian chroot. Requires mmdebstrap, uidmap, arch-test, Debian archive keys and unprivileged user namespaces.' \
         'Supported architectures: amd64, i386. The recipe and its sibling files are copied into the chroot.' \
         'Use --debian-source to build the local .dsc specified by the recipe.' \
+        'Use --with-debs DIRECTORY to install local build prerequisites inside that chroot.' \
         'Use --debian-source --check to resolve build dependencies without compiling.'
 }
 
@@ -24,14 +25,16 @@ output="$PWD"
 recipe=''
 mode=pacscript
 check=false
+build_deps=''
 while (($#)); do
     case "$1" in
-        --suite|--arch|--output)
+        --suite|--arch|--output|--with-debs)
             (($# >= 2)) && [[ -n $2 && $2 != -* ]] || fail "Missing value for $1"
             case "$1" in
                 --suite) suite="$2" ;;
                 --arch) arch="$2" ;;
                 --output) output="$2" ;;
+                --with-debs) build_deps="$2" ;;
             esac
             shift 2
             ;;
@@ -49,6 +52,11 @@ done
 [[ $suite =~ ^[a-z][a-z0-9-]*$ ]] || fail 'Specify a Debian suite such as trixie'
 if $check && [[ $mode != debian-source ]]; then
     fail '--check requires --debian-source'
+fi
+if [[ -n $build_deps ]]; then
+    [[ $mode == debian-source ]] || fail '--with-debs requires --debian-source'
+    [[ -d $build_deps ]] || fail '--with-debs requires a directory of local .deb files'
+    build_deps="$(realpath -- "$build_deps")"
 fi
 case "$arch" in amd64|i386) ;; *) fail 'Specify --arch amd64 or --arch i386' ;; esac
 [[ $(uname -m) == x86_64 ]] || fail 'amd64 and i386 clean builds currently require an x86-64 kernel'
@@ -68,6 +76,13 @@ mkdir -p "$work/debstall-input/recipe" "$work/debstall-input/scripts"
 scripts="$(dirname -- "${BASH_SOURCE[0]}")"
 cp -- "$client" "$work/debstall-input/debstall"
 cp -- "$scripts/"*.sh "$work/debstall-input/scripts/"
+if [[ -n $build_deps ]]; then
+    mkdir -p "$work/debstall-input/build-deps"
+    for package in "$build_deps/"*.deb; do
+        [[ -f $package && ! -L $package ]] || fail "No regular .deb file at $package"
+        cp -- "$package" "$work/debstall-input/build-deps/"
+    done
+fi
 # Copy the recipe before the build. Do not mount the checkout into the chroot.
 # Exclude VCS data and the destination if it is under the recipe directory.
 for entry in "${recipe%/*}/"* "${recipe%/*}/".[!.]* "${recipe%/*}/"..?*; do
@@ -75,7 +90,7 @@ for entry in "${recipe%/*}/"* "${recipe%/*}/".[!.]* "${recipe%/*}/"..?*; do
     [[ ${entry##*/} != .git ]] || continue
     if [[ -d $entry && ! -L $entry ]]; then
         entry_path="$(realpath -- "$entry")"
-        if [[ $output/ == "$entry_path/"* || $work/ == "$entry_path/"* ]]; then continue; fi
+        if [[ $output/ == "$entry_path/"* || $work/ == "$entry_path/"* || $build_deps/ == "$entry_path/"* ]]; then continue; fi
     fi
     cp -a -- "$entry" "$work/debstall-input/recipe/"
 done
@@ -159,6 +174,9 @@ if [[ $3 == debian-source ]]; then
         fi
         runuser -u nobody -- patch --directory=source --strip=1 --batch --forward --fuzz=0 < "$patch_path"
     done
+    if [[ -d /tmp/debstall-input/build-deps ]]; then
+        apt-get "${apt_options[@]}" -y --no-install-recommends install /tmp/debstall-input/build-deps/*.deb
+    fi
     printf 'Checking %s for %s in %s (%s)\n' "$debian_source" "$1" "$5" "$VERSION_CODENAME"
     apt-get "${apt_options[@]}" --simulate build-dep ./source
     if [[ $4 == true ]]; then exit 0; fi

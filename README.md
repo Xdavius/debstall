@@ -72,6 +72,11 @@ recipe directory. Debstall applies them before APT reads `debian/control`.
 Add `--check` to fetch and verify the source, apply patches and simulate build
 dependency installation without compiling.
 
+Use `--with-debs DIRECTORY` to install trusted local `.deb` prerequisites in
+the clean chroot before resolving the patched source's dependencies. Pass
+packages built for the target architecture. This also applies during
+`--check`, so APT can check the source against those packages.
+
 The upstream Pacstall project and community links are included below.
 
 ---
