@@ -205,3 +205,26 @@ This automatically sets the `filetype`(`= sh`), `tabstop`(`= 4`), and `shiftwidt
 If your editor is not vim, then make sure your tab settings are as above.
 
 [modeline]: # ( vim:set ft=markdown ts=4 sw=4 et: )
+
+### Shared library dependencies in pacscripts
+
+Set `autodepends=true` to have Debstall scan the packaged ELF files and
+add their shared library dependencies to the resulting `.deb`. Debstall
+installs the tools needed for the scan as build dependencies. Keep requirements
+the scan cannot detect, such as libraries loaded by name or tools invoked by
+scripts, in `depends`.
+
+With `dpkg-dev` installed, Debstall also provides `libdir` to build functions.
+It points to the Debian library directory for the build architecture, such as
+`/usr/lib/i386-linux-gnu`. Use `"${pkgdir}${libdir}"` for the staged directory.
+
+Set `coinstallable=true` when builds of the same version for different
+architectures can be installed together. Debstall writes `Multi-Arch: same`
+for architecture-specific packages. Install architecture-specific libraries in
+`libdir` and ensure that files installed at the same path are identical across
+architectures. The flag does not change which architectures Debstall builds.
+
+For packages that ship private libraries, list their build-time search paths
+in `private_libdirs`, relative to `srcdir`. This lets `autodepends` resolve
+libraries that lack Debian dependency metadata. Declare an explicit dependency
+if another package provides a required private library.

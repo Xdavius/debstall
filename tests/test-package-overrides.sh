@@ -15,6 +15,7 @@ CARCH=amd64 AARCH=x86_64 DISTRO=debian:trixie
 pkgbase=rust-bin
 cat > "$srcinfile" <<'INFO'
 pkgbase = rust-bin
+    autodepends = true
     arch = amd64
     arch = i386
 
@@ -22,8 +23,12 @@ pkgname = rust-clippy
     depends = rustc=1.93.1-pacstall2
     depends = cargo=1.93.1-pacstall2
 
+pkgname = libstd-rust-dev
+    coinstallable = true
+
 pkgname = rust-src
     arch = all
+    autodepends = false
 INFO
 # The real package loop has local variables shadowing values from the first package.
 depends=("stale-global-compiler")
@@ -38,11 +43,17 @@ check_local_overrides() {
  [[ -z ${depends[*]} ]]
  [[ ! -v priority ]]
  [[ ${arch[*]} == all ]]
+ [[ $autodepends == false ]]
  source "$safeenv"
+ [[ $autodepends == false ]]
  [[ -z ${depends[*]} ]]
  [[ ! -v priority ]]
+ pacname=libstd-rust-dev
+ package_override
+ [[ $coinstallable == true && $autodepends == true ]]
  pacname=rust-clippy
  package_override
+ [[ ! -v coinstallable ]]
  [[ ${depends[1]} == cargo=1.93.1-pacstall2 ]]
  [[ ${arch[*]} == 'amd64 i386' ]]
 }

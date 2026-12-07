@@ -109,6 +109,17 @@ function bwrap_function() {
     sudo tee -a "$tmpfile" > /dev/null << EOF
 #!/bin/bash -a
 source ${bwrapenv}
+# Resolve the path inside the build environment, after build dependencies are installed.
+if [[ -z \${libdir:-} ]] && command -v dpkg-architecture >/dev/null; then
+    if ! libdir=\$(dpkg-architecture -qDEB_HOST_MULTIARCH) || [[ -z \$libdir ]]; then
+        printf 'Debstall could not determine the library directory for this architecture.\n' >&2
+        exit 1
+    fi
+    export libdir="/usr/lib/\$libdir"
+elif [[ -z \${libdir:-} && \${autodepends:-false} == true ]]; then
+    printf 'Debstall needs dpkg-architecture to determine the library directory.\n' >&2
+    exit 1
+fi
 mapfile -t OLD_ENV < <(compgen -A variable | sort)
 ${func} 2>&1 "${LOGDIR}/$(printf '%(%Y-%m-%d_%T)T')-$name-$func.log" && FUNCSTATUS="\${PIPESTATUS[0]}" && \
 if [[ \$FUNCSTATUS ]]; then \

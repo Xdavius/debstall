@@ -136,8 +136,8 @@ function srcinfo.vars() {
     local _distros _vars _archs _sums distros \
         vars="gives depends makedepends optdepends pacdeps checkdepends provides conflicts breaks replaces enhances recommends suggests makeconflicts checkconflicts source" \
         sums="b2 sha512 sha384 sha256 sha224 sha1 md5"
-    allvars=(pkgname gives pkgver pkgrel epoch pkgdesc url priority multiarch)
-    allars=(arch depends makedepends checkdepends optdepends pacdeps conflicts makeconflicts checkconflicts breaks replaces provides enhances recommends suggests incompatible compatible backup mask noextract nosubmodules license maintainer repology custom_fields source)
+    allvars=(pkgname gives pkgver pkgrel epoch pkgdesc url priority multiarch autodepends coinstallable)
+    allars=(arch depends makedepends checkdepends optdepends pacdeps conflicts makeconflicts checkconflicts breaks replaces provides enhances recommends suggests incompatible compatible backup mask noextract nosubmodules license maintainer repology custom_fields private_libdirs source)
     # shellcheck disable=SC2124
     distros="${PACSTALL_KNOWN_DISTROS[@]}"
     _distros="{${distros// /,}}" _vars="{${vars// /,}}" _sums="{${sums// /,}}"
@@ -240,7 +240,7 @@ function srcinfo.write_global() {
 
 function srcinfo.write_package() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local singlevalued=(gives pkgdesc url priority)
+    local singlevalued=(gives pkgdesc url priority autodepends coinstallable)
     local multivalued=(arch license depends checkdepends optdepends pacdeps
         provides checkconflicts conflicts breaks replaces enhances recommends suggests backup repology)
     srcinfo.write_details "$1"

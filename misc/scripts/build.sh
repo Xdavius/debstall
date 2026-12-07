@@ -237,6 +237,47 @@ function deblog_depends() {
     deblog "${todeblog}" "${log_depends_str}"
 }
 
+# Inspect the staged package, excluding its Debian maintainer scripts.
+function collect_auto_depends() (
+    local work file dynamic result
+    local -a arguments=() options=()
+
+    if ! command -v readelf >/dev/null || ! command -v dpkg-shlibdeps >/dev/null; then
+        printf 'autodepends requires readelf and dpkg-shlibdeps.\n' >&2
+        return 1
+    fi
+
+    work="$(mktemp -d)" || return 1
+    trap 'rm -rf -- "$work"' EXIT
+    find "$pkgdir" -path "$pkgdir/DEBIAN" -prune -o -type f -print0 > "$work/files" || return 1
+    while IFS= read -r -d '' file; do
+        # readelf rejects non-ELF files. Static ELF files have no NEEDED entries.
+        dynamic="$(LC_ALL=C readelf -d -- "$file" 2>/dev/null)" || continue
+        [[ $dynamic == *'(NEEDED)'* ]] && arguments+=("-e$file")
+    done < "$work/files"
+    if ((${#arguments[@]} == 0)); then
+        return 0
+    fi
+
+    if ((${#private_libdirs[@]} > 0)); then
+        options+=(--ignore-missing-info)
+        for file in "${private_libdirs[@]}"; do
+            if [[ ! -d "${srcdir}/${file}" ]]; then
+                printf 'autodepends: private library directory not found: %s\n' "$file" >&2
+                return 1
+            fi
+            options+=("-l${srcdir}/${file}")
+        done
+    fi
+
+    cd "$work" || return 1
+    mkdir debian || return 1
+    printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "$pacname" "$pacname" > debian/control || return 1
+    result="$(dpkg-shlibdeps -O "${options[@]}" "${arguments[@]}")" || return 1
+    [[ $result == shlibs:Depends=* ]] || return 1
+    printf '%s\n' "${result#shlibs:Depends=}"
+)
+
 # Recipes may discover ABI dependencies during package(); preserve selected
 # optional/pacdeps already recorded in control while adding the final depends.
 function update_runtime_depends() {
@@ -244,6 +285,7 @@ function update_runtime_depends() {
     local -a runtime=() candidates=() combined=()
     dep_const.format_control depends runtime
     dep_const.comma_array runtime formatted
+    formatted="${formatted:+$formatted${auto_runtime_depends:+, }}${auto_runtime_depends:-}"
     [[ -n $formatted ]] || { ignore_stack=true; return 0; }
     existing=''
     if [[ -f $control ]]; then
@@ -402,6 +444,9 @@ function makedeb() {
     else # If it doesn't but arch[@] exists we should log the current arch as the build arch
         deblog "Architecture" "${CARCH}"
     fi
+    if [[ ${coinstallable:-false} == true ]] && ! array.contains arch "all"; then
+        deblog "Multi-Arch" "same"
+    fi
     deblog "Section" "Pacstall"
 
     if [[ ${priority} == "essential" ]]; then
@@ -510,6 +555,9 @@ function makedeb() {
         local field logvar logstr
         for field in "${custom_fields[@]}"; do
             logvar="${field%:*}"
+            if [[ ${coinstallable:-false} == true && ${logvar,,} == multi-arch ]]; then
+                continue
+            fi
             logstr="${field#*: }"
             deblog "${logvar}" "${logstr}"
         done

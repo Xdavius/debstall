@@ -36,4 +36,25 @@ rm -f -- "$control"
 depends=('libc6>=2.38')
 update_runtime_depends
 grep -Fxq 'Depends: libc6 (>= 2.38)' "$control"
+
+# Preserve Debian's generated dependency syntax when merging it into the package.
+auto_runtime_depends='libstdc++6 (>= 11), libgcc-s1 (>= 3.0)'
+update_runtime_depends
+grep -Fxq 'Depends: libc6 (>= 2.38), libstdc++6 (>= 11), libgcc-s1 (>= 3.0)' "$control"
 printf '%s\n' 'PASS: final ABI dependencies added once; selected optional/pacdeps retained'
+
+# Rust's compiler looks up shared libraries staged separately from its payload.
+eval "$(sed -n '/^function collect_auto_depends() ($/,/^)/p' "$scripts/build.sh")"
+pkgdir="$STAGEDIR/$pacname"
+srcdir="$work_test/source"
+private_libdirs=("_rust-stage/usr/lib")
+mkdir -p "$pkgdir/usr/bin" "$srcdir/${private_libdirs[0]}"
+touch "$pkgdir/usr/bin/rustc"
+readelf() { printf '%s\n' '(NEEDED)'; }
+dpkg-shlibdeps() {
+    [[ $# == 4 && $1 == -O && $2 == --ignore-missing-info &&
+        $3 == "-l$srcdir/${private_libdirs[0]}" && $4 == "-e$pkgdir/usr/bin/rustc" ]] || return 1
+    printf '%s\n' 'shlibs:Depends=libc6 (>= 2.38)'
+}
+[[ $(collect_auto_depends) == 'libc6 (>= 2.38)' ]]
+printf '%s\n' 'PASS: dependency scan searches the declared private library directory'

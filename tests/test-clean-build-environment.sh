@@ -13,12 +13,19 @@ bwrapenv="$work_test/environment"
 safeenv="$work_test/metadata"
 NOSANDBOX=true
 pacname=example
+mkdir "$work_test/bin"
+cat > "$work_test/bin/dpkg-architecture" <<'MOCK'
+#!/bin/sh
+[ "$1" = -qDEB_HOST_MULTIARCH ] && printf '%s\n' i386-linux-gnu
+MOCK
+chmod +x "$work_test/bin/dpkg-architecture"
+export PATH="$work_test/bin:$PATH"
 cat > "$bwrapenv" <<'ENV'
 package() {
-    [[ -n $safeenv ]] || return 1
+    [[ -n $safeenv && $libdir == /usr/lib/i386-linux-gnu ]] || return 1
     printf 'depends=("libc6>=2.36")\n' >> "$safeenv"
 }
 ENV
 bwrap_function package
 grep -Fxq 'depends=("libc6>=2.36")' "$safeenv"
-printf '%s\n' 'PASS: package functions receive safeenv with sudo environment reset'
+printf '%s\n' 'PASS: package functions receive safeenv and the native libdir after sudo'

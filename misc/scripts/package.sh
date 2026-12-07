@@ -39,6 +39,9 @@ fi
 export TARCH
 # FARCH will be useful here when pkgbase is implemented
 append_modifier_entries "${TARCH}" "${DISTRO}"
+if [[ ${autodepends:-false} == true ]]; then
+    makedepends+=(dpkg-dev binutils)
+fi
 
 # Run pre-checks function
 if ! pre_checks; then
@@ -398,7 +401,11 @@ cd "$HOME" 2> /dev/null || (
 )
 
 # shellcheck source=/dev/null
+unset auto_runtime_depends
 source "${safeenv}"
+if [[ ${autodepends:-false} == true ]]; then
+    auto_runtime_depends="$(collect_auto_depends)" || { ignore_stack=true; return 1; }
+fi
 update_runtime_depends || { ignore_stack=true; return 1; }
 makedeb
 
