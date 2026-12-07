@@ -301,7 +301,7 @@ else
     cd /tmp/debstall-output
     cp /var/lib/dpkg/status /tmp/debstall-apt-status
     # The entire client already runs in the isolated rootfs.
-    debstall -P -B -Ns -I "/tmp/debstall-input/recipe/$2" </dev/null
+    DEBSTALL_IN_CLEAN_BUILD=1 debstall -P -B -Ns -I "/tmp/debstall-input/recipe/$2" </dev/null
     get_binaries
     apt-get -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
 fi

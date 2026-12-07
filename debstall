@@ -1072,15 +1072,15 @@ Helpful links:
                     fi
                 fi
                 selected_recipe="${PKGPATH:-$PACDIR}/$PACKAGE.pacscript"
-                if grep -Eq '^[[:blank:]]*debian_source=' "$selected_recipe"; then
+                # shellcheck source=./misc/scripts/source-install.sh
+                source "$SCRIPTDIR/scripts/source-install.sh" || exit 1
+                if recipe_uses_clean_build "$selected_recipe"; then
                     if [[ -n ${CHILD:-} ]]; then
-                        fancy_message error $"Install the entire Debian source recipe %s" "$PACKAGE"
+                        fancy_message error $"Install the entire clean-build recipe %s" "$PACKAGE"
                         exit 1
                     fi
                     source_repo=''
                     [[ $local == yes ]] || source_repo="$REPO"
-                    # shellcheck source=./misc/scripts/source-install.sh
-                    source "$SCRIPTDIR/scripts/source-install.sh" || exit 1
                     install_debian_source_recipe "$(realpath -- "${BASH_SOURCE[0]}")" \
                         "$selected_recipe" "$PACKAGE" "$source_repo" "$build_output" || exit 1
                     shift
@@ -1282,7 +1282,7 @@ Helpful links:
                 USERNAME="${USERNAME%%:*}"
             fi
             USERNAME="${USERNAME:-Xdavius/debstall}"
-            BRANCH="${BRANCH:-develop}"
+            BRANCH="${BRANCH:-main}"
             if [[ $USERNAME != */* ]]; then USERNAME+="/debstall"; fi
             if [[ ! $USERNAME =~ ^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$ ||
                   ! $BRANCH =~ ^[a-zA-Z0-9._/-]+$ || $BRANCH == *..* ]]; then

@@ -7,7 +7,7 @@ receives APT priority `1001` for the exact version it installs.
 Download and review the installer, then run it on Debian:
 
 ```sh
-curl -fL https://raw.githubusercontent.com/Xdavius/debstall/develop/install.sh -o install-debstall.sh
+curl -fL https://raw.githubusercontent.com/Xdavius/debstall/main/install.sh -o install-debstall.sh
 sudo bash install-debstall.sh
 ```
 
@@ -40,7 +40,7 @@ were installed before Debstall. APT uses its normal version selection for
 new Debstall installs. Existing Debstall pins can still affect APT until the
 associated packages are replaced or restored, or the preferences are removed.
 
-## Experimental clean builds
+## Clean builds
 
 Build a local pacscript in a fresh Debian chroot from an x86-64 Linux system.
 Install `mmdebstrap`, `uidmap`, `arch-test`, `ca-certificates` and `debian-archive-keyring` on the
@@ -60,11 +60,28 @@ must have the requested architecture (or `all`) and existing files are not
 replaced. This is a build environment for **trusted local recipes**. If the
 target suite lacks a build dependency for `i386`, the build fails in the chroot.
 
+Recipes use a clean chroot by default with `debstall -I <recipe>`. No
+`clean_build=true` declaration is needed. A recipe may set `clean_build=false`
+to use the host build environment when necessary. In the chroot, the client
+runs the normal build and packaging phases once, without starting another
+nested clean build. The optional-architecture menu also applies to ordinary
+recipes; `-P` builds only the native architecture.
+
+Published recipes with sidecar files must list them in `.debstall-files`.
+A missing manifest (HTTP 404) is accepted for recipes without sidecar files;
+other download failures stop the build. Explicit `--clean-build` always uses
+a chroot, including for recipes with `clean_build=false`.
+
 For a recipe that delegates packaging to Debian, set
 `debian_source="package_version.dsc"`. Keep the trusted `.dsc` next to the recipe.
 Debstall selects the clean build automatically for these recipes with
 `debstall -I <recipe>`. Published recipes list their sidecar paths in
 `.debstall-files`, one per line.
+The native architecture is always built. On an amd64 host with i386 enabled,
+Debstall offers i386 through the same selection menu as optional dependencies
+(`0` for none, `1` or `Y` to include it). With `-P` (for example,
+`debstall -IP mesa`), only the native architecture is built, without prompting
+for additional architectures.
 Debstall checks its source archives against the SHA256 checksums in the descriptor.
 It uses matching local files first, then the Debian main pool, then Debian
 Snapshot if a file has left the pool.
@@ -145,7 +162,7 @@ Reinstalling or updating an older Debstall release migrates the command from
 To uninstall a script installation, download and run the Debstall uninstaller:
 
 ```sh
-curl -fL https://raw.githubusercontent.com/Xdavius/debstall/develop/uninstall.sh -o uninstall-debstall.sh
+curl -fL https://raw.githubusercontent.com/Xdavius/debstall/main/uninstall.sh -o uninstall-debstall.sh
 bash uninstall-debstall.sh
 ```
 

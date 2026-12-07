@@ -31,8 +31,8 @@ export MAN5DIR="/usr/share/man/man5"
 export PODIR="${SCRIPTDIR}/po"
 export BASH_COMPLETION_DIR="/usr/share/bash-completion/completions"
 export FISH_COMPLETION_DIR="/usr/share/fish/vendor_completions.d"
-export REPO="https://raw.githubusercontent.com/Xdavius/debstall/develop"
-update_channel='Xdavius/debstall develop'
+export REPO="https://raw.githubusercontent.com/Xdavius/debstall/main"
+update_channel='Xdavius/debstall main'
 updating=false
 installer_dir=''
 if [[ -f ${BASH_SOURCE[0]:-} ]]; then
@@ -286,7 +286,7 @@ function fetch_scripts() (
         printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > "$SCRIPTDIR/repo/pacstallrepo" || return 1
     fi
     if [[ -n $update_channel || ! -s $SCRIPTDIR/repo/update ]]; then
-        printf '%s\n' "${update_channel:-Xdavius/debstall develop}" > "$SCRIPTDIR/repo/update" || return 1
+        printf '%s\n' "${update_channel:-Xdavius/debstall main}" > "$SCRIPTDIR/repo/update" || return 1
     fi
 )
 

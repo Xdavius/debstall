@@ -1,9 +1,15 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+function recipe_uses_clean_build() {
+    [[ -r $1 && ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 ]] || return 1
+    ! grep -Eq "^[[:blank:]]*clean_build=(false|\"false\"|'false')[[:blank:]]*(#.*)?$" "$1"
+}
+
 function install_debian_source_recipe() (
     local client="$1" recipe="$2" base="$3" repo="$4" output="$5"
-    local builder work file arch artifact binary version installed preferences
+    local builder work file arch artifact binary version installed preferences choice status
+    local DISABLE_PROMPTS="${DISABLE_PROMPTS:-no}"
     local -a architectures artifacts confirmation=()
     local -A filenames=() versions=()
     builder="${SUDO_USER:-${PACSTALL_USER:-}}"
@@ -12,7 +18,7 @@ function install_debian_source_recipe() (
         return 1
     fi
     if ((PACSTALL_INSTALL)) && ! grep -Eq '^ID="?debian"?$' /etc/os-release; then
-        printf '%s\n' 'Install Debian source recipes on a Debian host, or use -B to export their packages.' >&2
+        printf '%s\n' 'Install clean-build recipes on a Debian host, or use -B to export their packages.' >&2
         return 1
     fi
     [[ $base =~ ^[a-z0-9][a-z0-9.+-]*$ ]] || return 1
@@ -24,7 +30,12 @@ function install_debian_source_recipe() (
         install -d "$work/recipe" || return 1
         cp -- "$recipe" "$work/recipe/$base.pacscript" || return 1
         repo="${repo%/}/packages/$base"
-        curl -fsSL -o "$work/files" -- "$repo/.debstall-files" || return 1
+        status="$(curl -sSL -w '%{http_code}' -o "$work/files" -- "$repo/.debstall-files")" || return 1
+        case "$status" in
+            200) ;;
+            404) : > "$work/files" ;; # Recipes without sidecar files need no manifest.
+            *) printf 'Could not fetch recipe file list (HTTP %s): %s\n' "$status" "$repo/.debstall-files" >&2; return 1 ;;
+        esac
         while IFS= read -r file || [[ -n $file ]]; do
             if [[ ! $file =~ ^([a-zA-Z0-9][a-zA-Z0-9.+~_-]*/)*[a-zA-Z0-9][a-zA-Z0-9.+~_-]*$ || $file == "$base.pacscript" ]]; then
                 printf 'Invalid path in recipe file list: %s\n' "$file" >&2
@@ -38,8 +49,20 @@ function install_debian_source_recipe() (
 
     arch="$(dpkg --print-architecture)" || return 1
     architectures=("$arch")
-    if [[ $arch == amd64 ]] && dpkg --print-foreign-architectures | grep -Fxq i386; then
-        architectures+=(i386)
+    if [[ $DISABLE_PROMPTS != yes && $arch == amd64 ]] && dpkg --print-foreign-architectures | grep -Fxq i386; then
+        # Reuse the optional-dependency menu, with selection files scoped to this build.
+        local PACDIR="$work/selection" pkgbase="$base"
+        local -a choices=()
+        fancy_message info $"Optional architectures"
+        printf '\t\t[0] Select none\n\t\t[1] i386: build and install 32-bit packages\n'
+        select_options $"Select optional architectures to build" 1 architectures || return 1
+        read -ra choices < "${PACDIR}-selectopts-architectures-${pkgbase}" || return 1
+        for choice in "${choices[@]}"; do
+            if [[ $choice == 1 ]]; then
+                architectures+=(i386)
+                break
+            fi
+        done
     fi
     install -d -o "$builder" "$work/tmp" || return 1
     for arch in "${architectures[@]}"; do

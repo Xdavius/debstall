@@ -31,8 +31,8 @@ if [[ -n ${GIT_USER:-} ]]; then
     exit $?
 fi
 
-update_source="${UPDATE_URL:-https://raw.githubusercontent.com/Xdavius/debstall/develop}"
-update_channel="${USERNAME:-Xdavius/debstall} ${BRANCH:-develop}"
+update_source="${UPDATE_URL:-https://raw.githubusercontent.com/Xdavius/debstall/main}"
+update_channel="${USERNAME:-Xdavius/debstall} ${BRANCH:-main}"
 (
     installer="$(mktemp)" || exit 1
     trap 'rm -f -- "$installer"' EXIT
