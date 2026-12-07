@@ -90,6 +90,13 @@ function check_apt_dep() {
     # Let's get just the name
     dep_const.split_name_and_version "${dep}" just_name
     just_arch="$(dep_const.get_arch "${just_name[0]}")"
+    # Sibling versions are validated together against the completed .deb group.
+    if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 && ${PACSTALL_INSTALL:-1} == 0 && -n ${pkgbase:-} ]] &&
+        array.contains pkgname "${just_name[0]%%:*}"; then
+        echo "${real_dep}" >> "${PACDIR}-deps-${pacname}"
+        fancy_message sub $"%b [same recipe]" "$real_dep"
+        return 0
+    fi
     # Check if package exists in the repos, and if not, go to the next program
     if ! check_gen_dep "${just_name[0]}" "${just_arch}" "${real_dep}" "${PACDIR}-missing-deps-${pacname}"; then
         fancy_message sub $"%b [required]" "${BLUE}${real_dep}${NC} ${RED}✗${NC}"
@@ -237,7 +244,7 @@ function update_runtime_depends() {
     local -a runtime=() candidates=() combined=()
     dep_const.format_control depends runtime
     dep_const.comma_array runtime formatted
-    [[ -n $formatted ]] || return 0
+    [[ -n $formatted ]] || { ignore_stack=true; return 0; }
     existing=''
     if [[ -f $control ]]; then
         existing="$(sed -n 's/^Depends: //p' "$control")" || return 1

@@ -6,6 +6,11 @@ function recipe_uses_clean_build() {
     ! grep -Eq "^[[:blank:]]*clean_build=(false|\"false\"|'false')[[:blank:]]*(#.*)?$" "$1"
 }
 
+function recipe_allows_multiarch() {
+    [[ -r $1 ]] || return 1
+    ! grep -Eq "^[[:blank:]]*multiarch=(false|\"false\"|'false')[[:blank:]]*(#.*)?$" "$1"
+}
+
 function install_debian_source_recipe() (
     local client="$1" recipe="$2" base="$3" repo="$4" output="$5"
     local builder work file arch artifact binary version installed preferences choice status
@@ -49,7 +54,7 @@ function install_debian_source_recipe() (
 
     arch="$(dpkg --print-architecture)" || return 1
     architectures=("$arch")
-    if [[ $DISABLE_PROMPTS != yes && $arch == amd64 ]] && dpkg --print-foreign-architectures | grep -Fxq i386; then
+    if [[ $DISABLE_PROMPTS != yes && $arch == amd64 ]] && recipe_allows_multiarch "$recipe" && dpkg --print-foreign-architectures | grep -Fxq i386; then
         # Reuse the optional-dependency menu, with selection files scoped to this build.
         local PACDIR="$work/selection" pkgbase="$base"
         local -a choices=()

@@ -1,6 +1,12 @@
 #!/bin/bash
 set -eo pipefail
-stacktrace() { :; }
+stacktrace() {
+    local status=$?
+    if ((status != 0)) && [[ ${ignore_stack:-false} != true ]]; then
+        printf 'Unexpected dependency helper error: %s\n' "$status" >&2
+        exit "$status"
+    fi
+}
 scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts" && pwd)"
 source "$scripts/version-constraints.sh"
 eval "$(sed -n '/^function update_runtime_depends() {$/,/^}$/p' "$scripts/build.sh")"

@@ -72,6 +72,14 @@ A missing manifest (HTTP 404) is accepted for recipes without sidecar files;
 other download failures stop the build. Explicit `--clean-build` always uses
 a chroot, including for recipes with `clean_build=false`.
 
+A recipe can set `multiarch=false` when its outputs cannot be installed for
+multiple architectures together (for example a native compiler toolchain).
+This suppresses the optional foreign-architecture menu; explicit
+`--clean-build --arch i386` is still available. Exact dependencies between
+siblings in a clean split recipe are validated against the completed `.deb`
+group rather than requiring those versions to be present in APT beforehand.
+
+
 For a recipe that delegates packaging to Debian, set
 `debian_source="package_version.dsc"`. Keep the trusted `.dsc` next to the recipe.
 Debstall selects the clean build automatically for these recipes with

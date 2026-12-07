@@ -136,7 +136,7 @@ function srcinfo.vars() {
     local _distros _vars _archs _sums distros \
         vars="gives depends makedepends optdepends pacdeps checkdepends provides conflicts breaks replaces enhances recommends suggests makeconflicts checkconflicts source" \
         sums="b2 sha512 sha384 sha256 sha224 sha1 md5"
-    allvars=(pkgname gives pkgver pkgrel epoch pkgdesc url priority)
+    allvars=(pkgname gives pkgver pkgrel epoch pkgdesc url priority multiarch)
     allars=(arch depends makedepends checkdepends optdepends pacdeps conflicts makeconflicts checkconflicts breaks replaces provides enhances recommends suggests incompatible compatible backup mask noextract nosubmodules license maintainer repology custom_fields source)
     # shellcheck disable=SC2124
     distros="${PACSTALL_KNOWN_DISTROS[@]}"

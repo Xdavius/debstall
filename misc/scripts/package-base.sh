@@ -84,7 +84,15 @@ function package_override() {
             fi
         fi
         if [[ -z ${look[*]} && -z ${lbase[*]} ]]; then
-            echo "unset ${o}" | sudo tee -a "${safeenv}" > /dev/null
+            # Keep an unset local binding instead of exposing an older global value.
+            if shopt -q localvar_unset; then
+                unset "$o"
+            else
+                shopt -s localvar_unset
+                unset "$o"
+                shopt -u localvar_unset
+            fi
+            echo "unset ${o}" | sudo tee -a "$safeenv" > /dev/null
         else
             declare -p "${o}" | sudo tee -a "${safeenv}" > /dev/null
         fi
