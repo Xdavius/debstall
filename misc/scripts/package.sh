@@ -399,6 +399,7 @@ cd "$HOME" 2> /dev/null || (
 
 # shellcheck source=/dev/null
 source "${safeenv}"
+update_runtime_depends || { ignore_stack=true; return 1; }
 makedeb
 
 # Metadata writing

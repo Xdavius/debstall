@@ -798,6 +798,8 @@ function lock() {
     local -a instances
 
     ((EUID != 0)) && { ignore_stack=true; return 1; }
+    # Each clean build has its own rootfs and APT state, but may share /proc.
+    [[ ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 ]] || { ignore_stack=true; return 1; }
 
     for ((i = 1; i <= option_flags + 1; i++)); do
         if [[ $ignore =~ (^|[[:space:]])"${!i}"($|[[:space:]]) ]]; then

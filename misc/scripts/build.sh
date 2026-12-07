@@ -230,6 +230,35 @@ function deblog_depends() {
     deblog "${todeblog}" "${log_depends_str}"
 }
 
+# Recipes may discover ABI dependencies during package(); preserve selected
+# optional/pacdeps already recorded in control while adding the final depends.
+function update_runtime_depends() {
+    local control="$STAGEDIR/$pacname/DEBIAN/control" existing formatted item
+    local -a runtime=() candidates=() combined=()
+    dep_const.format_control depends runtime
+    dep_const.comma_array runtime formatted
+    [[ -n $formatted ]] || return 0
+    existing=''
+    if [[ -f $control ]]; then
+        existing="$(sed -n 's/^Depends: //p' "$control")" || return 1
+    fi
+    IFS=',' read -ra candidates <<< "${existing:+$existing, }$formatted"
+    for item in "${candidates[@]}"; do
+        item="${item#"${item%%[![:space:]]*}"}"
+        item="${item%"${item##*[![:space:]]}"}"
+        if [[ -n $item ]] && ! array.contains combined "$item"; then
+            combined+=("$item")
+        fi
+    done
+    dep_const.comma_array combined formatted
+    if [[ -f $control ]] && grep -q '^Depends:' "$control"; then
+        # Preserve field order: dpkg can crash if an empty Conflicts field becomes first.
+        sudo sed -i "s#^Depends:.*#Depends: $formatted#" "$control"
+    else
+        deblog Depends "$formatted"
+    fi
+}
+
 function prompt_depends() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local d o deps missing_optdeps not_satisfied_optdeps missing_deps not_satisfied_deps suggested_optdeps not_installed_yet_optdeps already_installed_optdeps
@@ -664,7 +693,7 @@ function install_deb() {
             fi
         done
         # --allow-downgrades is to allow git packages to "downgrade", because the commits aren't necessarily a higher number than the last version
-        if ! sudo -E apt-get install --reinstall "$STAGEDIR/$debname.deb" -y --allow-downgrades 2> /dev/null; then
+        if ! sudo -E apt-get install --reinstall "$STAGEDIR/$debname.deb" -y --allow-downgrades; then
             echo -ne "\t"
             fancy_message error $"Failed to install %s deb" "$pacname"
             error_log 8 "install $pacname"
