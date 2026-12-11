@@ -89,8 +89,10 @@ Recipes use a clean chroot by default with `debstall -I <recipe>`. No
 `clean_build=true` declaration is needed. A recipe may set `clean_build=false`
 to use the host build environment when necessary. In the chroot, the client
 runs the normal build and packaging phases once, without starting another
-nested clean build. The optional-architecture menu also applies to ordinary
-recipes; `-P` builds only the native architecture.
+nested clean build. On amd64, `debstall -IB <recipe>` offers i386 for clean
+builds even when i386 is absent from the host's APT configuration. Enter `0`
+to build only amd64 or `1` to build both amd64 and i386. For installations,
+i386 must be enabled on the host. `-P` builds only the native architecture.
 
 Published recipes with sidecar files must list them in `.debstall-files`.
 A missing manifest (HTTP 404) is accepted for recipes without sidecar files;

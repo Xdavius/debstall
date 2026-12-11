@@ -54,3 +54,43 @@ rm -f -- "$TEST_BUILT"
 install_debian_source_recipe fake-client "$work_test/example.pacscript" example https://example.invalid/repo "$work_test" && exit 1
 [[ ! -e $TEST_BUILT ]]
 printf '%s\n' 'PASS: optional manifest, download errors and safe sidecar paths'
+
+mkdir "$work_test/output"
+DISABLE_PROMPTS=no
+fancy_message() { :; }
+select_options() {
+    [[ $2 == 1 && $3 == architectures ]] || return 1
+    printf '%s\n' "$TEST_SELECTION" > "${PACDIR}-selectopts-architectures-${pkgbase}"
+}
+runuser() {
+    if [[ $4 == cp ]]; then
+        shift 3
+        "$@"
+        return
+    fi
+    local architecture='' output=''
+    while (($#)); do
+        case "$1" in
+            --arch) architecture=$2; shift ;;
+            --output) output=$2; shift ;;
+        esac
+        shift
+    done
+    [[ -n $architecture && -d $output ]] || return 1
+    touch "$output/example_$architecture.deb"
+}
+TEST_SELECTION=1
+install_debian_source_recipe fake-client "$work_test/example.pacscript" example '' "$work_test/output"
+[[ -f $work_test/output/example_amd64.deb && -f $work_test/output/example_i386.deb ]]
+
+TEST_SELECTION=0
+rm -- "$work_test/output/"*.deb
+install_debian_source_recipe fake-client "$work_test/example.pacscript" example '' "$work_test/output"
+[[ -f $work_test/output/example_amd64.deb && ! -e $work_test/output/example_i386.deb ]]
+
+TEST_SELECTION=1
+rm -- "$work_test/output/"*.deb
+printf 'multiarch=false\n' >> "$work_test/example.pacscript"
+install_debian_source_recipe fake-client "$work_test/example.pacscript" example '' "$work_test/output"
+[[ -f $work_test/output/example_amd64.deb && ! -e $work_test/output/example_i386.deb ]]
+printf '%s\n' 'PASS: build-only choice on amd64 without foreign architectures and recipe opt-out'

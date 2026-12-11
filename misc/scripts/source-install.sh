@@ -14,6 +14,7 @@ function recipe_allows_multiarch() {
 function install_debian_source_recipe() (
     local client="$1" recipe="$2" base="$3" repo="$4" output="$5"
     local builder work file arch artifact binary version installed preferences choice status
+    local architecture_action="build"
     local DISABLE_PROMPTS="${DISABLE_PROMPTS:-no}"
     local -a architectures artifacts confirmation=()
     local -A filenames=() versions=()
@@ -54,12 +55,18 @@ function install_debian_source_recipe() (
 
     arch="$(dpkg --print-architecture)" || return 1
     architectures=("$arch")
-    if [[ $DISABLE_PROMPTS != yes && $arch == amd64 ]] && recipe_allows_multiarch "$recipe" && dpkg --print-foreign-architectures | grep -Fxq i386; then
+    # Exporting packages from a clean chroot does not require adding i386 to host APT.
+    if [[ $DISABLE_PROMPTS != yes && $arch == amd64 ]] &&
+        recipe_allows_multiarch "$recipe" &&
+        { ((!PACSTALL_INSTALL)) || dpkg --print-foreign-architectures | grep -Fxq i386; }; then
         # Reuse the optional-dependency menu, with selection files scoped to this build.
         local PACDIR="$work/selection" pkgbase="$base"
         local -a choices=()
         fancy_message info $"Optional architectures"
-        printf '\t\t[0] Select none\n\t\t[1] i386: build and install 32-bit packages\n'
+        if ((PACSTALL_INSTALL)); then
+            architecture_action="build and install"
+        fi
+        printf '\t\t[0] Select none\n\t\t[1] i386: %s 32-bit packages\n' "$architecture_action"
         select_options $"Select optional architectures to build" 1 architectures || return 1
         read -ra choices < "${PACDIR}-selectopts-architectures-${pkgbase}" || return 1
         for choice in "${choices[@]}"; do
