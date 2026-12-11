@@ -1,21 +1,44 @@
 # Debstall
 
 Debstall is Xdavius’s Debian-oriented fork of [Pacstall](https://github.com/pacstall/pacstall).
-Its command is `debstall` and it uses the Pacstall recipe format. A package built by this fork
-receives APT priority `1001` for the exact version it installs.
+It uses the Pacstall recipe format and keeps its own configuration and package
+metadata. It can be installed alongside upstream Pacstall.
 
-Download and review the installer, then run it on Debian:
+## Install on Debian 13
+
+Run these commands in a **Debian** terminal. If you use an Arch Linux Distrobox
+on a Debian host, open a terminal on the Debian host for the installation.
+Use the `main` branch for both Debstall and its recipe repository.
 
 ```sh
+sudo apt-get update
+sudo apt-get install -y curl ca-certificates
 curl -fL https://raw.githubusercontent.com/Xdavius/debstall/main/install.sh -o install-debstall.sh
 sudo bash install-debstall.sh
+debstall -V
+debstall -S mesa
 ```
 
-The installer configures `debstall -U` to update from Debstall. Add the optional
-[Debstall recipe repository](https://github.com/Xdavius/debstall-recipes) with:
+A fresh installation adds [Debstall Recipes](https://github.com/Xdavius/debstall-recipes).
+If you already had a recipe list, the installer preserves it. To add Debstall
+Recipes to that list, run:
 
 ```sh
 debstall -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
+```
+
+To install the code from a checkout you are developing, run `sudo bash ./install.sh`
+from its root. The standalone script downloaded above fetches the published client
+from GitHub. From an installed client, `debstall -U .` applies your local checkout,
+and `debstall -U` follows the configured update channel (`main` by default).
+
+From the client checkout, you can test the normal installation path with the
+small `zlib-probe` recipe checked into this repository:
+
+```sh
+debstall -IP ./tests/fixtures/zlib-probe/zlib-probe.pacscript
+debstall -L
+debstall -R zlib-probe
 ```
 
 ## Installed recipes and distribution versions
@@ -43,16 +66,18 @@ associated packages are replaced or restored, or the preferences are removed.
 ## Clean builds
 
 Build a local pacscript in a fresh Debian chroot from an x86-64 Linux system.
-Install `mmdebstrap`, `uidmap`, `arch-test`, `ca-certificates` and `debian-archive-keyring` on the
-build machine, then run as a regular user with user namespaces and subordinate
-UID/GID ranges enabled. From a Debstall checkout, try the included smoke recipe:
+The installer adds the clean-build dependencies. If you are testing from a
+checkout without installing the client, install them with
+`sudo apt-get install mmdebstrap uidmap arch-test ca-certificates debian-archive-keyring`.
+Build as a regular user with user namespaces and subordinate UID/GID ranges
+enabled. From a Debstall checkout, try the included smoke recipe:
 
 ```sh
-./debstall --clean-build --suite trixie --arch i386 --output ./debs \
+./debstall --clean-build --suite trixie --arch amd64 --output ./debs \
   ./tests/fixtures/zlib-probe/zlib-probe.pacscript
 ```
 
-Use `--arch amd64` to build the same recipe for 64-bit Debian. The recipe and
+Use `--arch i386` to try the same recipe for 32-bit Debian. The recipe and
 its sibling files are copied into the chroot, which uses Debian `main` for APT
 and does not import the host's sources. The client runs its normal build and
 `check()` phases and simulates installing the results with APT. The output
@@ -164,8 +189,9 @@ centralized repository.
 
 Run `debstall -U` to update from the configured Debstall branch. Run
 `debstall -U .` from a local Debstall checkout to install that revision.
-Reinstalling or updating an older Debstall release migrates the command from
-`pacstall` to `debstall` and keeps its metadata and recipe sources.
+When the installer recognizes an older Xdavius release, it copies the recipe
+sources and metadata into Debstall's own directories. It also renames that
+release's legacy `pacstall` command to `debstall`.
 
 To uninstall a script installation, download and run the Debstall uninstaller:
 
@@ -195,7 +221,7 @@ Adding a Repository:
 debstall -A REPOSITORY_NAME
 ```
 
-Update Pacstall's Scripts:
+Update Debstall:
 ```bash
 debstall -U
 ```

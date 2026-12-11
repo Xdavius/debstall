@@ -373,7 +373,7 @@ function clean_logdir() {
     if [[ ! -d ${LOGDIR} ]]; then
         sudo mkdir -p "${LOGDIR}"
     fi
-    sudo find -H "${LOGDIR:-/var/log/pacstall/error_log/}" -maxdepth 1 -mtime +30 -delete
+    sudo find -H "${LOGDIR:-/var/log/debstall/error_log/}" -maxdepth 1 -mtime +30 -delete
 }
 
 function createdeb() {

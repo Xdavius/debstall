@@ -28,13 +28,13 @@ version_name="Viridian"
 declare -A version_color=([r]="0" [g]="230" [b]="175")
 
 # Configuration
-export METADIR="/var/lib/pacstall/metadata"
-export LOGDIR="/var/log/pacstall/error_log"
+export METADIR="/var/lib/debstall/metadata"
+export LOGDIR="/var/log/debstall/error_log"
 printf -v LOGFILE "${LOGDIR}/%(%F_%T)T.log"
 export LOGFILE
 export PACTMP="${PACSTALL_TMPDIR:-/tmp}"
-export PACDIR="${PACTMP}/pacstall"
-export SCRIPTDIR="/usr/share/pacstall"
+export PACDIR="${PACTMP}/debstall-work"
+export SCRIPTDIR="/usr/share/debstall"
 
 # Dispatch clean builds before the regular client checks the local APT state.
 if [[ ${1:-} == --clean-build ]]; then
@@ -46,8 +46,8 @@ if [[ ${1:-} == --clean-build ]]; then
     fi
     exec bash "$clean_build_scripts/clean-build.sh" "$client_path" "$@"
 fi
-export STAGEDIR="/usr/src/pacstall"
-export TEXTDOMAIN="pacstall"
+export STAGEDIR="/usr/src/debstall"
+export TEXTDOMAIN="debstall"
 export TEXTDOMAINDIR="/usr/share/locale"
 
 export PACSTALL_USER=$(logname 2> /dev/null || echo "${SUDO_USER:-${USER:-$(whoami)}}")
@@ -274,7 +274,7 @@ function cleanup() {
             else
                 sudo rm -rf "${PACDIR}/"*
             fi
-            sudo rm -rf "${STAGEDIR:-/usr/src/pacstall}/${pacname}"
+            sudo rm -rf "${STAGEDIR:-/usr/src/debstall}/${pacname}"
             for i in "deps" "gives" "missing-deps" "not-satisfied-deps" "suggested-optdeps" "missing-optdeps" "not-satisfied-optdeps" "already-installed-optdeps" "selectopts-optdeps" "needed-builddepends" "missing-builddepends" "unsatisfied-builddepends" "needed-checkdepends" "missing-checkdepends" "unsatisfied-checkdepends"; do
                 if [[ -f "${PACDIR}-${i}-${pacname}" ]]; then
                     sudo rm -rf "${PACDIR}-${i}-${pacname}"
@@ -762,7 +762,7 @@ unique_argument_list=()
 for arg in "${argument_list[@]}"; do
     mapped="${arg_map[$arg]:=$arg}"
     if ! [[ -v "hashed_arguments[$mapped]" ]]; then
-        unique_argument_list+=($arg)
+        unique_argument_list+=("$arg")
         hashed_arguments[$mapped]=0
     fi
 done
@@ -854,7 +854,7 @@ function elevate() {
             PACSTALL_TMPDIR="$PACSTALL_TMPDIR" NO_COLOR="$NO_COLOR" SUDO_USER="${SUDO_USER:-$PACSTALL_USER}" \
             DISABLE_PROMPTS="$DISABLE_PROMPTS" PACSTALL_ELEVATED=true \
             PACSTALL_XTRACELOG="${PACSTALL_XTRACELOG}" PACSTALL_XTRACEFD="${PACSTALL_XTRACEFD}" \
-            debstall $debug $keep $build $nocheck $quiet $nosandbox $@
+            debstall $debug $keep $build $nocheck $quiet $nosandbox "$@"
         exit_code=$?
         if [[ -n ${debug} && -n ${PACSTALL_XTRACELOG} && -n ${PACSTALL_XTRACEFD} ]]; then
             set +x
@@ -952,7 +952,7 @@ Helpful links:
             ;;
 
         -I | --install)
-            elevate $@
+            elevate "$@"
             apt_update
             build_output="$PWD"
 
@@ -1194,21 +1194,21 @@ Helpful links:
             ;;
 
         -A | --add-repo)
-            elevate $@
+            elevate "$@"
 
             REPO="${2%/}"
             ALIAS="${3#*@}"
             REPOCMD="add"
 
             if [[ ! -f "$SCRIPTDIR/repo/pacstallrepo" ]]; then
-                echo 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' | sudo tee "$SCRIPTDIR/repo/pacstallrepo" > /dev/null
-                return 0
+                mkdir -p -- "$SCRIPTDIR/repo" || exit 1
+                printf '%s\n' 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' > "$SCRIPTDIR/repo/pacstallrepo" || exit 1
             fi
 
             if [[ -n $REPO ]]; then
                 # shellcheck source=./misc/scripts/add-repo.sh
                 source "$SCRIPTDIR/scripts/add-repo.sh"
-                exit 0
+                exit $?
             else
                 fancy_message error $"You failed to specify a repo to add"
                 suggested_solution $"Add a repository in the following format:" -- "'${UCyan}debstall -A https://github.com/username/repository-name${NC}'" -- $"Consult the pacstall man page by running '%b', and searching for the term '%b'" "${UCyan}man debstall${NC}" "${UPurple}-A${NC}"
@@ -1217,14 +1217,14 @@ Helpful links:
             ;;
 
         -Rr | --remove-repo)
-            elevate $@
+            elevate "$@"
 
             REPO="${2%/}"
             ALIAS="${3#*@}"
             REPOCMD="remove"
 
             if [[ ! -f "$SCRIPTDIR/repo/pacstallrepo" ]]; then
-                echo 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' | sudo tee "$SCRIPTDIR/repo/pacstallrepo" > /dev/null
+                echo 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' | sudo tee "$SCRIPTDIR/repo/pacstallrepo" > /dev/null
                 return 0
             fi
 
@@ -1370,7 +1370,7 @@ Helpful links:
             ;;
 
         -Up | --upgrade | -Lu | --list-upgrades)
-            elevate $@
+            elevate "$@"
             [[ ${1} == "-Lu" || ${1} == "--list-upgrades" ]] && LIST_ONLY=true
             [[ $LIST_ONLY ]] || apt_update
 
@@ -1417,7 +1417,7 @@ Helpful links:
             ;;
 
         -M | --mark)
-            elevate $@
+            elevate "$@"
 
             PACKAGE=$2
             STATE=$3

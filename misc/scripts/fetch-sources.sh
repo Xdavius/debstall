@@ -387,16 +387,16 @@ function deb_down() {
             fi
         fi
         fancy_message sub $"Storing pacscript"
-        sudo mkdir -p "/var/cache/pacstall/${pacname}/${full_version}"
+        sudo mkdir -p "/var/cache/debstall/${pacname}/${full_version}"
         if ! cd "$DIR" 2> /dev/null; then
             error_log 1 "install ${pacname}"
             fancy_message error $"Could not enter into %b" "${DIR}"
             exit 1
         fi
-        sudo cp -r "${pacfile}" "/var/cache/pacstall/${pacname}/${full_version}"
-        sudo chmod o+r "/var/cache/pacstall/${pacname}/${full_version}/${PACKAGE}.pacscript"
-        sudo cp -r "${srcinfile}" "/var/cache/pacstall/${pacname}/${full_version}/.SRCINFO"
-        sudo chmod o+r "/var/cache/pacstall/${pacname}/${full_version}/.SRCINFO"
+        sudo cp -r "${pacfile}" "/var/cache/debstall/${pacname}/${full_version}"
+        sudo chmod o+r "/var/cache/debstall/${pacname}/${full_version}/${PACKAGE}.pacscript"
+        sudo cp -r "${srcinfile}" "/var/cache/debstall/${pacname}/${full_version}/.SRCINFO"
+        sudo chmod o+r "/var/cache/debstall/${pacname}/${full_version}/.SRCINFO"
         fancy_message info $"Done installing %b" "${BPurple}${pacname}${NC}"
         unset expectedHash dest source_url git_branch git_tag git_commit to_location ext_deps ext_method ext_to_flag hashsum_method payload_arr
         return 0

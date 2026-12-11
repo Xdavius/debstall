@@ -59,7 +59,7 @@ function error_log() {
 
     if [[ ! -f $LOGFILE ]]; then
         sudo touch "$LOGFILE"
-        sudo find "${LOGDIR:-/var/log/pacstall/error_log/}" -type f -ctime +14 -delete
+        sudo find "${LOGDIR:-/var/log/debstall/error_log/}" -type f -ctime +14 -delete
     fi
 
     printf -v time '%(%a %b %_d %r %Z %Y)T'

@@ -295,9 +295,9 @@ else
         dpkg -i /tmp/spdx-licenses.deb
     fi
     install -Dm755 /tmp/debstall-input/debstall /usr/bin/debstall
-    install -Dm755 -t /usr/share/pacstall/scripts /tmp/debstall-input/scripts/*.sh
-    install -d /usr/share/pacstall/repo /usr/src/pacstall /var/lib/pacstall/metadata /var/log/pacstall/error_log /tmp/debstall-output
-    printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > /usr/share/pacstall/repo/pacstallrepo
+    install -Dm755 -t /usr/share/debstall/scripts /tmp/debstall-input/scripts/*.sh
+    install -d /usr/share/debstall/repo /usr/src/debstall /var/lib/debstall/metadata /var/log/debstall/error_log /tmp/debstall-output
+    printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > /usr/share/debstall/repo/pacstallrepo
     cd /tmp/debstall-output
     cp /var/lib/dpkg/status /tmp/debstall-apt-status
     # The entire client already runs in the isolated rootfs.

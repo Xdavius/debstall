@@ -22,17 +22,17 @@
 # You should have received a copy of the GNU General Public License
 # along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
 
-export METADIR="/var/lib/pacstall/metadata"
-export LOGDIR="/var/log/pacstall/error_log"
-export SCRIPTDIR="/usr/share/pacstall"
-export PACDIR="/tmp/pacstall"
+export METADIR="/var/lib/debstall/metadata"
+export LOGDIR="/var/log/debstall/error_log"
+export SCRIPTDIR="/usr/share/debstall"
+export PACDIR="/tmp/debstall-work"
 export MAN8DIR="/usr/share/man/man8"
 export MAN5DIR="/usr/share/man/man5"
 export PODIR="${SCRIPTDIR}/po"
 export BASH_COMPLETION_DIR="/usr/share/bash-completion/completions"
 export FISH_COMPLETION_DIR="/usr/share/fish/vendor_completions.d"
 export REPO="https://raw.githubusercontent.com/Xdavius/debstall/main"
-update_channel='Xdavius/debstall main'
+update_channel=''
 updating=false
 installer_dir=''
 if [[ -f ${BASH_SOURCE[0]:-} ]]; then
@@ -45,7 +45,7 @@ if [[ ${1:-} == --update ]]; then
 elif [[ -n $installer_dir && -x $installer_dir/debstall && -f $installer_dir/misc/po/LINGUAS ]]; then
     REPO="file://$installer_dir"
 fi
-export PACSTALL_USER=$(logname 2> /dev/null || echo "${SUDO_USER:-${USER:-$(whoami)}}")
+export PACSTALL_USER="${SUDO_USER:-$(id -un)}"
 
 # declare verbose debug output
 declare -gx PS4=$'\E[0;10m\E[1m\033[1;31m\033[1;37m[\033[1;35m${BASH_SOURCE[0]##*/}:\033[1;34m${FUNCNAME[0]:-NOFUNC}():\033[1;33m${LINENO}\033[1;37m] - \033[1;33mDEBUG: \E[0;10m'
@@ -130,87 +130,81 @@ function pre_check() {
         fancy_message warn "Reading input from pipe"
     fi
 
-    migrate_legacy=false
-    if [[ -e /usr/bin/pacstall || -L /usr/bin/pacstall ]]; then
-        local previous_channel=''
-        if [[ -r $SCRIPTDIR/repo/update ]]; then
-            previous_channel="$(< "$SCRIPTDIR/repo/update")"
-        fi
-        if dpkg-query -S /usr/bin/pacstall >/dev/null 2>&1 ||
-            [[ $previous_channel != 'Xdavius/debstall '* && $previous_channel != 'Xdavius/pacstall '* && $previous_channel != 'Xdavius '* ]]; then
-            fancy_message error 'An independent Pacstall installation uses the same runtime directories. Debstall cannot install over it.'
-            return 1
-        fi
-        migrate_legacy=true
-    fi
-
-    if ! command -v apt &> /dev/null; then
-        fancy_message error "apt could not be found"
+    if ! command -v apt-get &> /dev/null; then
+        fancy_message error 'Run the Debstall installer on Debian with APT available.'
         return 1
     fi
 
-    if ! command -v curl &> /dev/null; then
-        apt-get install -y -qq curl iputils-ping || return 1
+    local previous_channel=''
+    migrate_legacy=false
+    rename_legacy=false
+    if [[ -r /usr/share/pacstall/repo/update ]]; then
+        previous_channel="$(< /usr/share/pacstall/repo/update)"
     fi
-
-    if ! command -v wget &> /dev/null; then
-        apt-get install -y -qq wget ca-certificates || return 1
-    fi
+    case "$previous_channel" in
+        'Xdavius/debstall '* | 'Xdavius/pacstall '* | 'Xdavius '*)
+            if [[ -e /usr/bin/pacstall || -L /usr/bin/pacstall ]]; then
+                if ! dpkg-query -S /usr/bin/pacstall >/dev/null 2>&1; then
+                    rename_legacy=true
+                fi
+            fi
+            if $rename_legacy || [[ ! -e /usr/bin/pacstall && ! -L /usr/bin/pacstall ]]; then
+                [[ -e $METADIR/../.legacy-migrated ]] || migrate_legacy=true
+            fi
+            ;;
+    esac
 }
 
 function pre_update() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    eval "$(apt-config shell State Dir::State)" || return 1
-    eval "$(apt-config shell List Dir::State::Lists)" || return 1
-    if [[ -z "$(find -H "/${State}/${List}" -maxdepth 0 -mtime -7)" ]]; then
-        fancy_message info "Updating"
-        case "${GITHUB_ACTIONS}" in
-            true) apt-get update -qq || return 1 ;;
-            *) apt-get update || return 1 ;;
-        esac
+    local apt_lists
+    eval "$(apt-config shell apt_lists Dir::State::Lists/d)" || return 1
+    if [[ -z $(find "${apt_lists:-/var/lib/apt/lists}" -maxdepth 1 -name '*_Packages*' -mtime -7 -print -quit) ]]; then
+        fancy_message info "Updating APT indexes"
+        apt-get update || return 1
     fi
 }
 
 function install_deps() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Installing packages"
-    pacstall_deps=(
-        "sudo" "wget" "build-essential" "unzip" "git"
-        "zstd" "iputils-ping" "aptitude" "bubblewrap"
-        "jq" "distro-info-data" "spdx-licenses" "gettext"
-        "curl" "iputils-ping" "ca-certificates"
+    local reply pkg
+    local -a to_install=() pacstall_deps=(
+        sudo wget build-essential unzip git zstd iputils-ping aptitude bubblewrap
+        jq distro-info-data gettext curl ca-certificates python3-apt
+        mmdebstrap uidmap arch-test debian-archive-keyring
     )
-    if ! $updating; then
-        echo -ne "Do you want to install axel (faster downloads)? [${BGreen}Y${NC}/${RED}n${NC}] "
-        read -r reply <&0
-        case "$reply" in
-            N* | n*) ;;
-            *) pacstall_deps+=("axel") ;;
-        esac
+    if ! $updating && [[ -t 0 ]]; then
+        echo -ne "Do you want to install axel (faster downloads)? [y/N] "
+        if read -r reply && [[ $reply == [Yy]* ]]; then
+            pacstall_deps+=(axel)
+        fi
     fi
 
-    for pkg in "${pacstall_deps[@]}"; do
-        if ! dpkg -s "${pkg}" > /dev/null 2>&1; then
-            if [[ ${pkg} == "spdx-licenses" ]]; then
-                if [[ -z $(apt-cache search --names-only "^${pkg}$") ]]; then
-                    {
-                        wget -q -O "/tmp/${pkg}.deb" "https://ftp.debian.org/debian/pool/main/s/${pkg}/${pkg}_3.27.0+ds-1_all.deb" && \
-                        sudo apt install "/tmp/${pkg}.deb" -y && \
-                        sudo rm -f "/tmp/${pkg}.deb" && continue
-                    } || return 1
-                fi
+    for pkg in "${pacstall_deps[@]}" spdx-licenses; do
+        if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null) != installed ]]; then
+            if [[ $pkg != spdx-licenses ]] || apt-cache show spdx-licenses >/dev/null 2>&1; then
+                to_install+=("$pkg")
             fi
-            to_install+=("${pkg}")
         fi
     done
-    if ((${#to_install[@]} != 0)); then
-        if [[ ${GITHUB_ACTIONS} == "true" ]]; then
-            apt-get install -qq -y "${to_install[@]}" || return 1
-        else
-            apt-get install -y "${to_install[@]}" || return 1
-        fi
+    if ((${#to_install[@]})); then
+        apt-get install -y "${to_install[@]}" || return 1
+    fi
+    if [[ $(dpkg-query -W -f='${db:Status-Status}' spdx-licenses 2>/dev/null) != installed ]]; then
+        install_spdx_licenses || return 1
     fi
 }
+
+function install_spdx_licenses() (
+    local staging
+    staging="$(mktemp -d)" || return 1
+    trap 'rm -rf -- "$staging"' EXIT
+    chmod 755 "$staging" || return 1
+    curl -fsSL -o "$staging/spdx-licenses.deb" \
+        'https://ftp.debian.org/debian/pool/main/s/spdx-licenses/spdx-licenses_3.27.0+ds-1_all.deb' || return 1
+    apt-get install -y "$staging/spdx-licenses.deb"
+)
 
 function fetch_client_file() {
     if [[ $REPO == file://* ]]; then
@@ -236,10 +230,25 @@ function build_dirs() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Making directories"
     mkdir -p "${SCRIPTDIR}/scripts" "${SCRIPTDIR}/repo" "${PACDIR}" "${METADIR}" "${LOGDIR}" "${MAN8DIR}" "${MAN5DIR}" "${PODIR}" "${BASH_COMPLETION_DIR}" "${FISH_COMPLETION_DIR}" || return 1
-    chown "${PACSTALL_USER}" -cR "${PACDIR}" "${LOGDIR}" || return 1
+    chown -- "$PACSTALL_USER" "$PACDIR" "$LOGDIR" || return 1
     for lang in "${linguas[@]}"; do
         mkdir -p "/usr/share/locale/${lang}/LC_MESSAGES/" || return 1
     done
+}
+
+function migrate_legacy_data() {
+    local directory
+    $migrate_legacy || return 0
+    fancy_message info 'Copying data from the previous Debstall installation'
+    for directory in /var/lib /var/log /var/cache; do
+        [[ -d $directory/pacstall ]] || continue
+        mkdir -p -- "$directory/debstall" || return 1
+        cp -a --update=none -- "$directory/pacstall/." "$directory/debstall/" || return 1
+    done
+    if [[ -r /usr/share/pacstall/repo/pacstallrepo && ! -e $SCRIPTDIR/repo/pacstallrepo ]]; then
+        cp -- /usr/share/pacstall/repo/pacstallrepo "$SCRIPTDIR/repo/pacstallrepo" || return 1
+    fi
+    touch -- "$METADIR/../.legacy-migrated"
 }
 
 function fetch_scripts() (
@@ -283,7 +292,7 @@ function fetch_scripts() (
     install -m755 "$staging/debstall" /usr/bin/debstall || return 1
 
     if [[ ! -s $SCRIPTDIR/repo/pacstallrepo ]]; then
-        printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > "$SCRIPTDIR/repo/pacstallrepo" || return 1
+        printf '%s\n' 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' > "$SCRIPTDIR/repo/pacstallrepo" || return 1
     fi
     if [[ -n $update_channel || ! -s $SCRIPTDIR/repo/update ]]; then
         printf '%s\n' "${update_channel:-Xdavius/debstall main}" > "$SCRIPTDIR/repo/update" || return 1
@@ -294,7 +303,7 @@ function build_i18n() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Building translations"
     for lang in "${linguas[@]}"; do
-        msgfmt -o "/usr/share/locale/${lang}/LC_MESSAGES/pacstall.mo" "${PODIR}/${lang}.po" || return 1
+        msgfmt -o "/usr/share/locale/${lang}/LC_MESSAGES/debstall.mo" "${PODIR}/${lang}.po" || return 1
     done
 }
 
@@ -322,11 +331,12 @@ function run_install() {
     install_deps || return 1
     fetch_i18n || return 1
     build_dirs || return 1
+    migrate_legacy_data || return 1
     fetch_scripts || return 1
     build_i18n || return 1
     build_man || return 1
     set_exec || return 1
-    if $migrate_legacy; then
+    if $rename_legacy; then
         rm -f -- /usr/bin/pacstall "$MAN8DIR/pacstall.8.gz" "$MAN5DIR/pacstall.5.gz" \
             "$BASH_COMPLETION_DIR/pacstall" "$FISH_COMPLETION_DIR/pacstall.fish" || return 1
     fi

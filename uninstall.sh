@@ -76,9 +76,9 @@ echo "	2. Remove Debstall only (Keep installed packages)."
 
 while true; do
     echo -ne "Type selection number [${BIRed}1${NC}/${BIGreen}2${NC}] "
-    read -r reply <&0
-    if ((reply == 1)) || ((reply == 2)); then
-        if ((reply == 1)); then
+    read -r reply || exit 1
+    if [[ $reply == 1 || $reply == 2 ]]; then
+        if [[ $reply == 1 ]]; then
             fancy_message info "Removing Debstall and installed packages..."
 
             # Remove packages
@@ -92,15 +92,16 @@ while true; do
                 done
             fi
             fancy_message info "Removing package metadata"
-            sudo rm -rfv /var/lib/pacstall/metadata/
+            sudo rm -rfv /var/lib/debstall/metadata/
         fi
         fancy_message info "Removing Debstall"
         sudo rm -v /usr/bin/debstall
 
         # Remove scripts and repos
         fancy_message info "Removing scripts and repositories"
-        sudo rm -rfv /usr/share/pacstall/
-        # Remove man page
+        sudo rm -rfv /usr/share/debstall/
+        # Remove translations and man pages
+        sudo find /usr/share/locale -path '*/LC_MESSAGES/debstall.mo' -delete
         fancy_message info "Removing man pages"
         sudo rm -v /usr/share/man/man8/debstall.8.gz
         sudo rm -v /usr/share/man/man5/debstall.5.gz
@@ -108,14 +109,14 @@ while true; do
 
         # Remove logs
         fancy_message info "Removing log files"
-        sudo rm -rfv /var/log/pacstall/
+        sudo rm -rfv /var/log/debstall/
         # Remove cache
         fancy_message info "Removing cache"
-        sudo rm -rfv /usr/src/pacstall/
-        sudo rm -rfv /var/cache/pacstall/
+        sudo rm -rfv /usr/src/debstall/
+        sudo rm -rfv /var/cache/debstall/
         # Remove tmp files
         fancy_message info "Removing temporary files"
-        sudo rm -rfv /tmp/pacstall/
+        sudo rm -rfv /tmp/debstall-work/
         break
     fi
 done

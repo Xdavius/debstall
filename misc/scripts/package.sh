@@ -416,7 +416,7 @@ fi
 
 fancy_message info $"Performing post install operations"
 fancy_message sub $"Storing pacscript"
-sudo mkdir -p "/var/cache/pacstall/${pacname}/${full_version}"
+sudo mkdir -p "/var/cache/debstall/${pacname}/${full_version}"
 if ! cd "$DIR" 2> /dev/null; then
     error_log 1 "install ${pacname}"
     fancy_message error $"Could not enter into %s" "${DIR}"
@@ -424,10 +424,10 @@ if ! cd "$DIR" 2> /dev/null; then
     clean_fail_down
 fi
 
-sudo cp -r "${pacfile}" "/var/cache/pacstall/${pacname}/${full_version}"
-sudo chmod o+r "/var/cache/pacstall/${pacname}/${full_version}/${PACKAGE}.pacscript"
-sudo cp -r "${srcinfile}" "/var/cache/pacstall/${pacname}/${full_version}/.SRCINFO"
-sudo chmod o+r "/var/cache/pacstall/${pacname}/${full_version}/.SRCINFO"
+sudo cp -r "${pacfile}" "/var/cache/debstall/${pacname}/${full_version}"
+sudo chmod o+r "/var/cache/debstall/${pacname}/${full_version}/${PACKAGE}.pacscript"
+sudo cp -r "${srcinfile}" "/var/cache/debstall/${pacname}/${full_version}/.SRCINFO"
+sudo chmod o+r "/var/cache/debstall/${pacname}/${full_version}/.SRCINFO"
 
 fancy_message info $"Done installing %b" "${BPurple}${pacname}${NC}"
 return 0

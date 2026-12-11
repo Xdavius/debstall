@@ -1,43 +1,67 @@
-name: test install script
-on: [pull_request]
+name: Test Debstall on Debian
+on:
+  pull_request:
+  push:
+    branches: [main]
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    if: github.actor != 'dependabot[bot]'
     container:
-      image: ubuntu:latest
+      image: debian:13
       options: --privileged
       env:
-        TERM: xterm
-        shell: bash
-        USER: pacstall
-        SUDO_USER: pacstall
-        LOGNAME: pacstall
         DEBIAN_FRONTEND: noninteractive
     steps:
-      - id: checkout
-        uses: actions/checkout@v7
-      - name: Install dependencies
+      - uses: actions/checkout@v7
+      - name: Install alongside Pacstall
+        shell: bash
         run: |
-          apt update -qq
-          apt install curl sudo git wget bc -y -qq
-      - name: Setup Test User
+          useradd -m -s /bin/bash builder
+          install -d /usr/share/pacstall/repo /var/lib/pacstall/metadata
+          printf '#!/bin/sh\nexit 0\n' > /usr/bin/pacstall
+          chmod 755 /usr/bin/pacstall
+          echo upstream-source > /usr/share/pacstall/repo/pacstallrepo
+          echo upstream-record > /var/lib/pacstall/metadata/upstream
+          SUDO_USER=builder bash ./install.sh </dev/null
+          echo 'builder ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/debstall-test
+          runuser -u builder -- debstall -V | grep -F 'Xdavius/debstall:main'
+          runuser -u builder -- debstall -S mesa | grep -F mesa
+          runuser -u builder -- debstall -U .
+      - name: Build, install, list and remove the smoke recipe
+        shell: bash
         run: |
-          useradd -rm -d /home/$USER -s /bin/bash -g root -G sudo -u 1001 $USER
-          sudo sed -i "s/%sudo\tALL=(ALL:ALL) ALL/%sudo\tALL=(ALL) NOPASSWD:ALL/g" /etc/sudoers
-          chown -R $USER /tmp
-          chmod -R 777 /tmp
-      - name: Setup Pacstall
+          runuser -u builder -- cp -r tests/fixtures/zlib-probe '/home/builder/smoke recipe'
+          cd /home/builder
+          runuser -u builder -- debstall -IP './smoke recipe/zlib-probe.pacscript'
+          dpkg-query -W -f='${db:Status-Status}\n' zlib-probe | grep -Fx installed
+          runuser -u builder -- debstall -L | grep -Fx zlib-probe
+          runuser -u builder -- debstall -PR zlib-probe
+          test ! -f /var/lib/debstall/metadata/zlib-probe
+      - name: Run regression tests
+        shell: bash
         run: |
-          echo N | sudo ./install.sh
-          sudo sed -i 's/ignore_stack=false/ignore_stack=true/g' /usr/bin/debstall
-          ls -lad /tmp/pacstall
-      - name: Run tests
+          for test in tests/*.sh; do
+            case "$test" in
+              */test-elevation-user.sh) runuser -u builder -- bash "$test" ;;
+              *) bash "$test" ;;
+            esac
+          done
+      - name: Uninstall Debstall and verify Pacstall data
+        shell: bash
         run: |
-          echo "Installing neofetch"
-          debstall -PI neofetch
-          echo "Installing deb package"
-          debstall -PI brave-browser-beta-deb
-          echo "Testing removal"
-          debstall -PR neofetch
+          printf '2\n' | bash ./uninstall.sh
+          test ! -e /usr/bin/debstall
+          /usr/bin/pacstall
+          grep -Fx upstream-source /usr/share/pacstall/repo/pacstallrepo
+          grep -Fx upstream-record /var/lib/pacstall/metadata/upstream
+      - name: Migrate a legacy Debstall installation
+        shell: bash
+        run: |
+          echo 'Xdavius/debstall develop' > /usr/share/pacstall/repo/update
+          echo 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main @debian' > /usr/share/pacstall/repo/pacstallrepo
+          SUDO_USER=builder bash ./install.sh </dev/null
+          test ! -e /usr/bin/pacstall
+          grep -Fx upstream-record /var/lib/debstall/metadata/upstream
+          grep -F '@debian' /usr/share/debstall/repo/pacstallrepo
+          runuser -u builder -- debstall -V | grep -F 'Xdavius/debstall:main'
