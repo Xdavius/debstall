@@ -614,9 +614,12 @@ Multiple files should be listed in a single string, using \f[V];:\f[R]
 as the separator.
 .TP
 \f[B]PACSTALL_TMPDIR\f[R]
-Sets the path to perform downloads, extractions, and builds.
-Should always be defined \f[B]without\f[R] a trailing (ending) slash.
-Defaults to \f[V]/tmp\f[R] if not specified.
+Sets the path for downloads, extractions, and host builds, which default
+to \f[V]/tmp\f[R]. For clean builds, it selects the location of the chroot
+and staging files. When unset, Debstall uses \f[V]TMPDIR\f[R] if set.
+Otherwise it uses \f[V]/tmp\f[R], or \f[V]/var/tmp\f[R] for a recipe that
+sets \f[V]clean_build_on_disk=true\f[R]. The directory must be writable and
+accessible to the mmdebstrap user namespace.
 .TP
 \f[B]PACSTALL_XTRACEFD\f[R]
 Sets \f[V]BASH_XTRACEFD\f[R] for the \f[V]-x\f[R] parameter.

@@ -65,6 +65,13 @@ associated packages are replaced or restored, or the preferences are removed.
 
 ## Clean builds
 
+Clean builds use `/tmp` by default, which may be a tmpfs. For larger builds,
+a recipe can set `clean_build_on_disk=true` to use `/var/tmp` for its chroot
+and staging files. Users can choose another location with `PACSTALL_TMPDIR`.
+A direct `--clean-build` also accepts `TMPDIR` when `PACSTALL_TMPDIR` is
+unset. The chosen directory must be writable and accessible to mmdebstrap's
+user namespace.
+
 Build a local pacscript in a fresh Debian chroot from an x86-64 Linux system.
 The installer adds the clean-build dependencies. If you are testing from a
 checkout without installing the client, install them with
@@ -137,8 +144,12 @@ Use `pacbuilddeps=("path/to/recipe.pacscript")` in a local Debian source recipe
 to build its prerequisites in the same chroot, including during `--check`.
 Paths are relative to the declaring recipe and must stay within the copied
 recipe tree. Debstall installs the prerequisite outputs in the chroot and
-exports only the requested recipe's binaries. Its runtime installation check
-uses the package state from before these build-only prerequisites were installed.
+exports only the requested recipe's binaries. After compilation, Debstall
+simulates the full runtime package group inside the chroot using its base
+repositories and the package state from before build-only prerequisites
+were installed. If that fails and backports were enabled for the build,
+Debstall retries with backports in the chroot and reports when they are
+required. This result describes the Debian chroot's repositories.
 In a Debian source recipe, `pacdeps` lists local recipe paths for runtime
 prerequisites. Their selected runtime packages join the requested recipe in
 one APT install. Use `debian_runtime` to select the binary package names from

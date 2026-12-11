@@ -76,9 +76,17 @@ case "$arch" in amd64|i386) ;; *) fail 'Specify --arch amd64 or --arch i386' ;; 
 [[ -r /etc/ssl/certs/ca-certificates.crt ]] || fail 'Install ca-certificates on your build machine'
 command -v mmdebstrap >/dev/null || fail 'Install mmdebstrap, uidmap and arch-test on your Debian build machine'
 
+recipe_tmp=/tmp
+if grep -Eq "^[[:blank:]]*clean_build_on_disk[[:blank:]]*=[[:blank:]]*(true|\"true\"|'true')[[:blank:]]*(#.*)?$" "$recipe"; then
+    recipe_tmp=/var/tmp
+fi
+chroot_tmp="${PACSTALL_TMPDIR:-${TMPDIR:-$recipe_tmp}}"
+[[ -d $chroot_tmp && -w $chroot_tmp && -x $chroot_tmp ]] || fail "Chroot temporary directory is not writable: $chroot_tmp"
+chroot_tmp="$(realpath -e -- "$chroot_tmp")"
+
 if ! $check; then mkdir -p -- "$output"; fi
 output="$(realpath -m -- "$output")"
-work="$(mktemp -d /tmp/debstall-build.XXXXXXXX)"
+work="$(mktemp -d -- "$chroot_tmp/debstall-build.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/debstall-input/recipe" "$work/debstall-input/scripts"
 scripts="$(dirname -- "${BASH_SOURCE[0]}")"
@@ -112,6 +120,8 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninte
 target_arch=$1
 target_suite=$5
 runtime_output=/tmp/debstall-runtime
+runtime_base_sources=/tmp/debstall-base-sources
+backports_sources=/etc/apt/sources.list.d/debstall-build-backports.list
 
 get_binaries() {
     shopt -s nullglob
@@ -125,6 +135,26 @@ get_binaries() {
             return 1
         }
     done
+}
+
+check_debian_runtime() {
+    local base_plan
+    local -a simulation=(--simulate -o Dir::State::status=/tmp/debstall-apt-status --no-remove install "$@")
+
+    if base_plan="$(apt-get -o "Dir::Etc::sourceparts=$runtime_base_sources" "${simulation[@]}" 2>&1)"; then
+        printf '%s\n' "$base_plan"
+        return 0
+    fi
+
+    if [[ -s $backports_sources ]] && apt-get -t "$VERSION_CODENAME-backports" "${simulation[@]}"; then
+        printf 'Warning: the runtime installation simulation for %s on Debian %s requires %s-backports.\n' \
+            "$target_arch" "$VERSION_CODENAME" "$VERSION_CODENAME" >&2
+        printf 'APT result without backports:\n%s\n' "$base_plan" >&2
+        return 0
+    fi
+
+    printf 'APT result without backports:\n%s\n' "$base_plan" >&2
+    return 1
 }
 
 build_debian_recipe() (
@@ -175,7 +205,7 @@ build_debian_recipe() (
     if [[ ${debian_backports:-false} == true ]]; then
         backports="$VERSION_CODENAME-backports"
         printf 'deb https://deb.debian.org/debian %s main\n' "$backports" \
-            > /etc/apt/sources.list.d/debstall-build-backports.list
+            > "$backports_sources"
         apt-get -o APT::Update::Error-Mode=any update
         apt_options=(-t "$backports")
     fi
@@ -271,8 +301,7 @@ build_debian_recipe() (
     install -d "$destination"
     if [[ $destination == /tmp/debstall-output ]]; then
         runtime_dependencies=("$runtime_output/"*.deb)
-        apt-get "${apt_options[@]}" -s -o Dir::State::status=/tmp/debstall-apt-status \
-            --no-remove install "${runtime_packages[@]/#/.\/}" "${runtime_dependencies[@]}"
+        check_debian_runtime "${runtime_packages[@]/#/.\/}" "${runtime_dependencies[@]}"
         cp -- "${runtime_packages[@]}" "${runtime_dependencies[@]}" "$destination/"
     else
         if [[ -n $runtime_output ]]; then
@@ -284,6 +313,12 @@ build_debian_recipe() (
 )
 
 if [[ $3 == debian-source ]]; then
+    # Keep the original suite sources for the runtime check, including when a
+    # nested recipe enables backports later.
+    install -d "$runtime_base_sources"
+    if [[ -d /etc/apt/sources.list.d ]]; then
+        cp -a /etc/apt/sources.list.d/. "$runtime_base_sources/"
+    fi
     build_debian_recipe "/tmp/debstall-input/recipe/$2" /tmp/debstall-output "$4"
 else
     # The SPDX data package is missing from some Debian suites (including trixie).
@@ -313,15 +348,18 @@ if [[ $mode == debian-source ]]; then
 fi
 runner=/bin/bash
 if [[ $arch == i386 ]]; then runner='/usr/bin/linux32 /bin/bash'; fi
+# mmdebstrap parses its special hook arguments as shell words.
+hook_work="${work//\\/\\\\}"
+hook_work="${hook_work//\"/\\\"}"
 export_hook=()
 if ! $check; then
-    export_hook=("--customize-hook=copy-out /tmp/debstall-output $work")
+    export_hook=("--customize-hook=copy-out /tmp/debstall-output \"$hook_work\"")
 fi
-mmdebstrap --mode=unshare --variant=buildd --architectures="$arch" --include="$deps" \
+TMPDIR="$chroot_tmp" mmdebstrap --mode=unshare --variant=buildd --architectures="$arch" --include="$deps" \
     --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
     --essential-hook="mkdir -p \"\$1/etc/ssl/certs\"" \
     --essential-hook='upload /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt' \
-    --customize-hook="copy-in $work/debstall-input /tmp" \
+    --customize-hook="copy-in \"$hook_work/debstall-input\" /tmp" \
     --customize-hook="chroot \"\$1\" /usr/bin/env -i $runner /tmp/debstall-input/run $arch $name $mode $check $suite" \
     "${export_hook[@]}" \
     "$suite" /dev/null 'https://deb.debian.org/debian'
