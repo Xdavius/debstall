@@ -943,3 +943,99 @@ msgstr ""
 #: misc/scripts/upgrade.sh:287
 msgid "Do you want to upgrade %b?"
 msgstr ""
+
+#: misc/scripts/apt-repo.sh:187
+msgid "Expected the name of an installed -repo recipe."
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:192
+#, sh-format
+msgid "No package list from an installed repository recipe named %s."
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:199
+#, sh-format
+msgid "Invalid APT repository URI in %s."
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:205
+#, sh-format
+msgid "Invalid or duplicate package in %s: %s"
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:216 misc/scripts/apt-repo.sh:262
+#, sh-format
+msgid "Invalid package selection: %s"
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:222
+#, sh-format
+msgid "Select packages later with debstall --repo-packages %s [package ...]."
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:224
+#, sh-format
+msgid "Packages offered by the recipe: %s"
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:235
+#, sh-format
+msgid "Invalid candidate metadata for %s."
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:244
+#, sh-format
+msgid "No compatible packages available from %s."
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:247
+#, sh-format
+msgid "Packages from %s"
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:248
+msgid "Keep only the APT repository"
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:257
+msgid "Choose package numbers separated by spaces [0]: "
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:270
+#, sh-format
+msgid "%s is unavailable from the trusted APT repository for %s."
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:276
+#, sh-format
+msgid "%s is already tracked by another Debstall recipe."
+msgstr ""
+
+#: misc/scripts/apt-repo.sh:297
+#, sh-format
+msgid "Could not confirm installation of %s=%s."
+msgstr ""
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "Driver with open kernel modules"
+msgstr ""
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "Driver with proprietary kernel modules"
+msgstr ""
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "CUDA development toolkit"
+msgstr ""
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "Brave Browser stable"
+msgstr ""
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "VSCodium stable"
+msgstr ""
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "VSCodium Insiders"
+msgstr ""

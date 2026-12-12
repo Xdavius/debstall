@@ -184,25 +184,25 @@ function apt_repo_select_packages() (
     local package_pattern='^[a-z0-9][a-z0-9+.-]+$'
     local version_pattern='^[0-9][a-zA-Z0-9:.+~_-]*$' arch_pattern='^[a-z0-9][a-z0-9-]*$'
     [[ $recipe =~ $package_pattern && $recipe == *-repo ]] || {
-        printf 'Expected the name of an installed -repo recipe.\n' >&2
+        printf $"Expected the name of an installed -repo recipe."$'\n' >&2
         return 1
     }
     manifest="$SCRIPTDIR/apt-repositories/$recipe.list"
     if [[ ! -r $manifest ]] || ! dpkg-query -W -f='${db:Status-Status}\n' "$recipe" 2>/dev/null | grep -Fxq installed; then
-        printf 'No package list from an installed repository recipe named %s.\n' "$recipe" >&2
+        printf $"No package list from an installed repository recipe named %s."$'\n' "$recipe" >&2
         return 1
     fi
 
     {
         read -r uri
         if ! apt_repo_valid_uri "$uri"; then
-            printf 'Invalid APT repository URI in %s.\n' "$manifest" >&2
+            printf $"Invalid APT repository URI in %s."$'\n' "$manifest" >&2
             return 1
         fi
         while IFS=$'\t' read -r name label || [[ -n $name ]]; do
             [[ -z $name || $name == \#* ]] && continue
             if [[ ! $name =~ $package_pattern || $name == "$recipe" || ${offered[$name]+yes} ]]; then
-                printf 'Invalid or duplicate package in %s: %s\n' "$manifest" "$name" >&2
+                printf $"Invalid or duplicate package in %s: %s"$'\n' "$manifest" "$name" >&2
                 return 1
             fi
             offered[$name]="$label"
@@ -213,15 +213,15 @@ function apt_repo_select_packages() (
     if (("${#requested[@]}" > 0)); then
         for name in "${requested[@]}"; do
             if [[ ! $name =~ $package_pattern || $name == "$recipe" ]]; then
-                printf 'Invalid package selection: %s\n' "$name" >&2
+                printf $"Invalid package selection: %s"$'\n' "$name" >&2
                 return 1
             fi
         done
         available=("${requested[@]}")
     elif [[ ${DISABLE_PROMPTS:-no} == yes || ! -t 0 ]]; then
-        printf 'Select packages later with debstall --repo-packages %s [package ...].\n' "$recipe"
+        printf $"Select packages later with debstall --repo-packages %s [package ...]."$'\n' "$recipe"
         if (("${#available[@]}" > 0)); then
-            printf 'Packages offered by the recipe: %s\n' "${available[*]}"
+            printf $"Packages offered by the recipe: %s"$'\n' "${available[*]}"
         fi
         return 0
     fi
@@ -232,7 +232,7 @@ function apt_repo_select_packages() (
     while IFS=$'\t' read -r name version arch; do
         [[ -n $name ]] || continue
         if [[ ! $name =~ $package_pattern || ! $version =~ $version_pattern || ! $arch =~ $arch_pattern ]]; then
-            printf 'Invalid candidate metadata for %s.\n' "$name" >&2
+            printf $"Invalid candidate metadata for %s."$'\n' "$name" >&2
             return 1
         fi
         available+=("$name")
@@ -241,20 +241,25 @@ function apt_repo_select_packages() (
     done <<< "$row"
     if (("${#requested[@]}" == 0)); then
         if (("${#available[@]}" == 0)); then
-            printf 'No compatible packages available from %s.\n' "$recipe"
+            printf $"No compatible packages available from %s."$'\n' "$recipe"
             return 0
         fi
-        printf 'Packages from %s\n  0  Keep only the APT repository\n' "$recipe"
+        printf $"Packages from %s"$'\n' "$recipe"
+        printf '  0  %s\n' $"Keep only the APT repository"
         for selection in "${!available[@]}"; do
             name="${available[selection]}"
-            printf '  %d  %s (%s)%s\n' "$((selection + 1))" "$name" "${versions[$name]}" "${offered[$name]:+ — ${offered[$name]}}"
+            label="${offered[$name]}"
+            if [[ -n $label ]]; then
+                label="$(gettext -- "$label")"
+            fi
+            printf '  %d  %s (%s)%s\n' "$((selection + 1))" "$name" "${versions[$name]}" "${label:+ — $label}"
         done
-        printf 'Choose package numbers separated by spaces [0]: '
+        printf '%s' $"Choose package numbers separated by spaces [0]: "
         read -ra selected || return 0
         [[ ${selected[*]} != 0 ]] || return 0
         for selection in "${selected[@]}"; do
             if [[ ! $selection =~ ^[1-9][0-9]{0,5}$ ]] || ((selection > ${#available[@]})); then
-                printf 'Invalid package selection: %s\n' "$selection" >&2
+                printf $"Invalid package selection: %s"$'\n' "$selection" >&2
                 return 1
             fi
             requested+=("${available[selection - 1]}")
@@ -262,13 +267,13 @@ function apt_repo_select_packages() (
     fi
     for name in "${requested[@]}"; do
         if [[ ! $name =~ $package_pattern || ! ${versions[$name]+yes} ]]; then
-            printf '%s is unavailable from the trusted APT repository for %s.\n' "$name" "$recipe" >&2
+            printf $"%s is unavailable from the trusted APT repository for %s."$'\n' "$name" "$recipe" >&2
             return 1
         fi
         [[ ! ${seen[$name]+yes} ]] || continue
         if [[ -e "$METADIR/$name" || -L "$METADIR/$name" ]] &&
             { [[ -L "$METADIR/$name" ]] || ! grep -Fxq "_pkgbase=\"$recipe\"" "$METADIR/$name"; }; then
-            printf '%s is already tracked by another Debstall recipe.\n' "$name" >&2
+            printf $"%s is already tracked by another Debstall recipe."$'\n' "$name" >&2
             return 1
         fi
         seen[$name]=1
@@ -289,7 +294,7 @@ function apt_repo_select_packages() (
         row="$(dpkg-query -W -f='${db:Status-Status}\t${Version}\t${Architecture}\n' "$spec")" || return 1
         IFS=$'\t' read -r status actual arch <<< "$row"
         if [[ $status != installed || $actual != "${versions[$name]}" || $arch != "${architectures[$name]}" ]]; then
-            printf 'Could not confirm installation of %s=%s.\n' "$name" "${versions[$name]}" >&2
+            printf $"Could not confirm installation of %s=%s."$'\n' "$name" "${versions[$name]}" >&2
             return 1
         fi
         temporary="$(mktemp "$METADIR/.debstall.XXXXXXXX")" || return 1

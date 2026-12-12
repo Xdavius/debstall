@@ -1010,3 +1010,99 @@ msgstr "Voulez-vous mettre à jour %b?"
 
 #~ msgid "Could not enter into the copied archive"
 #~ msgstr "N'a pas pu entrer dans l'archive copié"
+
+#: misc/scripts/apt-repo.sh:187
+msgid "Expected the name of an installed -repo recipe."
+msgstr "Indiquez le nom d’une recette -repo installée."
+
+#: misc/scripts/apt-repo.sh:192
+#, sh-format
+msgid "No package list from an installed repository recipe named %s."
+msgstr "Aucune liste de paquets pour la recette de dépôt installée %s."
+
+#: misc/scripts/apt-repo.sh:199
+#, sh-format
+msgid "Invalid APT repository URI in %s."
+msgstr "URI de dépôt APT invalide dans %s."
+
+#: misc/scripts/apt-repo.sh:205
+#, sh-format
+msgid "Invalid or duplicate package in %s: %s"
+msgstr "Paquet invalide ou en double dans %s : %s"
+
+#: misc/scripts/apt-repo.sh:216 misc/scripts/apt-repo.sh:262
+#, sh-format
+msgid "Invalid package selection: %s"
+msgstr "Sélection de paquet invalide : %s"
+
+#: misc/scripts/apt-repo.sh:222
+#, sh-format
+msgid "Select packages later with debstall --repo-packages %s [package ...]."
+msgstr "Pour sélectionner des paquets plus tard, utilisez debstall --repo-packages %s [paquet ...]."
+
+#: misc/scripts/apt-repo.sh:224
+#, sh-format
+msgid "Packages offered by the recipe: %s"
+msgstr "Paquets proposés par la recette : %s"
+
+#: misc/scripts/apt-repo.sh:235
+#, sh-format
+msgid "Invalid candidate metadata for %s."
+msgstr "Métadonnées invalides pour la version candidate de %s."
+
+#: misc/scripts/apt-repo.sh:244
+#, sh-format
+msgid "No compatible packages available from %s."
+msgstr "Aucun paquet compatible disponible dans %s."
+
+#: misc/scripts/apt-repo.sh:247
+#, sh-format
+msgid "Packages from %s"
+msgstr "Paquets de %s"
+
+#: misc/scripts/apt-repo.sh:248
+msgid "Keep only the APT repository"
+msgstr "Conserver uniquement le dépôt APT"
+
+#: misc/scripts/apt-repo.sh:257
+msgid "Choose package numbers separated by spaces [0]: "
+msgstr "Choisissez les numéros des paquets, séparés par des espaces [0] : "
+
+#: misc/scripts/apt-repo.sh:270
+#, sh-format
+msgid "%s is unavailable from the trusted APT repository for %s."
+msgstr "%s est indisponible dans le dépôt APT de confiance de %s."
+
+#: misc/scripts/apt-repo.sh:276
+#, sh-format
+msgid "%s is already tracked by another Debstall recipe."
+msgstr "%s est déjà suivi par une autre recette Debstall."
+
+#: misc/scripts/apt-repo.sh:297
+#, sh-format
+msgid "Could not confirm installation of %s=%s."
+msgstr "Impossible de confirmer l’installation de %s=%s."
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "Driver with open kernel modules"
+msgstr "Pilote avec modules noyau ouverts"
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "Driver with proprietary kernel modules"
+msgstr "Pilote avec modules noyau propriétaires"
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "CUDA development toolkit"
+msgstr "Outils de développement CUDA"
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "Brave Browser stable"
+msgstr "Navigateur Brave (version stable)"
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "VSCodium stable"
+msgstr "VSCodium (version stable)"
+
+#. Package menu label from the Debstall Recipes catalog.
+msgid "VSCodium Insiders"
+msgstr "VSCodium Insiders"
