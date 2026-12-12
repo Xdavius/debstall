@@ -37,6 +37,17 @@ along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 ---
 
+## Versioning
+
+Before pushing Debstall changes, update `version_number` in `debstall`.
+Use the highest applicable bump when a push combines changes.
+
+| Change | Version component | Example |
+| --- | --- | --- |
+| Bug fix | Patch | `7.0.0` → `7.0.1` |
+| New feature | Minor | `7.0.1` → `7.1.0` |
+| Stable release | Major | `7.1.0` → `8.0.0` |
+
 ## Code Guidelines
 
 ### Style

@@ -23,7 +23,7 @@
 # along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 # Debstall version
-version_number="7.0.0"
+version_number="7.0.1"
 version_name="Viridian"
 declare -A version_color=([r]="0" [g]="230" [b]="175")
 
