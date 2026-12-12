@@ -307,4 +307,26 @@ function dep_const.format_control() {
     # shellcheck disable=SC2034
     out=("${dep_arr[@]}")
 }
+
+function recipe_debian_version() {
+    local package="$1" upstream="$2" release="$3" epoch="$4" revision="${5:-}"
+    local suffix=pacstall
+    [[ $package != *-repo ]] || suffix=debstall
+    printf '%s%s-%s%s%s\n' "${epoch:+$epoch:}" "$upstream" "$suffix" "${release:-1}" "${revision:+~git$revision}"
+}
+
+function repo_version_migration() {
+    local installed="$1" candidate="$2"
+    [[ $candidate =~ -debstall[0-9]+$ && $installed =~ ^(.+)-pacstall([0-9]+)$ ]] &&
+        dpkg --compare-versions "${BASH_REMATCH[1]}-debstall${BASH_REMATCH[2]}" le "$candidate"
+}
+
+function repo_version_upgrade_available() {
+    local installed="$1" candidate="$2"
+    if [[ $candidate =~ -debstall[0-9]+$ && $installed =~ -pacstall[0-9]+$ ]]; then
+        repo_version_migration "$installed" "$candidate"
+    else
+        dpkg --compare-versions "$installed" lt "$candidate"
+    fi
+}
 # vim:set ft=sh ts=4 sw=4 et:

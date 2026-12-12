@@ -106,9 +106,9 @@ function calc_repo_ver() {
     if [[ ${compare_package} == *-git ]]; then
         parse_source_entry "${compare_source[0]}"
         calc_git_pkgver
-        comp_repo_ver="${compare_epoch:+$compare_epoch:}${compare_pkgver}-pacstall${compare_pkgrel:-1}~git${comp_git_pkgver}"
+        comp_repo_ver="$(recipe_debian_version "$compare_package" "$compare_pkgver" "$compare_pkgrel" "$compare_epoch" "$comp_git_pkgver")"
     else
-        comp_repo_ver="${compare_epoch:+$compare_epoch:}${compare_pkgver}-pacstall${compare_pkgrel:-1}"
+        comp_repo_ver="$(recipe_debian_version "$compare_package" "$compare_pkgver" "$compare_pkgrel" "$compare_epoch")"
     fi
     srcinfo.cleanup "${compare_package}"
     sudo rm -rf "${compare_safe:?}"

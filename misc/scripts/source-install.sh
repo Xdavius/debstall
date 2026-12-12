@@ -119,6 +119,15 @@ function install_debian_source_recipe() (
     # The build may have inherited a private umask. APT reads these files as _apt.
     runuser -u "$builder" -- chmod 0644 -- "${artifacts[@]}" || return 1
     [[ ${DISABLE_PROMPTS:-no} != yes ]] || confirmation=(-y)
+    if [[ $base == *-repo && -f $METADIR/$base ]] &&
+        ((${#versions[@]} == 1)) && [[ -n ${versions[$base]:-} ]]; then
+        # shellcheck source=./misc/scripts/version-constraints.sh
+        source "$SCRIPTDIR/scripts/version-constraints.sh" || return 1
+        installed="$(dpkg-query -W -f='${Version}' "$base" 2>/dev/null)" || installed=''
+        if repo_version_migration "$installed" "${versions[$base]}"; then
+            confirmation+=(--allow-downgrades)
+        fi
+    fi
     apt-get "${confirmation[@]}" --no-remove --reinstall install "${artifacts[@]}" || return 1
     install -d "$METADIR" || return 1
     for binary in "${!versions[@]}"; do

@@ -127,11 +127,11 @@ fi
 if [[ ${pacname} == *-git ]]; then
     parse_source_entry "${source[0]}"
     calc_git_pkgver
-    full_version="${epoch+$epoch:}${pkgver}-pacstall${pkgrel:-1}~git${comp_git_pkgver}"
+    full_version="$(recipe_debian_version "$pacname" "$pkgver" "$pkgrel" "$epoch" "$comp_git_pkgver")"
     git_pkgver="${comp_git_pkgver}"
     export git_pkgver
 else
-    full_version="${epoch+$epoch:}${pkgver}-pacstall${pkgrel:-1}"
+    full_version="$(recipe_debian_version "$pacname" "$pkgver" "$pkgrel" "$epoch")"
 fi
 
 if ((DEBSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(debstall -Ci "${pacname}" pacversion)" ]]; then

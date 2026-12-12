@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-source "$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts/repo-upgrade.sh"
+stacktrace() { :; }
+scripts="$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts"
+source "$scripts/version-constraints.sh"
+source "$scripts/repo-upgrade.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 SCRIPTDIR="$work/share"
@@ -19,26 +22,36 @@ fancy_message() { shift; printf "$1\n" "${@:2}"; }
 ask() { answer=1; }
 dpkg-query() { printf 'installed\t%s' "$(< "$work/${*: -1}")"; }
 
-# The fixture versions have numeric components and can be ordered with sort -V.
-dpkg() {
-    [[ $1 == --compare-versions ]] || return 1
-    local lowest
-    lowest="$(printf '%s\n' "$2" "$4" | sort -V | sed -n '1p')"
-    case $3 in
-        lt) [[ $2 != "$4" && $lowest == "$2" ]] ;;
-        ge) [[ $lowest == "$4" ]] ;;
-    esac
-}
+if ! command -v dpkg >/dev/null; then
+    # These numeric fixture versions have the same ordering with sort -V.
+    dpkg() {
+        [[ $1 == --compare-versions ]] || return 1
+        local lowest
+        lowest="$(printf '%s\n' "$2" "$4" | sort -V | sed -n '1p')"
+        case $3 in
+            le) [[ $lowest == "$2" ]] ;;
+            lt) [[ $2 != "$4" && $lowest == "$2" ]] ;;
+            ge) [[ $lowest == "$4" ]] ;;
+        esac
+    }
+fi
+
+[[ $(recipe_debian_version nvidia-repo 1.1 5 '') == 1.1-debstall5 ]]
+[[ $(recipe_debian_version tool-git 1.0 '' 2 abcdef01) == 2:1.0-pacstall1~gitabcdef01 ]]
+repo_version_upgrade_available 1.1-pacstall5 1.1-debstall5
+for version in 1.1-pacstall6 1.2-pacstall1 1.1-debstall5; do
+    if repo_version_upgrade_available "$version" 1.1-debstall5; then exit 1; fi
+done
 
 calc_repo_ver() {
     [[ $3 == compatible ]]
     case "$1 $2" in
-        'https://example.invalid/preferred gpu-repo') comp_repo_ver=1.0-pacstall2 ;;
+        'https://example.invalid/preferred gpu-repo') comp_repo_ver=1.0-debstall2 ;;
         'https://example.invalid/alternative gpu-repo')
             printf '%s\n' 'Unexpected fallback from the recorded repository' >&2
             exit 1
             ;;
-        'https://example.invalid/alternative other-repo') comp_repo_ver=1.1-pacstall1 ;;
+        'https://example.invalid/alternative other-repo') comp_repo_ver=1.1-debstall1 ;;
         *) return 1 ;;
     esac
 }
@@ -46,9 +59,10 @@ calc_repo_ver() {
 install_repo_upgrade() {
     printf 'install %s %s\n' "$1" "$2" >> "$work/actions"
     if [[ -e $work/fail && $1 == other-repo ]]; then return 1; fi
+    if [[ -e $work/stale && $1 == gpu-repo ]]; then return 0; fi
     case "$1" in
-        gpu-repo) printf '1.0-pacstall2\n' > "$work/$1" ;;
-        other-repo) printf '1.1-pacstall1\n' > "$work/$1" ;;
+        gpu-repo) printf '1.0-debstall2\n' > "$work/$1" ;;
+        other-repo) printf '1.1-debstall1\n' > "$work/$1" ;;
     esac
 }
 apt-get() { printf 'apt-get %s\n' "$*" >> "$work/actions"; }
@@ -62,7 +76,7 @@ upgrade_repository_recipes /test/debstall gpu-repo > "$work/hold"
 sed -i '/^_upgrade=/d' "$METADIR/gpu-repo"
 
 upgrade_repository_recipes /test/debstall gpu-repo old-repo other-repo > "$work/list"
-grep -Fq 'gpu-repo can be upgraded from 1.0-pacstall1 to 1.0-pacstall2' "$work/list"
+grep -Fq 'gpu-repo can be upgraded from 1.0-pacstall1 to 1.0-debstall2' "$work/list"
 grep -Fq 'No compatible version of repository recipe old-repo was found for debian:trixie' "$work/list"
 grep -Fq 'other-repo can be upgraded' "$work/list"
 [[ ! -e $work/actions && $repo_upgrades_available == true && $repo_upgrades_applied == false ]]
@@ -83,4 +97,12 @@ repo_upgrades_applied=false
 if upgrade_repository_recipes /test/debstall gpu-repo other-repo > "$work/failure"; then exit 1; fi
 grep -Fq 'Could not upgrade APT repository other-repo' "$work/failure"
 [[ $(tail -n1 "$work/actions") == 'apt-get -o APT::Update::Error-Mode=any update' ]]
+# A legacy package that survived the install still sorts higher in dpkg.
+rm -- "$work/fail"
+printf '1.0-pacstall2\n' > "$work/gpu-repo"
+touch "$work/stale"
+repo_upgrades_applied=false
+if upgrade_repository_recipes /test/debstall gpu-repo > "$work/stale-log"; then exit 1; fi
+grep -Fq 'Could not verify the upgraded version of APT repository gpu-repo' "$work/stale-log"
+[[ $repo_upgrades_applied == false ]]
 printf '%s\n' 'PASS: repository priority, read-only listing, compatibility and APT refresh ordering'

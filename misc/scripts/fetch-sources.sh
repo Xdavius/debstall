@@ -918,9 +918,9 @@ function compare_remote_version() {
         if [[ ${crv_input} == *-git ]]; then
             parse_source_entry "${crv_source[0]}"
             calc_git_pkgver
-            echo "${crv_epoch:+$crv_epoch:}${crv_pkgver}-pacstall${crv_pkgrel:-1}~git${comp_git_pkgver}"
+            recipe_debian_version "$crv_input" "$crv_pkgver" "$crv_pkgrel" "$crv_epoch" "$comp_git_pkgver"
         else
-            echo "${crv_epoch:+$crv_epoch:}${crv_pkgver}-pacstall${crv_pkgrel:-1}"
+            recipe_debian_version "$crv_input" "$crv_pkgver" "$crv_pkgrel" "$crv_epoch"
         fi
         srcinfo.cleanup "${crv_fetch}"
         sudo rm -rf "${remote_safe:?}"
@@ -932,7 +932,7 @@ function compare_remote_version() {
         else
             echo "no"
         fi
-    elif dpkg --compare-versions "${localver}" lt "$remotever" > /dev/null 2>&1; then
+    elif repo_version_upgrade_available "$localver" "$remotever" > /dev/null 2>&1; then
         echo "update"
     else
         echo "no"

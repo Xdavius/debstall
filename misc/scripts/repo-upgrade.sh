@@ -74,7 +74,7 @@ function upgrade_repository_recipes() {
             fancy_message warn $"No compatible version of repository recipe %s was found for %s" "$recipe" "$CDISTRO"
             continue
         fi
-        dpkg --compare-versions "$installed" lt "$candidate_version" || continue
+        repo_version_upgrade_available "$installed" "$candidate_version" || continue
 
         repo_upgrades_available=true
         fancy_message info $"APT repository %s can be upgraded from %s to %s (%s)" \
@@ -89,7 +89,10 @@ function upgrade_repository_recipes() {
         fi
         state="$(dpkg-query -W -f='${db:Status-Status}\t${Version}' "$binary" 2>/dev/null)" || state=''
         IFS=$'\t' read -r state installed <<< "$state"
-        if [[ $state != installed ]] || ! dpkg --compare-versions "$installed" ge "$candidate_version"; then
+        # A legacy suffix can sort higher in dpkg even if the package was never replaced.
+        if [[ $state != installed ]] ||
+            [[ $candidate_version == *-debstall* && $installed =~ -pacstall[0-9]+$ ]] ||
+            ! dpkg --compare-versions "$installed" ge "$candidate_version"; then
             fancy_message error $"Could not verify the upgraded version of APT repository %s" "$recipe"
             failed=true
             break
