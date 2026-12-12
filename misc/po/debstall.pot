@@ -963,7 +963,7 @@ msgstr ""
 msgid "Invalid or duplicate package in %s: %s"
 msgstr ""
 
-#: misc/scripts/apt-repo.sh:216 misc/scripts/apt-repo.sh:262
+#: misc/scripts/apt-repo.sh:216 misc/scripts/apt-repo.sh:270
 #, sh-format
 msgid "Invalid package selection: %s"
 msgstr ""
@@ -988,30 +988,30 @@ msgstr ""
 msgid "No compatible packages available from %s."
 msgstr ""
 
-#: misc/scripts/apt-repo.sh:247
+#: misc/scripts/apt-repo.sh:253
 #, sh-format
 msgid "Packages from %s"
 msgstr ""
 
-#: misc/scripts/apt-repo.sh:248
+#: misc/scripts/apt-repo.sh:254
 msgid "Keep only the APT repository"
 msgstr ""
 
-#: misc/scripts/apt-repo.sh:257
+#: misc/scripts/apt-repo.sh:265
 msgid "Choose package numbers separated by spaces [0]: "
 msgstr ""
 
-#: misc/scripts/apt-repo.sh:270
+#: misc/scripts/apt-repo.sh:278
 #, sh-format
 msgid "%s is unavailable from the trusted APT repository for %s."
 msgstr ""
 
-#: misc/scripts/apt-repo.sh:276
+#: misc/scripts/apt-repo.sh:284
 #, sh-format
 msgid "%s is already tracked by another Debstall recipe."
 msgstr ""
 
-#: misc/scripts/apt-repo.sh:297
+#: misc/scripts/apt-repo.sh:305
 #, sh-format
 msgid "Could not confirm installation of %s=%s."
 msgstr ""

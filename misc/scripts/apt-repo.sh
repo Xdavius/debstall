@@ -244,17 +244,25 @@ function apt_repo_select_packages() (
             printf $"No compatible packages available from %s."$'\n' "$recipe"
             return 0
         fi
-        printf $"Packages from %s"$'\n' "$recipe"
-        printf '  0  %s\n' $"Keep only the APT repository"
+        local menu_bold='' menu_choice='' menu_default='' menu_reset=''
+        if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+            menu_bold="${BOLD:-}" menu_choice="${BICyan:-}"
+            menu_default="${BIRed:-}" menu_reset="${NC:-}"
+        fi
+        printf -v label '%b%s%b' "$menu_bold" "$recipe" "$menu_reset"
+        printf $"Packages from %s"$'\n' "$label"
+        printf '  %b0%b  %s\n' "$menu_default" "$menu_reset" $"Keep only the APT repository"
         for selection in "${!available[@]}"; do
             name="${available[selection]}"
             label="${offered[$name]}"
             if [[ -n $label ]]; then
                 label="$(gettext -- "$label")"
             fi
-            printf '  %d  %s (%s)%s\n' "$((selection + 1))" "$name" "${versions[$name]}" "${label:+ — $label}"
+            printf '  %b%d%b  %b%s%b (%s)%s\n' \
+                "$menu_choice" "$((selection + 1))" "$menu_reset" \
+                "$menu_bold" "$name" "$menu_reset" "${versions[$name]}" "${label:+ — $label}"
         done
-        printf '%s' $"Choose package numbers separated by spaces [0]: "
+        printf '%b%s%b' "$menu_bold" $"Choose package numbers separated by spaces [0]: " "$menu_reset"
         read -ra selected || return 0
         [[ ${selected[*]} != 0 ]] || return 0
         for selection in "${selected[@]}"; do
