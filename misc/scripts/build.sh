@@ -739,14 +739,16 @@ function install_deb() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local debname="${1}_${2}_${3}"
     if ((DEBSTALL_INSTALL != 0)); then
-        for pkg in "${replaces[@]}"; do
-            if is_apt_package_installed "${pkg}"; then
-                # this is only required for essential packages. Otherwise use 'conflicts' with 'replaces'.
-                if [[ ${priority} == "essential" ]]; then
+        if [[ -n ${apt_repo_url:-} && -n ${replaces[*]:-} ]]; then
+            apt_repo_check_replacement "$STAGEDIR/$debname.deb" "${replaces[@]}" || return 1
+        elif [[ ${priority} == "essential" ]]; then
+            # Ordinary nonessential packages use Conflicts and Replaces.
+            for pkg in "${replaces[@]}"; do
+                if is_apt_package_installed "${pkg}"; then
                     sudo apt-get remove -y "${pkg}" --allow-remove-essential
                 fi
-            fi
-        done
+            done
+        fi
         # --allow-downgrades is to allow git packages to "downgrade", because the commits aren't necessarily a higher number than the last version
         if ! sudo -E apt-get install --reinstall "$STAGEDIR/$debname.deb" -y --allow-downgrades; then
             echo -ne "\t"

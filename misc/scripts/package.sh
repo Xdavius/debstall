@@ -142,7 +142,8 @@ fi
 trap "trap_ctrlc" 2
 
 if ! is_package_installed "${pacname}"; then
-    if [[ -n ${replaces[*]} ]]; then
+    if [[ -n ${replaces[*]} && -z ${apt_repo_url:-} ]]; then
+        # Repository replacements are checked by the APT simulation before install.
         # Ask user if they want to replace the program
         for pkg in "${replaces[@]}"; do
             if is_apt_package_installed "${pkg}"; then
@@ -422,11 +423,14 @@ if [[ ${autodepends:-false} == true ]]; then
     auto_runtime_depends="$(collect_auto_depends)" || { ignore_stack=true; return 1; }
 fi
 update_runtime_depends || { ignore_stack=true; return 1; }
-makedeb
+makedeb || return 1
 
 # Metadata writing
 if ((DEBSTALL_INSTALL != 0)); then
     meta_log
+    if [[ -n ${apt_repo_url:-} && -n ${replaces[*]:-} ]]; then
+        apt_repo_reassign_members "$pacname" "${replaces[@]}" || return 1
+    fi
 fi
 
 fancy_message info $"Performing post install operations"

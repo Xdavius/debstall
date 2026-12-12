@@ -93,4 +93,25 @@ package_group_list | grep -F 'demo:amd64  1.1-1' >/dev/null
 package_group_flat | grep -Fx demo >/dev/null
 : > "$work/installed"
 [[ $(package_group_flat) == test-repo ]]
-printf '%s\n' 'PASS: optional selection, APT failure, tracked origin and live list'
+(
+    apt-get() { printf '%s\n' 'Remv test-repo:amd64 [1.0-1]' 'Inst replacement-repo (1.0-1 local-deb)'; }
+    apt_repo_check_replacement /test/replacement-repo.deb test-repo
+    apt-get() { printf '%s\n' 'Purg test-repo [1.0-1]' 'Remv selected-driver:amd64 [1.0-1]'; }
+    if apt_repo_check_replacement /test/replacement-repo.deb test-repo 2>"$work/refusal"; then exit 1; fi
+    grep -Fq 'APT would remove selected-driver' "$work/refusal"
+)
+printf '1.1-1\n' > "$work/installed"
+apt_repo_reassign_members replacement-repo test-repo
+grep -Fxq '_pkgbase="test-repo"' "$METADIR/demo"
+
+# The old repository no longer exists after APT replaces it.
+dpkg-query() {
+    if [[ ${*: -1} == test-repo ]]; then return 1; fi
+    printf 'demo\tamd64\t1.1-1\tinstalled\n'
+}
+rm -- "$METADIR/test-repo"
+apt_repo_reassign_members replacement-repo test-repo
+grep -Fxq '_pkgbase="replacement-repo"' "$METADIR/demo"
+grep -Fxq '_apt_repo_uri="https://example.invalid/debian/"' "$METADIR/demo"
+package_group_list | grep -Fx 'replacement-repo' >/dev/null
+printf '%s\n' 'PASS: optional selection, APT failure, live list and repository replacement'

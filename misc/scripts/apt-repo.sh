@@ -90,6 +90,51 @@ function apt_repo_write_package() (
     } > "$manifest"
 )
 
+function apt_repo_check_replacement() {
+    local package_file="$1" previous plan action removed rest
+    local -A allowed=()
+    shift
+    for previous in "$@"; do
+        if [[ $previous =~ ^[a-z0-9][a-z0-9+.-]*-repo$ ]]; then
+            allowed[$previous]=1
+        fi
+    done
+    if ! plan="$(LC_ALL=C apt-get -s install --reinstall "$package_file" --allow-downgrades)"; then
+        printf '%s\n' "$plan" >&2
+        return 1
+    fi
+    while read -r action removed rest; do
+        [[ $action == Remv || $action == Purg ]] || continue
+        removed="${removed%%:*}"
+        if [[ -z $removed || ! ${allowed[$removed]+yes} ]]; then
+            printf 'Refusing to replace the repository: APT would remove %s.\n' "$removed" >&2
+            return 1
+        fi
+    done <<< "$plan"
+}
+
+function apt_repo_reassign_members() {
+    local recipe="$1" previous file temporary
+    shift
+    for previous in "$@"; do
+        [[ $previous =~ ^[a-z0-9][a-z0-9+.-]*-repo$ && $previous != "$recipe" ]] || continue
+        if [[ $(dpkg-query -W -f='${db:Status-Status}' "$previous" 2>/dev/null) == installed ]]; then
+            continue
+        fi
+        for file in "$METADIR"/*; do
+            [[ -f $file && ! -L $file ]] || continue
+            grep -q '^_apt_repo_uri=' "$file" || continue
+            grep -Fxq "_pkgbase=\"$previous\"" "$file" || continue
+            temporary="$(mktemp "$METADIR/.debstall.XXXXXXXX")" || return 1
+            if ! { sed "s/^_pkgbase=.*/_pkgbase=\"$recipe\"/" "$file" > "$temporary" &&
+                chmod --reference="$file" "$temporary" && mv -fT -- "$temporary" "$file"; }; then
+                rm -f -- "$temporary"
+                return 1
+            fi
+        done
+    done
+}
+
 function apt_repo_candidates() {
     /usr/bin/python3 - "$@" <<'PY'
 import sys

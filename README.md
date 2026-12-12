@@ -73,8 +73,8 @@ Explicit names may include other packages from the same APT repository. With `-P
 packages only when you name them explicitly.
 
 ```sh
-debstall -I nvidia-cuda-repo
-debstall --repo-packages nvidia-cuda-repo cuda-toolkit
+debstall -I nvidia-repo
+debstall --repo-packages nvidia-repo cuda-toolkit
 debstall -L --groups
 ```
 
