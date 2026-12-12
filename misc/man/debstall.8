@@ -145,6 +145,11 @@ $ \f[B]debstall -R\f[R] \f[I]neofetch\f[R]
 .RE
 .RE
 .TP
+\f[B]--repo-packages\f[R] \f[I]recipe-repo\f[R] [\f[I]package ...\f[R]]
+Choose packages offered by an installed APT repository recipe.
+Use \f[B]-P\f[R] with explicit package names for unattended installations.
+Debstall records the selected packages under their repository recipe.
+.TP
 \f[B]-S\f[R], \f[B]--search\f[R]
 Searches for a given package from all available repositories.
 A clickable hyperlink to the repositories containing the packages are

@@ -63,6 +63,49 @@ were installed before Debstall. APT uses its normal version selection for
 new Debstall installs. Existing Debstall pins can still affect APT until the
 associated packages are replaced or restored, or the preferences are removed.
 
+## APT repository recipes
+
+A recipe ending in `-repo` can set up an APT source and offer a choice of packages.
+After installing the repository recipe, choose one or more packages in the menu
+or press Enter to keep only the source. Open the menu again later with
+`debstall --repo-packages RECIPE` or name the packages on the command line.
+Explicit names may include other packages from the same APT repository. With `-P`, Debstall installs optional
+packages only when you name them explicitly.
+
+```sh
+debstall -I nvidia-cuda-repo
+debstall --repo-packages nvidia-cuda-repo cuda-toolkit
+debstall -L --groups
+```
+
+Debstall asks APT for the selected versions from the declared repository. It
+registers explicitly selected packages under the recipe. APT still manages
+dependencies and upgrades, and `-L` reports the currently installed versions.
+Remove an individual selection with `debstall -R PACKAGE` or remove the whole
+group with `debstall -R RECIPE` after reviewing the APT simulation.
+
+### Declaring package choices
+
+Declare the source and the offered packages in the pacscript.
+
+```bash
+apt_repo_url='https://packages.example.org/debian/'
+apt_repo_key='example-archive-keyring.gpg'
+apt_repo_packages=(
+    'example-driver: Hardware driver'
+    'example-tools: Command-line tools'
+)
+```
+
+Include the key file in `source` and give its checksum in `sha256sums`. A package
+entry may be just a name or `name: description`. For an archive with a named
+suite, set `apt_repo_suite='trixie'` and `apt_repo_components=('main')`.
+The default suite is `/` for a flat archive.
+
+Debstall generates the APT source configuration, installs the public key for
+signature verification and creates the package menu. The package name must end in `-repo`. The NVIDIA
+recipe in Debstall Recipes is a complete example.
+
 ## Clean builds
 
 Clean builds use `/tmp` by default, which may be a tmpfs. For larger builds,

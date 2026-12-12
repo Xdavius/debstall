@@ -23,7 +23,7 @@
 # along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 # Debstall version
-version_number="7.0.1"
+version_number="7.1.0"
 version_name="Viridian"
 declare -A version_color=([r]="0" [g]="230" [b]="175")
 
@@ -241,7 +241,8 @@ function decl_scriptvars() {
     recipe_vars=(pkgbase pkgname multiarch autodepends coinstallable private_libdirs repology pkgver git_pkgver epoch source_url source depends makedepends checkdepends conflicts
         breaks replaces gives pkgdesc hash optdepends arch maintainer pacdeps NOBUILDDEP provides incompatible
         compatible srcdir url backup pkgrel mask pac_functions pac_func_arr repo priority noextract nosubmodules license
-        bwrapenv safeenv external_connection enhances recommends suggests custom_fields makeconflicts checkconflicts bugs limit_kver)
+        bwrapenv safeenv external_connection enhances recommends suggests custom_fields makeconflicts checkconflicts bugs limit_kver
+        apt_repo_url apt_repo_key apt_repo_suite apt_repo_components apt_repo_packages)
     mapfile -t distros < <(awk -F ',' -v current_date="$(date +'%Y-%m-%d')" '
       BEGIN {
         is_first = 1
@@ -779,7 +780,7 @@ done
 
 # Check if only one command flag is being used
 short_commands=("-I" "-S" "-R" "-D" "-A" "-Rr" "-U" "-L" "-Lu" "-Up" "-Qa" "-Sd" "-Si" "-Ci" "-M" "-T" "-V" "-h")
-long_commands=("--install" "--search" "--remove" "--download" "--add-repo" "--remove-repo" "--update" "--list" "--list-upgrades" "--upgrade" "--quality-assurance" "--search-description" "--search-info" "--cache-info" "--mark" "--tree" "--version" "--help")
+long_commands=("--repo-packages" "--install" "--search" "--remove" "--download" "--add-repo" "--remove-repo" "--update" "--list" "--list-upgrades" "--upgrade" "--quality-assurance" "--search-description" "--search-info" "--cache-info" "--mark" "--tree" "--version" "--help")
 commands=("${short_commands[@]}" "${long_commands[@]}")
 mapfile -t matches < <(
     comm -12 --nocheck-order \
@@ -902,6 +903,8 @@ Commands:
         Install a package.
     ${BOLD}-S${NC}, ${BOLD}--search${NC} <package>
         Search for a package.
+    ${BOLD}--repo-packages${NC} <recipe-repo> [package ...]
+        Choose or install packages offered by an installed APT repository recipe.
     ${BOLD}-R${NC}, ${BOLD}--remove${NC} <package or recipe> [--restore] [--dry-run]
         Remove a package or recipe. Use --restore for the distribution versions.
     ${BOLD}-D${NC}, ${BOLD}--download${NC} <package>
@@ -959,6 +962,18 @@ Helpful links:
     ${BOLD}https://github.com/Xdavius/debstall/releases${NC}
         Link to the latest release of Debstall."
             exit 0
+            ;;
+
+        --repo-packages)
+            if [[ -z ${2:-} ]] || ((!DEBSTALL_INSTALL)); then
+                printf 'Usage: debstall --repo-packages <recipe-repo> [package ...]\n' >&2
+                exit 1
+            fi
+            elevate "$@"
+            # shellcheck source=./misc/scripts/apt-repo.sh
+            source "$SCRIPTDIR/scripts/apt-repo.sh" || exit 1
+            apt_repo_select_packages "${@:2}"
+            exit $?
             ;;
 
         -I | --install)
@@ -1083,6 +1098,7 @@ Helpful links:
                         continue
                     fi
                 fi
+                selected_package="$PACKAGE"
                 selected_recipe="${PKGPATH:-$PACDIR}/$PACKAGE.pacscript"
                 # shellcheck source=./misc/scripts/source-install.sh
                 source "$SCRIPTDIR/scripts/source-install.sh" || exit 1
@@ -1095,16 +1111,19 @@ Helpful links:
                     [[ $local == yes ]] || source_repo="$REPO"
                     install_debian_source_recipe "$(realpath -- "${BASH_SOURCE[0]}")" \
                         "$selected_recipe" "$PACKAGE" "$source_repo" "$build_output" || exit 1
-                    shift
-                    continue
-                fi
                 # shellcheck source=./misc/scripts/package-base.sh
-                if ! source "$SCRIPTDIR/scripts/package-base.sh"; then
+                elif ! source "$SCRIPTDIR/scripts/package-base.sh"; then
                     fancy_message error $"Failed to install %b" "$GREEN$PACKAGE$NC"
                     if ! [[ -f "${PACDIR}-pacdeps-$PACKAGE" ]]; then
                         sudo rm -rf "${PACDIR:?}"
                     fi
                     exit 1
+                fi
+                if ((DEBSTALL_INSTALL)) && [[ $selected_package == *-repo &&
+                    -r "$SCRIPTDIR/apt-repositories/$selected_package.list" ]]; then
+                    # shellcheck source=./misc/scripts/apt-repo.sh
+                    source "$SCRIPTDIR/scripts/apt-repo.sh" || exit 1
+                    apt_repo_select_packages "$selected_package" || exit 1
                 fi
                 shift
             done
@@ -1330,13 +1349,9 @@ Helpful links:
                 fancy_message error $"Invalid argument '%s'" "$*"
                 exit 1
             else
-                # Keep the flat output used by scripts and the upgrade command.
-                [[ -d $METADIR ]] || exit 1
-                cd "$METADIR" || exit 1
-                shopt -s nullglob
-                packages_installed=(*)
-                ((${#packages_installed[@]})) || exit 1
-                printf '%s\n' "${packages_installed[@]}"
+                # shellcheck source=./misc/scripts/package-groups.sh
+                source "$SCRIPTDIR/scripts/package-groups.sh"
+                package_group_flat || exit 1
             fi
             exit 0
             ;;

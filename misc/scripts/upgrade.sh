@@ -110,7 +110,7 @@ fancy_message info $"Checking for updates"
 mapfile -t list < <(debstall -L)
 classic_packages=()
 for package in "${list[@]}"; do
-    grep -Fxq '_debian_source_group="true"' "$METADIR/$package" || classic_packages+=("$package")
+    grep -Eq '^(_debian_source_group="true"|_apt_repo_uri=)' "$METADIR/$package" || classic_packages+=("$package")
 done
 list=("${classic_packages[@]}")
 if ((${#list[@]} == 0)); then

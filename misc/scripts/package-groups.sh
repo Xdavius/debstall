@@ -4,10 +4,10 @@
 # Return: recipe, metadata file, package name and recorded version. Read the
 # required fields as data so listing or planning never executes metadata.
 function package_group_metadata() {
-    local file key value name base binary version
+    local file key value name base binary version repo_arch
     for file in "$METADIR"/*; do
         [[ -f $file && ! -L $file ]] || continue
-        name='' base='' binary='' version=''
+        name='' base='' binary='' version='' repo_arch=''
         while IFS='=' read -r key value; do
             [[ $value == '"'*'"' ]] || continue
             value="${value:1:-1}"
@@ -16,6 +16,7 @@ function package_group_metadata() {
                 _pkgbase) base="$value" ;;
                 _gives) binary="$value" ;;
                 _version) version="$value" ;;
+                _apt_repo_arch) repo_arch="$value" ;;
             esac
         done < "$file"
         binary="${binary:-$name}"
@@ -23,27 +24,57 @@ function package_group_metadata() {
         local package_pattern='^[a-z0-9][a-z0-9+.-]*$' version_pattern='^[0-9][a-zA-Z0-9:.+~_-]*$'
         [[ $name == "${file##*/}" && $name =~ $package_pattern && $base =~ $package_pattern &&
             $binary =~ $package_pattern && $version =~ $version_pattern ]] || continue
-        printf '%s\t%s\t%s\t%s\n' "$base" "$name" "$binary" "$version"
+        [[ -z $repo_arch || $repo_arch =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
+        printf '%s\t%s\t%s\t%s\t%s\n' "$base" "$name" "$binary" "$version" "$repo_arch"
     done
 }
 
 # Match the version recorded by Debstall against dpkg. A Debian replacement
 # can still have stale Debstall metadata. Do not list or remove it as ours.
 function package_group_members() {
-    local base id binary version architecture status spec installed_rows
-    local -A installed=()
+    local base id binary version architecture status spec installed_rows repo_arch
+    local -A installed=() apt_versions=() apt_specs=()
     installed_rows="$(dpkg-query -W -f='${Package}\t${Architecture}\t${Version}\t${db:Status-Status}\n')" || return 1
     while IFS=$'\t' read -r binary architecture version status; do
         [[ $status == installed ]] || continue
         spec="$binary"
         [[ $architecture == all ]] || spec+=":$architecture"
         installed["$binary|$version"]+="$spec "
+        apt_versions["$binary:$architecture"]="$version"
+        apt_specs["$binary:$architecture"]="$spec"
     done <<< "$installed_rows"
-    while IFS=$'\t' read -r base id binary version; do
+    while IFS=$'\t' read -r base id binary version repo_arch; do
+        if [[ -n $repo_arch ]]; then
+            spec="${apt_specs[$binary:$repo_arch]:-}"
+            [[ -z $spec ]] || printf '%s\t%s\t%s\t%s\n' "$base" "$id" "$spec" "${apt_versions[$binary:$repo_arch]}"
+            continue
+        fi
         for spec in ${installed["$binary|$version"]:-}; do
             printf '%s\t%s\t%s\t%s\n' "$base" "$id" "$spec" "$version"
         done
     done < <(package_group_metadata)
+}
+
+function package_group_flat() {
+    local file members base id spec version queried=false found=false
+    local -A active=()
+    [[ -d $METADIR ]] || return 1
+    for file in "$METADIR"/*; do
+        [[ -e $file || -L $file ]] || continue
+        if [[ -f $file && ! -L $file ]] && grep -q '^_apt_repo_arch=' "$file"; then
+            if ! $queried; then
+                members="$(package_group_members)" || return 1
+                while IFS=$'\t' read -r base id spec version; do
+                    [[ -n $id ]] && active[$id]=1
+                done <<< "$members"
+                queried=true
+            fi
+            [[ ${active[${file##*/}]+yes} ]] || continue
+        fi
+        printf '%s\n' "${file##*/}"
+        found=true
+    done
+    $found
 }
 
 function package_group_list() {

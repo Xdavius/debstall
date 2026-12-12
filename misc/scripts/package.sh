@@ -403,6 +403,21 @@ cd "$HOME" 2> /dev/null || (
 # shellcheck source=/dev/null
 unset auto_runtime_depends
 source "${safeenv}"
+if [[ -v apt_repo_url || -v apt_repo_key || -v apt_repo_suite ||
+    -n ${apt_repo_components[*]:-} || -n ${apt_repo_packages[*]:-} ]]; then
+    if [[ ${gives:-$pacname} != "$pacname" ]]; then
+        fancy_message error $"An APT repository recipe must use the same recipe and Debian package name"
+        return 1
+    fi
+    # shellcheck source=./misc/scripts/apt-repo.sh
+    source "$SCRIPTDIR/scripts/apt-repo.sh" || return 1
+    repo_arch="$CARCH"
+    if array.contains arch all; then
+        repo_arch=all
+    fi
+    apt_repo_write_package "$pacname" "$pkgdir" "$pacdir" "$repo_arch" || return 1
+    unset repo_arch
+fi
 if [[ ${autodepends:-false} == true ]]; then
     auto_runtime_depends="$(collect_auto_depends)" || { ignore_stack=true; return 1; }
 fi

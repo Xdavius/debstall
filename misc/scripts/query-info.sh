@@ -56,6 +56,10 @@ if [[ -n ${_pkgbase} ]]; then
 fi
 get_field "$PACKAGE" Version version
 pacversion="${_version}"
+if [[ -n ${_apt_repo_uri:-} ]]; then
+    pacversion="$version"
+    apt_repository="${_apt_repo_uri}"
+fi
 if [[ -n ${_install_size} ]]; then
     size="${_install_size}"
 fi
@@ -118,6 +122,10 @@ if [[ -v size ]]; then
 fi
 echo -e "${BGreen}description${NC}: ${description}"
 echo -e "${BGreen}date installed${NC}: ${date_installed}"
+
+if [[ -v apt_repository ]]; then
+    printf '%bAPT repository at registration%b: %s\n' "$BGreen" "$NC" "$apt_repository"
+fi
 
 if [[ -v homepage ]]; then
     echo -e "${BGreen}homepage${NC}: ${homepage}"
