@@ -116,6 +116,13 @@ set -euo pipefail
 export HOME=/root LOGNAME=root USER=root
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 
+# The chroot inherits the hostname but has its own hosts file.
+build_hostname="$(uname -n)"
+if [[ $build_hostname =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] &&
+    ! getent -s files hosts "$build_hostname" >/dev/null; then
+    printf '127.0.1.1 %s\n' "$build_hostname" >> /etc/hosts
+fi
+
 [[ $(dpkg --print-architecture) == "$1" ]]
 target_arch=$1
 target_suite=$5

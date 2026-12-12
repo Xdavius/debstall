@@ -23,7 +23,7 @@
 # along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 # Debstall version
-version_number="7.1.0"
+version_number="7.1.1"
 version_name="Viridian"
 declare -A version_color=([r]="0" [g]="230" [b]="175")
 
@@ -724,7 +724,9 @@ fi
 
 if [[ ! -t 0 ]]; then
     NON_INTERACTIVE=true
-    fancy_message warn $"Reading input from pipe"
+    if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 ]]; then
+        fancy_message warn $"Reading input from pipe"
+    fi
 fi
 
 # Separate grouped short options
@@ -879,7 +881,7 @@ function elevate() {
 while [[ $1 != "--" ]]; do
     case "$1" in
         -P | --disable-prompts)
-            [[ $DEBSTALL_ELEVATED ]] || fancy_message warn $"Prompts are disabled"
+            [[ $DEBSTALL_ELEVATED || ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 ]] || fancy_message warn $"Prompts are disabled"
             export DISABLE_PROMPTS=yes
             export DEBIAN_FRONTEND=noninteractive
             ;;
@@ -1502,8 +1504,10 @@ Helpful links:
             ;;
 
         -Ns | --nosandbox)
-            [[ $DEBSTALL_ELEVATED ]] || fancy_message warn $"Building package without bwrap sandbox"
-            [[ $DEBSTALL_ELEVATED ]] || fancy_message sub $"Be cautious, this exposes your system to potential harm"
+            if [[ ! $DEBSTALL_ELEVATED && ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 ]]; then
+                fancy_message warn $"Building package without bwrap sandbox"
+                fancy_message sub $"Be cautious, this exposes your system to potential harm"
+            fi
             NOSANDBOX=true
             ;;
 
