@@ -23,7 +23,7 @@
 # along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 # Debstall version
-version_number="7.1.1"
+version_number="7.2.0"
 version_name="Viridian"
 declare -A version_color=([r]="0" [g]="230" [b]="175")
 
@@ -1399,8 +1399,6 @@ Helpful links:
         -Up | --upgrade | -Lu | --list-upgrades)
             elevate "$@"
             [[ ${1} == "-Lu" || ${1} == "--list-upgrades" ]] && LIST_ONLY=true
-            [[ $LIST_ONLY ]] || apt_update
-
             shift
             if [[ -n $* ]]; then
                 fancy_message error $"Invalid argument '%s'" "$*"
@@ -1414,7 +1412,7 @@ Helpful links:
             }
             # shellcheck source=./misc/scripts/upgrade.sh
             source "$SCRIPTDIR/scripts/upgrade.sh"
-            exit 0
+            exit $?
             ;;
 
         -T | --tree)

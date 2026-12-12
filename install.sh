@@ -259,7 +259,7 @@ function fetch_scripts() (
         "error-log" "add-repo" "search" "dep-tree" "version-constraints"
         "checks" "get-pacscript" "package" "package-base" "fetch-sources"
         "build" "upgrade" "remove" "update" "query-info" "quality-assurance"
-        "bwrap" "srcinfo" "manage-repo" "clean-build" "package-groups" "source-install" "apt-repo"
+        "bwrap" "srcinfo" "manage-repo" "clean-build" "package-groups" "source-install" "apt-repo" "repo-upgrade"
     )
     staging="$(mktemp -d)" || return 1
     trap 'rm -rf -- "$staging"' EXIT

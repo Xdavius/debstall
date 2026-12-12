@@ -84,6 +84,18 @@ dependencies and upgrades, and `-L` reports the currently installed versions.
 Remove an individual selection with `debstall -R PACKAGE` or remove the whole
 group with `debstall -R RECIPE` after reviewing the APT simulation.
 
+### Upgrading APT repositories
+
+`debstall -Lu` checks the available versions of installed `-repo` recipes for
+the current distribution and architecture. `debstall -Up` installs those
+updates first, refreshes the APT indexes and then proceeds with other recipe
+updates. It keeps existing package selections for the updated repository.
+
+When adapting a recipe to a new Debian release, update its APT source and
+`compatible` values and increment `pkgver` or `pkgrel`. Publish the regenerated
+`.SRCINFO` so clients can detect the newer compatible version after upgrading
+Debian.
+
 ### Declaring package choices
 
 Declare the source and the offered packages in the pacscript.

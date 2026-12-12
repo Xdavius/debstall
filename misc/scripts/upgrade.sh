@@ -48,6 +48,9 @@ source "${SCRIPTDIR}/scripts/manage-repo.sh" || {
     { ignore_stack=true; return 1; }
 }
 
+# shellcheck source=./misc/scripts/repo-upgrade.sh
+source "${SCRIPTDIR}/scripts/repo-upgrade.sh" || return 1
+
 function ver_compare() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local first second first_git second_git result
@@ -67,17 +70,38 @@ function ver_compare() {
 
 function calc_repo_ver() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local compare_repo="$1" compare_package="$2" compare_tmp compare_safe compare_pkgver compare_pkgrel compare_epoch compare_source comp compare_base
+    local compare_repo="$1" compare_package="$2" compare_mode="${3:-}" compare_safe
+    local compare_pkgver compare_pkgrel compare_epoch compare_source comp compare_base
+    local -a compare_arch=() compare_compatible=() compare_incompatible=()
     unset comp_repo_ver
-    compare_tmp="$(sudo mktemp -p "${PACDIR}" "calc-repo-ver-$compare_package.XXXXXX")"
-    compare_safe="${compare_tmp}"
-    curl -fsSL "$compare_repo/packages/$compare_package/.SRCINFO" | sudo tee "${compare_safe}" > /dev/null || { ignore_stack=true; return 1; }
-    sudo chown "${DEBSTALL_USER}" "${compare_safe}"
-    srcinfo.parse "${compare_safe}" "${compare_package}"
-    srcinfo.match_pkg "compare_base" "${compare_package}" "pkgbase"
-    for comp in "pkgver" "pkgrel" "epoch"; do
-        srcinfo.match_pkg "compare_${comp}" "${compare_package}" "${comp}" "${compare_base}"
+    compare_safe="$(sudo mktemp -p "${PACDIR}" "calc-repo-ver-$compare_package.XXXXXX")" || return 1
+    if ! curl -fsSL "$compare_repo/packages/$compare_package/.SRCINFO" -o "$compare_safe"; then
+        sudo rm -f -- "$compare_safe"
+        { ignore_stack=true; return 1; }
+    fi
+    sudo chown "${DEBSTALL_USER}" "$compare_safe"
+    srcinfo.parse "$compare_safe" "$compare_package"
+    srcinfo.match_pkg compare_base "$compare_package" pkgbase
+    if [[ $compare_mode == compatible ]]; then
+        for comp in arch compatible incompatible; do
+            srcinfo.match_pkg "compare_$comp" "$compare_package" "$comp" "$compare_base"
+        done
+        if { [[ -n ${compare_arch[*]} ]] && ! is_compatible_arch "${compare_arch[@]}" >/dev/null 2>&1; } ||
+            { [[ -n ${compare_compatible[*]} ]] && ! get_compatible_releases "${compare_compatible[@]}" >/dev/null 2>&1; } ||
+            { [[ -n ${compare_incompatible[*]} ]] && ! get_incompatible_releases "${compare_incompatible[@]}" >/dev/null 2>&1; }; then
+            srcinfo.cleanup "$compare_package"
+            sudo rm -f -- "$compare_safe"
+            { ignore_stack=true; return 1; }
+        fi
+    fi
+    for comp in pkgver pkgrel epoch; do
+        srcinfo.match_pkg "compare_$comp" "$compare_package" "$comp" "$compare_base"
     done
+    if [[ -z $compare_pkgver ]]; then
+        srcinfo.cleanup "$compare_package"
+        sudo rm -f -- "$compare_safe"
+        { ignore_stack=true; return 1; }
+    fi
     srcinfo.match_pkg "compare_source" "${compare_package}" "source" "${compare_base}"
     if [[ ${compare_package} == *-git ]]; then
         parse_source_entry "${compare_source[0]}"
@@ -106,21 +130,37 @@ export CARCH AARCH CDISTRO CDNUM DISTRO DNUM KVER
 
 fancy_message info $"Checking for updates"
 
-# Get the list of the installed packages
+# Update repository packages before refreshing APT or processing other recipes.
 mapfile -t list < <(debstall -L)
+repository_packages=()
 classic_packages=()
 for package in "${list[@]}"; do
-    grep -Eq '^(_debian_source_group="true"|_apt_repo_uri=)' "$METADIR/$package" || classic_packages+=("$package")
+    if grep -q '^_apt_repo_uri=' "$METADIR/$package"; then
+        continue
+    elif [[ $package == *-repo ]]; then
+        repository_packages+=("$package")
+    elif ! grep -Fxq '_debian_source_group="true"' "$METADIR/$package"; then
+        classic_packages+=("$package")
+    fi
 done
+mkdir -p "$PACDIR" || return 1
+repo_upgrades_available=false
+repo_upgrades_applied=false
+if ((${#repository_packages[@]})); then
+    upgrade_repository_recipes "$(realpath -- "${BASH_SOURCE[1]}")" "${repository_packages[@]}" || return 1
+fi
+if [[ ! ${LIST_ONLY:-} ]] && ! $repo_upgrades_applied; then
+    apt_update
+fi
 list=("${classic_packages[@]}")
 if ((${#list[@]} == 0)); then
-    fancy_message info $"Nothing to upgrade"
+    $repo_upgrades_available || fancy_message info $"Nothing to upgrade"
     return 0
 fi
 fancy_message sub $"Building dependency tree"
-tput civis # Hide cursor
+if [[ -t 1 && -n ${TERM:-} ]]; then tput civis; fi
 dep_tree.loop_traits update_order "${list[@]}"
-tput cnorm # Show cursor again
+if [[ -t 1 && -n ${TERM:-} ]]; then tput cnorm; fi
 list=("${update_order[@]}")
 
 mkdir -p "${PACDIR}"
@@ -130,13 +170,17 @@ up_urls="$(mktemp ${PACTMP}/XXXXXX-debstall-up-urls)"
 
 fancy_message sub $"Checking versions"
 
-tty_settings=$(stty -g)
+tty_settings=''
+if [[ -t 0 ]]; then tty_settings="$(stty -g)"; fi
 
 N="$(nproc)"
 (
     for i in "${list[@]}"; do
         ((n = n % N))
-        ((n++ == 0)) && wait && { stty "${tty_settings}" &>/dev/null || echo "${tty_settings}" | stty &>/dev/null; }
+        if ((n++ == 0)); then
+            wait
+            if [[ -n $tty_settings ]]; then stty "$tty_settings" 2>/dev/null || :; fi
+        fi
         (
             unset _pkgbase _remoterepo
             source "$METADIR/$i"
@@ -257,11 +301,12 @@ N="$(nproc)"
             fi
         ) &
     done
-    wait && { stty "${tty_settings}" &>/dev/null || echo "${tty_settings}" | stty &>/dev/null; }
+    wait
+    if [[ -n $tty_settings ]]; then stty "$tty_settings" 2>/dev/null || :; fi
 )
 
 if [[ ! -s ${up_list} ]]; then
-    fancy_message info $"Nothing to upgrade"
+    $repo_upgrades_available || fancy_message info $"Nothing to upgrade"
 else
     echo
     fancy_message info $"Packages can be upgraded"

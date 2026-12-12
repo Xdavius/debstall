@@ -12,7 +12,7 @@ function recipe_allows_multiarch() {
 }
 
 function install_debian_source_recipe() (
-    local client="$1" recipe="$2" base="$3" repo="$4" output="$5"
+    local client="$1" recipe="$2" base="$3" repo="$4" output="$5" catalog="$4"
     local builder work file arch artifact binary version installed preferences choice status
     local architecture_action="build"
     local DISABLE_PROMPTS="${DISABLE_PROMPTS:-no}"
@@ -131,6 +131,9 @@ function install_debian_source_recipe() (
         preferences="$(mktemp "$METADIR/.debstall.XXXXXXXX")" || return 1
         printf '_name="%s"\n_pkgbase="%s"\n_gives="%s"\n_version="%s"\n_debian_source_group="true"\n' \
             "$binary" "$base" "$binary" "$version" > "$preferences" || return 1
+        if [[ $base == *-repo && $catalog =~ ^(https?://|file:/)[-a-zA-Z0-9._:/~+%]+$ ]]; then
+            printf '_remoterepo="%s"\n' "${catalog%/}" >> "$preferences" || return 1
+        fi
         chmod 644 "$preferences" && mv -fT -- "$preferences" "$METADIR/$binary" || return 1
     done
 )
