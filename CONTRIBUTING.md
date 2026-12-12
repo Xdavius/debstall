@@ -7,19 +7,19 @@
 
 Copyright (C) 2020-present
 
-This file is part of Pacstall
+This file is part of Debstall, based on Pacstall.
 
-Pacstall is free software: you can redistribute it and/or modify
+Debstall is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, version 3 of the License
 
-Pacstall is distributed in the hope that it will be useful,
+Debstall is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
-along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 -->
 
 # Contributing
@@ -32,7 +32,7 @@ along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
 
 * This project follows the [GitFlow paradigm](https://jointcenterforsatellitedataassimilation-jedi-docs.readthedocs-hosted.com/en/latest/inside/practices/gitflow.html), make sure you are familiar with it.
 * Have knowledge of [bash v5](https://www.gnu.org/software/bash)
-* Check out the [existing issues](https://github.com/pacstall/pacstall/issues) & [pull requests](https://github.com/pacstall/pacstall/pulls) before making a contribution.
+* Check out the [existing issues](https://github.com/Xdavius/debstall/issues) & [pull requests](https://github.com/Xdavius/debstall/pulls) before making a contribution.
 * Always test your patch with [shellcheck](https://github.com/koalaman/shellcheck) before submitting a pull request.
 
 ---
@@ -122,7 +122,7 @@ footer
 
 ##### Scopes
 
-* `main`: Changes to the main file ( `pacstall` ).
+* `main`: Changes to the main file ( `debstall` ).
 * `installer`: Changes to the installer ( `install.sh` ).
 * `completion`: Changes to the completion files ( `misc/completion`).
 * `scripts`: Changes to the scripts ( `misc/scripts` ).
@@ -178,19 +178,19 @@ Paste this boilerplate in the beginning of every file.
 
 Copyright (C) 2020-present
 
-This file is part of Pacstall
+This file is part of Debstall, based on Pacstall.
 
-Pacstall is free software: you can redistribute it and/or modify
+Debstall is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, version 3 of the License
 
-Pacstall is distributed in the hope that it will be useful,
+Debstall is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
-along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 ```
 
 #### Vim Modeline

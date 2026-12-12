@@ -8,7 +8,7 @@ eval "$(sed -n '/^function array.contains() {$/,/^}$/p' "$scripts/../../debstall
 sudo() { command "$@"; }
 work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT
-PACDIR="$work_test/pacstall"
+PACDIR="$work_test/debstall"
 srcinfile="$work_test/.SRCINFO"
 safeenv="$work_test/environment"
 CARCH=amd64 AARCH=x86_64 DISTRO=debian:trixie

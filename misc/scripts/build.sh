@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
@@ -91,7 +91,7 @@ function check_apt_dep() {
     dep_const.split_name_and_version "${dep}" just_name
     just_arch="$(dep_const.get_arch "${just_name[0]}")"
     # Sibling versions are validated together against the completed .deb group.
-    if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 && ${PACSTALL_INSTALL:-1} == 0 && -n ${pkgbase:-} ]] &&
+    if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 && ${DEBSTALL_INSTALL:-1} == 0 && -n ${pkgbase:-} ]] &&
         array.contains pkgname "${just_name[0]%%:*}"; then
         echo "${real_dep}" >> "${PACDIR}-deps-${pacname}"
         fancy_message sub $"%b [same recipe]" "$real_dep"
@@ -146,7 +146,7 @@ function check_opt_dep() {
     fi
     # Add to the dependency list if already installed so it doesn't get autoremoved on upgrade
     # If the package is not installed already, add it to the list. It's much easier for a user to choose from a list of uninstalled packages than every single one regardless of it's status
-    if ((PACSTALL_INSTALL == 0)) || ! is_apt_package_installed "${opt}"; then
+    if ((DEBSTALL_INSTALL == 0)) || ! is_apt_package_installed "${opt}"; then
         echo "${realopt}: ${optdesc}" >> "${PACDIR}-suggested-optdeps-${pacname}"
     else
         echo "${realopt}" >> "${PACDIR}-already-installed-optdeps-${pacname}"
@@ -187,7 +187,7 @@ function prompt_optdepends() {
         fancy_message warn $"%b version(s) cannot be satisfied" "${BLUE}$(printf "${BLUE}%s${NC}, " "${not_satisfied_optdeps[@]}" | sed 's/, $/\n/')${NC}"
     fi
     if ((${#suggested_optdeps[@]} != 0)); then
-        if ((PACSTALL_INSTALL != 0)); then
+        if ((DEBSTALL_INSTALL != 0)); then
             # We do this so that arrays 'start at' 1 to the user
             z=1
             echo -e "\t\t[${BIRed}0${NC}] Select none"
@@ -380,7 +380,7 @@ function createdeb() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local debname="${1}_${2}_${3}" CONTROL_LOCATION DATA_LOCATION STAGE_LOCATION="${STAGEDIR}/${1}"
     CONTROL_LOCATION="${STAGE_LOCATION}/control.tar" DATA_LOCATION="${STAGE_LOCATION}/data.tar"
-    if ((PACSTALL_INSTALL == 0)); then
+    if ((DEBSTALL_INSTALL == 0)); then
         # We are not going to immediately install, meaning the user might want to share their deb with someone else, so create the highest compression.
         local flags=("-19" "-T0" "-q") compression="zst" command="zstd"
     else
@@ -447,7 +447,7 @@ function makedeb() {
     if [[ ${coinstallable:-false} == true ]] && ! array.contains arch "all"; then
         deblog "Multi-Arch" "same"
     fi
-    deblog "Section" "Pacstall"
+    deblog "Section" "debstall"
 
     if [[ ${priority} == "essential" ]]; then
         deblog "Priority" "required"
@@ -572,7 +572,7 @@ function makedeb() {
         deblog "Uploaders" "${uploaders}"
         unset uploaders
     else
-        deblog "Maintainer" "Pacstall <pacstall@pm.me>"
+        deblog "Maintainer" "Debstall <Xdavius@users.noreply.github.com>"
     fi
 
     # Do we have a long description? (longer than 2 lines)
@@ -630,9 +630,9 @@ function makedeb() {
                 'local NC="\033[0m"' 'case $MESSAGE_TYPE in' 'info)echo -e "[$BOLD+$NC] INFO: $MESSAGE";;'
                 'warn)echo -e "[$BOLD*$NC] WARNING: $MESSAGE";;' 'error)echo -e "[$BOLD!$NC] ERROR: $MESSAGE";;'
                 'sub)echo -e "  [$BOLD>$NC] $MESSAGE";;' '*)echo -e "[$BOLD?$NC] UNKNOWN: $MESSAGE"' 'esac' '}'
-                'function get_homedir(){' 'local PACSTALL_USER=$(logname 2>/dev/null||echo "${SUDO_USER:-$USER}")'
-                'eval echo ~"$PACSTALL_USER"' '}' 'export homedir="$(get_homedir)"' 'if [[ -n $PACSTALL_BUILD_CORES ]];then'
-                'declare -g NCPU="${PACSTALL_BUILD_CORES:-1}"' 'else' 'declare -g NCPU="$(nproc)"' 'fi' "export KVER=${KVER}"
+                'function get_homedir(){' 'local DEBSTALL_USER=$(logname 2>/dev/null||echo "${SUDO_USER:-$USER}")'
+                'eval echo ~"$DEBSTALL_USER"' '}' 'export homedir="$(get_homedir)"' 'if [[ -n $DEBSTALL_BUILD_CORES ]];then'
+                'declare -g NCPU="${DEBSTALL_BUILD_CORES:-1}"' 'else' 'declare -g NCPU="$(nproc)"' 'fi' "export KVER=${KVER}"
             )
             echo '#!/bin/bash' | sudo tee "$STAGEDIR/$pacname/DEBIAN/$deb_post_file" > /dev/null
             for pacmf_out in "${pac_min_functions[@]}" "export STAGEDIR=${STAGEDIR}"; do
@@ -738,7 +738,7 @@ function makedeb() {
 function install_deb() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local debname="${1}_${2}_${3}"
-    if ((PACSTALL_INSTALL != 0)); then
+    if ((DEBSTALL_INSTALL != 0)); then
         for pkg in "${replaces[@]}"; do
             if is_apt_package_installed "${pkg}"; then
                 # this is only required for essential packages. Otherwise use 'conflicts' with 'replaces'.
@@ -766,7 +766,7 @@ function install_deb() {
         return 0
     else
         sudo mv "$STAGEDIR/$debname.deb" "$PACDEB_DIR"
-        sudo chown "$PACSTALL_USER":"$PACSTALL_USER" "$PACDEB_DIR/$debname.deb"
+        sudo chown "$DEBSTALL_USER":"$DEBSTALL_USER" "$PACDEB_DIR/$debname.deb"
         fancy_message info $"Package built at %b" "${BGreen}$PACDEB_DIR/$debname.deb${NC}"
         if [[ $KEEP ]]; then
             fancy_message info $"Moving %b to %b" "${BGreen}$STAGEDIR/$pacname${NC}" "${BGreen}${PACDIR}-no-build/$pacname${NC}"
@@ -778,7 +778,7 @@ function install_deb() {
     fi
 }
 
-function repacstall() {
+function repack_deb() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     # shellcheck disable=SC2034
     local depends_array unpackdir depends_line deper pacgives meper ceper pacdep depends_array_form repac_depends_str upcontrol input_dest="${1}"
@@ -848,7 +848,7 @@ function repacstall() {
     dep_const.comma_array depends_array_form repac_depends_str
     sudo sed -i '/^Depends:/d' "${upcontrol}"
     sudo sed -i "/Installed-Size:/a Depends: ${repac_depends_str}" "${upcontrol}"
-    sudo sed -i "/Description:/i Modified-By-Pacstall: yes" "${upcontrol}"
+    sudo sed -i "/Description:/i Modified-By-Debstall: yes" "${upcontrol}"
     if array.contains arch "${CARCH}" || array.contains arch "${AARCH}"; then
         local deb_arch="${CARCH}"
     else

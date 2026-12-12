@@ -1,28 +1,28 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
-# This script searches for packages in all repos saved on pacstallrepo
+# This script searches for packages in all repos saved on debstallrepo
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
@@ -301,7 +301,7 @@ if [[ $SEARCH == *@* ]] || [[ $PACKAGE == *@* ]]; then
             fi
             return 0
         fi
-    done < "$SCRIPTDIR/repo/pacstallrepo"
+    done < "$SCRIPTDIR/repo/debstallrepo"
 
     fancy_message warn $"%b is not on your repo list or does not exist" "$IRed$REPONAME$NC"
     error_log 3 "search $PACKAGE@$REPONAME"
@@ -354,7 +354,7 @@ if [[ -n ${SEARCH} ]]; then
             fi
         done
         unset searchedrepo
-    done < "$SCRIPTDIR/repo/pacstallrepo"
+    done < "$SCRIPTDIR/repo/debstallrepo"
     mapfile -t searchout < <(printf "%s\n" "${searchout[@]}" | sort -V)
     LEN=${#searchout[@]}
     if ((LEN == 0)) || [[ -z ${searchout[*]} ]]; then
@@ -375,24 +375,24 @@ URLLIST=()
 while IFS= read -r URL; do
     URL="$(repo.format "${URL}")"
     if [[ ${URL} == "/"* ]] || [[ ${URL} == "~"* ]] || [[ ${URL} == "."* ]]; then
-        sed -i "s#${URL}#file://$(readlink -f ${URL})#g" "$SCRIPTDIR/repo/pacstallrepo" 2> /dev/null \
-            || fancy_message warn $"Add %s to the local repo absolute path on %b" "\"file://\"" "\e]8;;file://$SCRIPTDIR/repo/pacstallrepo\a$CYAN$SCRIPTDIR/repo/pacstallrepo$NC\e]8;;\a"
+        sed -i "s#${URL}#file://$(readlink -f ${URL})#g" "$SCRIPTDIR/repo/debstallrepo" 2> /dev/null \
+            || fancy_message warn $"Add %s to the local repo absolute path on %b" "\"file://\"" "\e]8;;file://$SCRIPTDIR/repo/debstallrepo\a$CYAN$SCRIPTDIR/repo/debstallrepo$NC\e]8;;\a"
         URL="file://$(readlink -f ${URL})"
     elif [[ ${URL} == "file://"* && ${URL} == *"/~/"* ]]; then
-        sed -i "s#${URL}#${URL/'~'/$HOME}#g" "$SCRIPTDIR/repo/pacstallrepo" 2> /dev/null \
-            || fancy_message warn $"Replace '~' with the full home path on %b" "\e]8;;file://$SCRIPTDIR/repo/pacstallrepo\a$CYAN$SCRIPTDIR/repo/pacstallrepo$NC\e]8;;\a"
+        sed -i "s#${URL}#${URL/'~'/$HOME}#g" "$SCRIPTDIR/repo/debstallrepo" 2> /dev/null \
+            || fancy_message warn $"Replace '~' with the full home path on %b" "\e]8;;file://$SCRIPTDIR/repo/debstallrepo\a$CYAN$SCRIPTDIR/repo/debstallrepo$NC\e]8;;\a"
         URL="${URL/'~'/$HOME}"
     fi
     URL="$(repo.format "${URL}")"
     if ((REPOMSG!=1)); then
         if [[ -z ${URL} ]]; then
-            fancy_message error $"Pacstall repo line improperly formatted: %b" "${CYAN}${URL}${NC}"
-            fancy_message warn $"You can remove or fix the URL by editing %b" "$CYAN$SCRIPTDIR/repo/pacstallrepo$NC"
+            fancy_message error $"Debstall repo line improperly formatted: %b" "${CYAN}${URL}${NC}"
+            fancy_message warn $"You can remove or fix the URL by editing %b" "$CYAN$SCRIPTDIR/repo/debstallrepo$NC"
             REPOMSG=1
             continue
         elif ! check_url "${URL}/packagelist"; then
-            fancy_message error $"Cannot connect to Pacstall repo: %b" "${CYAN}${URL}${NC}"
-            fancy_message warn $"You can remove or fix the URL by editing %b" "$CYAN$SCRIPTDIR/repo/pacstallrepo$NC"
+            fancy_message error $"Cannot connect to Debstall repo: %b" "${CYAN}${URL}${NC}"
+            fancy_message warn $"You can remove or fix the URL by editing %b" "$CYAN$SCRIPTDIR/repo/debstallrepo$NC"
             REPOMSG=1
             continue
         fi
@@ -401,7 +401,7 @@ while IFS= read -r URL; do
     URLLIST+=("${PARTIALLIST[@]/*/$URL}")
     PACKAGELIST+=("${PARTIALLIST[@]}")
     unset PARTIALLIST
-done < "$SCRIPTDIR/repo/pacstallrepo"
+done < "$SCRIPTDIR/repo/debstallrepo"
 
 if ((REPOMSG==1)); then
     exit 1
@@ -470,7 +470,7 @@ elif [[ ${SEARCHINFO} ]]; then
             INFORESULTS+=("${PARTRESULTS[@]}")
             unset searchedrepo
         fi
-    done < "$SCRIPTDIR/repo/pacstallrepo"
+    done < "$SCRIPTDIR/repo/debstallrepo"
     if [[ -z ${INFORESULTS[*]} ]]; then
         fancy_message error $"There is no package with the name %b" "$IRed$INFOQUERY$NC"
         error_log 3 "search $INFOQUERY"
@@ -493,26 +493,26 @@ else
     else
         echo -e "There are $LEN package(s) with the name $GREEN$PACKAGE$NC."
         echo
-        # Pacstall repo first
+        # Prefer the official Debstall recipes when configured.
         for IDX in "${_LEN[@]}"; do
-            if [[ ${URLLIST[$IDX]} == 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' ]]; then
-                PACSTALLREPO=$IDX
+            if [[ ${URLLIST[$IDX]} == 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' ]]; then
+                official_repo_idx=$IDX
                 break
             fi
         done
-        if [[ -n $PACSTALLREPO ]]; then
+        if [[ -n $official_repo_idx ]]; then
             # Overwrite last question
             ask $"%bDo you want to %s %b from the official repo?" "\e[1A\e[K" "$type" "$GREEN${PACKAGELIST[$IDX]}$NC" Y
             if ((answer == 1)); then
-                export PACKAGE=${PACKAGELIST[$PACSTALLREPO]}
-                export REPO=${URLLIST[$PACSTALLREPO]}
-                unset PACSTALLREPO
+                export PACKAGE=${PACKAGELIST[$official_repo_idx]}
+                export REPO=${URLLIST[$official_repo_idx]}
+                unset official_repo_idx
                 return 0
             fi
         fi
-        # If other repos, ask, if Pacstall repo, skip
+        # Ask about the remaining repositories.
         for IDX in "${_LEN[@]}"; do
-            if [[ $IDX == "$PACSTALLREPO" ]]; then
+            if [[ $IDX == "$official_repo_idx" ]]; then
                 continue
             fi
             # Overwrite last question

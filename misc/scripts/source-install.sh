@@ -18,12 +18,12 @@ function install_debian_source_recipe() (
     local DISABLE_PROMPTS="${DISABLE_PROMPTS:-no}"
     local -a architectures artifacts confirmation=()
     local -A filenames=() versions=()
-    builder="${SUDO_USER:-${PACSTALL_USER:-}}"
+    builder="${SUDO_USER:-${DEBSTALL_USER:-}}"
     if [[ -z $builder || $builder == root ]]; then
         printf '%s\n' 'Run debstall as a regular user so the build can use a rootless chroot.' >&2
         return 1
     fi
-    if ((PACSTALL_INSTALL)) && ! grep -Eq '^ID="?debian"?$' /etc/os-release; then
+    if ((DEBSTALL_INSTALL)) && ! grep -Eq '^ID="?debian"?$' /etc/os-release; then
         printf '%s\n' 'Install clean-build recipes on a Debian host, or use -B to export their packages.' >&2
         return 1
     fi
@@ -58,12 +58,12 @@ function install_debian_source_recipe() (
     # Exporting packages from a clean chroot does not require adding i386 to host APT.
     if [[ $DISABLE_PROMPTS != yes && $arch == amd64 ]] &&
         recipe_allows_multiarch "$recipe" &&
-        { ((!PACSTALL_INSTALL)) || dpkg --print-foreign-architectures | grep -Fxq i386; }; then
+        { ((!DEBSTALL_INSTALL)) || dpkg --print-foreign-architectures | grep -Fxq i386; }; then
         # Reuse the optional-dependency menu, with selection files scoped to this build.
         local PACDIR="$work/selection" pkgbase="$base"
         local -a choices=()
         fancy_message info $"Optional architectures"
-        if ((PACSTALL_INSTALL)); then
+        if ((DEBSTALL_INSTALL)); then
             architecture_action="build and install"
         fi
         printf '\t\t[0] Select none\n\t\t[1] i386: %s 32-bit packages\n' "$architecture_action"
@@ -95,7 +95,7 @@ function install_debian_source_recipe() (
     done
     ((${#artifacts[@]})) || return 1
 
-    if ((!PACSTALL_INSTALL)); then
+    if ((!DEBSTALL_INSTALL)); then
         for artifact in "${artifacts[@]}"; do
             [[ ! -e $output/${artifact##*/} && ! -L $output/${artifact##*/} ]] || {
                 printf 'Output already exists: %s\n' "$output/${artifact##*/}" >&2
@@ -116,6 +116,8 @@ function install_debian_source_recipe() (
         fi
         versions["$binary"]="$version"
     done
+    # The build may have inherited a private umask. APT reads these files as _apt.
+    runuser -u "$builder" -- chmod 0644 -- "${artifacts[@]}" || return 1
     [[ ${DISABLE_PROMPTS:-no} != yes ]] || confirmation=(-y)
     apt-get "${confirmation[@]}" --no-remove --reinstall install "${artifacts[@]}" || return 1
     install -d "$METADIR" || return 1

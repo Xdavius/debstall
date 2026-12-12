@@ -14,7 +14,7 @@
 . ftr VB CB
 . ftr VBI CBI
 .\}
-.TH "Pacstall" "8" "November 17, 2026" "Pacstall 7.0.0 Viridian" "General Commands Manual"
+.TH "Debstall" "8" "November 17, 2026" "Debstall" "General Commands Manual"
 .hy
 .SH NAME
 .PP
@@ -69,7 +69,7 @@ Other git providers may use a direct link.
 These must be added beforehand to the repository list with
 \f[B]-A\f[R]/\f[B]\[en]add-repo\f[R].
 If multiple repositories are enabled, \f[B]debstall\f[R] will default to
-\f[B]debstall/pacstall-programs\f[R], but you can still choose to
+\f[B]Xdavius/debstall-recipes\f[R], but you can still choose to
 install from another repository.
 You can also specify a local pacscript by including the `.pacscript'
 suffix.
@@ -512,14 +512,14 @@ $ \f[B]debstall -Qa\f[R] \f[I]firefox-bin\f[R]#\f[I]5853\f[R]
 .RS
 .PP
 $ \f[B]debstall -Qa\f[R]
-\f[I]firefox-bin\f[R]#\f[I]5853\f[R]\[at]\f[I]github:pacstall/pacstall-programs\f[R]
+\f[I]firefox-bin\f[R]#\f[I]5853\f[R]\[at]\f[I]github:Xdavius/debstall-recipes\f[R]
 .RE
 .RE
 .RS
 .RS
 .PP
 $ \f[B]debstall -Qa\f[R]
-\f[I]firefox-bin\f[R]\[at]\f[I]github:pacstall/pacstall-programs\f[R]#\f[I]5853\f[R]
+\f[I]firefox-bin\f[R]\[at]\f[I]github:Xdavius/debstall-recipes\f[R]#\f[I]5853\f[R]
 .RE
 .RE
 .TP
@@ -569,7 +569,7 @@ levels of isolation.
 .TP
 \f[B]-x\f[R], \f[B]--debug\f[R]
 Add this flag alongside other commands to produce a verbose debug output
-for Pacstall\[cq]s execution.
+for Debstall\[cq]s execution.
 Must be separate and used as the first argument.
 For example:
 .RS
@@ -582,7 +582,7 @@ directly to terminal
 .RS
 .RS
 .PP
-$ PACSTALL_XTRACEFD=3 PACSTALL_XTRACELOG=/tmp/pac-debug.log
+$ DEBSTALL_XTRACEFD=3 DEBSTALL_XTRACELOG=/tmp/pac-debug.log
 \f[B]debstall -x -I\f[R] \f[I]foobar\f[R] # produce debug output to
 external file
 .RE
@@ -592,48 +592,48 @@ external file
 \f[B]DISABLE_PROMPTS\f[R]
 Equivalent of the \f[B]-P\f[R] flag.
 .TP
-\f[B]PACSTALL_SUPPRESS_SOLUTIONS\f[R]
-Set this to remove suggestions given by Pacstall to fix problems.
+\f[B]DEBSTALL_SUPPRESS_SOLUTIONS\f[R]
+Set this to remove suggestions given by Debstall to fix problems.
 .TP
-\f[B]PACSTALL_BUILD_CORES\f[R]
-Set this to an integer to override the \f[V]nproc\f[R] command and
-\f[V]${NCPU}\f[R] variable in any Pacscript.
+\f[B]DEBSTALL_BUILD_CORES\f[R]
+Set this to an integer to override the \f[B]nproc\f[R] command and
+\f[B]${NCPU}\f[R] variable in any Pacscript.
 .TP
-\f[B]PACSTALL_EDITOR\f[R]
-Sets the editor used by pacstall.
+\f[B]DEBSTALL_EDITOR\f[R]
+Sets the editor used by Debstall.
 .TP
-\f[B]PACSTALL_DOWNLOADER\f[R]
+\f[B]DEBSTALL_DOWNLOADER\f[R]
 Sets the downloading tool used.
-Can be set to \f[V]axel\f[R], \f[V]wget\f[R], \f[V]quiet-wget\f[R], or
-\f[V]curl\f[R].
+Can be set to \f[B]axel\f[R], \f[B]wget\f[R], \f[B]quiet-wget\f[R], or
+\f[B]curl\f[R].
 .TP
-\f[B]PACSTALL_PAYLOAD\f[R]
+\f[B]DEBSTALL_PAYLOAD\f[R]
 Sets the path to a pre-downloaded package archive or archives to be used
-in place of \f[V]source\f[R] downloads.
-Multiple files should be listed in a single string, using \f[V];:\f[R]
+in place of \f[B]source\f[R] downloads.
+Multiple files should be listed in a single string, using \f[B];:\f[R]
 as the separator.
 .TP
-\f[B]PACSTALL_TMPDIR\f[R]
+\f[B]DEBSTALL_TMPDIR\f[R]
 Sets the path for downloads, extractions, and host builds, which default
-to \f[V]/tmp\f[R]. For clean builds, it selects the location of the chroot
-and staging files. When unset, Debstall uses \f[V]TMPDIR\f[R] if set.
-Otherwise it uses \f[V]/tmp\f[R], or \f[V]/var/tmp\f[R] for a recipe that
-sets \f[V]clean_build_on_disk=true\f[R]. The directory must be writable and
+to \f[B]/tmp\f[R]. For clean builds, it selects the location of the chroot
+and staging files. When unset, Debstall uses \f[B]TMPDIR\f[R] if set.
+Otherwise it uses \f[B]/tmp\f[R], or \f[B]/var/tmp\f[R] for a recipe that
+sets \f[B]clean_build_on_disk=true\f[R]. The directory must be writable and
 accessible to the mmdebstrap user namespace.
 .TP
-\f[B]PACSTALL_XTRACEFD\f[R]
-Sets \f[V]BASH_XTRACEFD\f[R] for the \f[V]-x\f[R] parameter.
-Must be used with \f[V]PACSTALL_XTRACELOG\f[R].
+\f[B]DEBSTALL_XTRACEFD\f[R]
+Sets \f[B]BASH_XTRACEFD\f[R] for the \f[B]-x\f[R] parameter.
+Must be used with \f[B]DEBSTALL_XTRACELOG\f[R].
 .TP
-\f[B]PACSTALL_XTRACELOG\f[R]
-Sets log output for the \f[V]-x\f[R] parameter.
-Must be used with \f[V]PACSTALL_XTRACEFD\f[R].
+\f[B]DEBSTALL_XTRACELOG\f[R]
+Sets log output for the \f[B]-x\f[R] parameter.
+Must be used with \f[B]DEBSTALL_XTRACEFD\f[R].
 .TP
 \f[B]NO_COLOR\f[R]
 Turns off all colors.
 .SH FILES
 .TP
-\f[B]/usr/share/debstall/repo/pacstallrepo\f[R]
+\f[B]/usr/share/debstall/repo/debstallrepo\f[R]
 Repository database.
 .TP
 \f[B]/usr/share/debstall/repo/update\f[R]
@@ -643,18 +643,14 @@ Saved arguments used by the \f[B]-U\f[R] flag.
 Assorted scripts used by \f[B]debstall\f[R] to operate.
 .SH BUGS
 .PP
-If you find any bugs in Pacstall itself, please submit a bug request at
-<\f[B]https://github.com/pacstall/pacstall/issues\f[R]>.
+If you find any bugs in Debstall, please submit a bug request at
+<\f[B]https://github.com/Xdavius/debstall/issues\f[R]>.
 .PP
 If you find any bugs in a Pacscript, please submit a bug request at
-<\f[B]https://github.com/pacstall/pacstall-programs/issues\f[R]>.
-.PP
-The main method Pacstall developers and users uses to communicate with
-each other is through Discord, but you may also communicate through
-GitHub issues.
+<\f[B]https://github.com/Xdavius/debstall-recipes/issues\f[R]>.
 .SH AUTHORS
 .PP
-The Pacstall team (pacstall\[at]pm.me)
+Debstall is maintained by Xdavius and includes code from the Pacstall contributors.
 .IP \[bu] 2
 Elsie19
 .IP \[bu] 2

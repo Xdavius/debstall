@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/	 \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 export METADIR="/var/lib/debstall/metadata"
 export LOGDIR="/var/log/debstall/error_log"
@@ -45,7 +45,7 @@ if [[ ${1:-} == --update ]]; then
 elif [[ -n $installer_dir && -x $installer_dir/debstall && -f $installer_dir/misc/po/LINGUAS ]]; then
     REPO="file://$installer_dir"
 fi
-export PACSTALL_USER="${SUDO_USER:-$(id -un)}"
+export DEBSTALL_USER="${SUDO_USER:-$(id -un)}"
 
 # declare verbose debug output
 declare -gx PS4=$'\E[0;10m\E[1m\033[1;31m\033[1;37m[\033[1;35m${BASH_SOURCE[0]##*/}:\033[1;34m${FUNCNAME[0]:-NOFUNC}():\033[1;33m${LINENO}\033[1;37m] - \033[1;33mDEBUG: \E[0;10m'
@@ -169,7 +169,7 @@ function install_deps() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Installing packages"
     local reply pkg
-    local -a to_install=() pacstall_deps=(
+    local -a to_install=() client_deps=(
         sudo wget build-essential unzip git zstd iputils-ping aptitude bubblewrap
         jq distro-info-data gettext curl ca-certificates python3-apt
         mmdebstrap uidmap arch-test debian-archive-keyring
@@ -177,11 +177,11 @@ function install_deps() {
     if ! $updating && [[ -t 0 ]]; then
         echo -ne "Do you want to install axel (faster downloads)? [y/N] "
         if read -r reply && [[ $reply == [Yy]* ]]; then
-            pacstall_deps+=(axel)
+            client_deps+=(axel)
         fi
     fi
 
-    for pkg in "${pacstall_deps[@]}" spdx-licenses; do
+    for pkg in "${client_deps[@]}" spdx-licenses; do
         if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null) != installed ]]; then
             if [[ $pkg != spdx-licenses ]] || apt-cache show spdx-licenses >/dev/null 2>&1; then
                 to_install+=("$pkg")
@@ -230,7 +230,7 @@ function build_dirs() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Making directories"
     mkdir -p "${SCRIPTDIR}/scripts" "${SCRIPTDIR}/repo" "${PACDIR}" "${METADIR}" "${LOGDIR}" "${MAN8DIR}" "${MAN5DIR}" "${PODIR}" "${BASH_COMPLETION_DIR}" "${FISH_COMPLETION_DIR}" || return 1
-    chown -- "$PACSTALL_USER" "$PACDIR" "$LOGDIR" || return 1
+    chown -- "$DEBSTALL_USER" "$PACDIR" "$LOGDIR" || return 1
     for lang in "${linguas[@]}"; do
         mkdir -p "/usr/share/locale/${lang}/LC_MESSAGES/" || return 1
     done
@@ -245,8 +245,8 @@ function migrate_legacy_data() {
         mkdir -p -- "$directory/debstall" || return 1
         cp -a --update=none -- "$directory/pacstall/." "$directory/debstall/" || return 1
     done
-    if [[ -r /usr/share/pacstall/repo/pacstallrepo && ! -e $SCRIPTDIR/repo/pacstallrepo ]]; then
-        cp -- /usr/share/pacstall/repo/pacstallrepo "$SCRIPTDIR/repo/pacstallrepo" || return 1
+    if [[ -r /usr/share/pacstall/repo/pacstallrepo && ! -e $SCRIPTDIR/repo/debstallrepo ]]; then
+        cp -- /usr/share/pacstall/repo/pacstallrepo "$SCRIPTDIR/repo/debstallrepo" || return 1
     fi
     touch -- "$METADIR/../.legacy-migrated"
 }
@@ -255,7 +255,7 @@ function fetch_scripts() (
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Preparing Debstall files"
     local staging script lang pid failed=0
-    local -a pids=() pacstall_scripts=(
+    local -a pids=() client_scripts=(
         "error-log" "add-repo" "search" "dep-tree" "version-constraints"
         "checks" "get-pacscript" "package" "package-base" "fetch-sources"
         "build" "upgrade" "remove" "update" "query-info" "quality-assurance"
@@ -264,7 +264,7 @@ function fetch_scripts() (
     staging="$(mktemp -d)" || return 1
     trap 'rm -rf -- "$staging"' EXIT
     mkdir -p "$staging/scripts" "$staging/po" || return 1
-    for script in "${pacstall_scripts[@]}"; do
+    for script in "${client_scripts[@]}"; do
         fetch_client_file "misc/scripts/$script.sh" "$staging/scripts/$script.sh" &
         pids+=("$!")
     done
@@ -291,8 +291,11 @@ function fetch_scripts() (
     install -m644 "$staging/debstall.fish" "$FISH_COMPLETION_DIR/debstall.fish" || return 1
     install -m755 "$staging/debstall" /usr/bin/debstall || return 1
 
-    if [[ ! -s $SCRIPTDIR/repo/pacstallrepo ]]; then
-        printf '%s\n' 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' > "$SCRIPTDIR/repo/pacstallrepo" || return 1
+    if [[ ! -e $SCRIPTDIR/repo/debstallrepo && -r $SCRIPTDIR/repo/pacstallrepo ]]; then
+        cp -- "$SCRIPTDIR/repo/pacstallrepo" "$SCRIPTDIR/repo/debstallrepo" || return 1
+    fi
+    if [[ ! -s $SCRIPTDIR/repo/debstallrepo ]]; then
+        printf '%s\n' 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' > "$SCRIPTDIR/repo/debstallrepo" || return 1
     fi
     if [[ -n $update_channel || ! -s $SCRIPTDIR/repo/update ]]; then
         printf '%s\n' "${update_channel:-Xdavius/debstall main}" > "$SCRIPTDIR/repo/update" || return 1
@@ -321,11 +324,19 @@ function set_exec() {
     chmod +x "${SCRIPTDIR}/scripts/"* || return 1
 }
 
+function read_client_version() {
+    sed -nE 's/^version_number="([^"]+)"$/\1/p' /usr/bin/debstall
+}
+
 function run_install() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
+    local previous_version='' installed_version
     set_colors
     ((EUID != 0)) && { fancy_message error "Must be root to install Debstall!"; ignore_stack=true; exit 1; }
     pre_check || return 1
+    if $updating && [[ -r /usr/bin/debstall ]]; then
+        previous_version="$(read_client_version)" || return 1
+    fi
     echo -e "${PACYELLOW}┌────────────────────────┐\n│   ${PACCYAN}Debstall Installer${PACYELLOW}   │\n└────────────────────────┘${NC}\n"
     pre_update || return 1
     install_deps || return 1
@@ -339,6 +350,14 @@ function run_install() {
     if $rename_legacy; then
         rm -f -- /usr/bin/pacstall "$MAN8DIR/pacstall.8.gz" "$MAN5DIR/pacstall.5.gz" \
             "$BASH_COMPLETION_DIR/pacstall" "$FISH_COMPLETION_DIR/pacstall.fish" || return 1
+    fi
+    if $updating; then
+        installed_version="$(read_client_version)" || return 1
+        if [[ -n $previous_version && -n $installed_version ]]; then
+            fancy_message info "Debstall updated: $previous_version -> $installed_version"
+        elif [[ -n $installed_version ]]; then
+            fancy_message info "Debstall version: $installed_version"
+        fi
     fi
     fancy_message info 'Debstall is available as debstall.'
     fancy_message info "Installation complete"

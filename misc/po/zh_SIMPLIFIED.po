@@ -12,210 +12,210 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 "X-Generator: Weblate 2026.8.dev0\n"
 
-#: pacstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
+#: debstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
 msgid "'%s' must be an unsigned integer"
 msgstr "'%s'必须是非负整数"
 
-#: pacstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
+#: debstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
 #: misc/scripts/fetch-sources.sh:175 misc/scripts/fetch-sources.sh:791
 #: misc/scripts/fetch-sources.sh:821 misc/scripts/package-base.sh:173
 #: misc/scripts/package-base.sh:194
 msgid "Cleaning up"
 msgstr "正在清理"
 
-#: pacstall:400
+#: debstall:400
 msgid "Suggested solution(s)"
 msgstr "建议的解决方案"
 
-#: pacstall:434
+#: debstall:434
 msgid "Packagelist not found"
 msgstr "未找到包列表"
 
-#: pacstall:435 pacstall:444
+#: debstall:435 debstall:444
 msgid "Confirm that '%b' exists"
 msgstr "确认'%b'存在"
 
-#: pacstall:437
+#: debstall:437
 msgid "Failed to download file, check your connection"
 msgstr "下载文件失败，请检查您的连接"
 
-#: pacstall:443
+#: debstall:443
 msgid "The URL cannot be found"
 msgstr "找不到链接"
 
-#: pacstall:451
+#: debstall:451
 msgid "Failed with http code %s"
 msgstr "http代码 %s失败"
 
-#: pacstall:452
+#: debstall:452
 msgid "Confirm that '%b' is accessible"
 msgstr "确认'%b'可访问"
 
-#: pacstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
+#: debstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
 #: misc/scripts/update.sh:47
 msgid "Could not enter into %s"
 msgstr "无法进入此 %s"
 
-#: pacstall:705
+#: debstall:705
 msgid "Reading input from pipe"
 msgstr "从队列读取输入"
 
-#: pacstall:772
+#: debstall:772
 msgid "Only one command flag can be used at a time"
 msgstr "一次只能使用一个命令标志"
 
-#: pacstall:817
-msgid "Pacstall is already running another instance"
-msgstr "Pacstall已在运行另一个实例"
+#: debstall:817
+msgid "Debstall is already running another instance"
+msgstr "Debstall已在运行另一个实例"
 
-#: pacstall:823
+#: debstall:823
 msgid "The other instance has finished running, unlocking"
 msgstr "另一个实例已运行完毕，正在解锁"
 
-#: pacstall:858
+#: debstall:858
 msgid "Prompts are disabled"
 msgstr "提示已禁用"
 
-#: pacstall:865
+#: debstall:865
 msgid "Package will be built and not installed"
 msgstr "包将被构建且不安装"
 
-#: pacstall:944 pacstall:1017 pacstall:1079 pacstall:1120 pacstall:1139
-#: pacstall:1319 pacstall:1379 pacstall:1407 misc/scripts/query-info.sh:28
+#: debstall:944 debstall:1017 debstall:1079 debstall:1120 debstall:1139
+#: debstall:1319 debstall:1379 debstall:1407 misc/scripts/query-info.sh:28
 msgid "You failed to specify a package"
 msgstr "您未能指定一个包"
 
-#: pacstall:949
+#: debstall:949
 msgid "The installation of %s was interrupted, removing files"
 msgstr "%s的安装被中断，正在移除文件"
 
-#: pacstall:986 misc/scripts/package-base.sh:139
+#: debstall:986 misc/scripts/package-base.sh:139
 msgid "%s does not exist"
 msgstr "%s不存在"
 
-#: pacstall:1024
+#: debstall:1024
 msgid "Payload not found"
 msgstr "未找到有效HTTP数据"
 
-#: pacstall:1037 pacstall:1084 pacstall:1124 pacstall:1252 pacstall:1329
-#: pacstall:1366
+#: debstall:1037 debstall:1084 debstall:1124 debstall:1252 debstall:1329
+#: debstall:1366
 msgid "Could not connect to the internet"
 msgstr "无法连接到互联网"
 
-#: pacstall:1038 pacstall:1085 pacstall:1125 pacstall:1253 pacstall:1330
-#: pacstall:1367
+#: debstall:1038 debstall:1085 debstall:1125 debstall:1253 debstall:1330
+#: debstall:1367
 msgid "Confirm that the URLs '%b' or '%b' are accessible"
 msgstr "确认链接 '%b' 或 '%b' 可访问"
 
-#: pacstall:1054 pacstall:1344 misc/scripts/upgrade.sh:301
+#: debstall:1054 debstall:1344 misc/scripts/upgrade.sh:301
 msgid "Failed to download the %b pacscript"
 msgstr "下载%b pacscript失败"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Confirm that the package exists by running '%b'"
 msgstr "通过运行'%b'确认包存在"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Check your internet connection"
 msgstr "检查您的互联网连接"
 
-#: pacstall:1061 misc/scripts/package-base.sh:163
+#: debstall:1061 misc/scripts/package-base.sh:163
 #: misc/scripts/package-base.sh:187
 msgid "Failed to install %b"
 msgstr "安装%b失败"
 
-#: pacstall:1148
+#: debstall:1148
 msgid "Failed to remove %b"
 msgstr "移除%b失败"
 
-#: pacstall:1171
+#: debstall:1171
 msgid "You failed to specify a repo to add"
 msgstr "您未能指定要添加的仓库"
 
-#: pacstall:1172
+#: debstall:1172
 msgid "Add a repository in the following format:"
 msgstr "按照以下格式添加仓库："
 
-#: pacstall:1172 pacstall:1195
+#: debstall:1172 debstall:1195
 msgid ""
-"Consult the pacstall man page by running '%b', and searching for the term "
+"Consult the debstall man page by running '%b', and searching for the term "
 "'%b'"
-msgstr "通过运行'%b'并搜索'%b'来查阅pacstall手册页"
+msgstr "通过运行'%b'并搜索'%b'来查阅debstall手册页"
 
-#: pacstall:1194
+#: debstall:1194
 msgid "You failed to specify a repo to remove"
 msgstr "您未能指定要移除的仓库"
 
-#: pacstall:1195
+#: debstall:1195
 msgid "Remove a repository in the following format:"
 msgstr "按照以下格式移除仓库："
 
-#: pacstall:1221
+#: debstall:1221
 msgid "%s is not a git repository"
 msgstr "%s不是一个git仓库"
 
-#: pacstall:1258
+#: debstall:1258
 msgid ""
-"The repository you are trying to upgrade to contains a version of pacstall "
+"The repository you are trying to upgrade to contains a version of debstall "
 "that cannot be updated from %b"
-msgstr "您尝试升级的仓库包含一个无法从%b更新的pacstall版本"
+msgstr "您尝试升级的仓库包含一个无法从%b更新的debstall版本"
 
-#: pacstall:1259
+#: debstall:1259
 msgid ""
 "Visit %s for more information on how to reinstall. Most packages will also "
 "need to be reinstalled"
 msgstr "访问%s以获取更多关于如何重新安装的信息。大多数包也需要重新安装"
 
-#: pacstall:1267
+#: debstall:1267
 msgid ""
-"Pacstall was installed from a %s, and cannot be updated with this command"
-msgstr "Pacstall 是从%s安装的，无法使用此命令进行更新"
+"Debstall was installed from a %s, and cannot be updated with this command"
+msgstr "Debstall 是从%s安装的，无法使用此命令进行更新"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b from the %b repository"
 msgstr "从 %b仓库中安装最新的 %b"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b with the command '%b'"
 msgstr "使用命令'%b'安装最新的%b"
 
-#: pacstall:1276 pacstall:1361
+#: debstall:1276 debstall:1361
 msgid "Invalid argument '%s'"
 msgstr "无效参数'%s'"
 
-#: pacstall:1288
+#: debstall:1288
 msgid "Nothing installed yet"
 msgstr "尚未安装任何内容"
 
-#: pacstall:1349
+#: debstall:1349
 msgid "%b pacscript is downloaded to %b"
 msgstr "%b pacscript已下载到%b"
 
-#: pacstall:1383 pacstall:1412 misc/scripts/query-info.sh:33
+#: debstall:1383 debstall:1412 misc/scripts/query-info.sh:33
 msgid "Package is not installed"
 msgstr "包未安装"
 
-#: pacstall:1424
+#: debstall:1424
 msgid "'%b' is not a valid option, use '%b' or '%b'"
 msgstr "'%b'不是一个有效的选项，请使用 '%b'或'%b'"
 
-#: pacstall:1447
+#: debstall:1447
 msgid "Keeping build files"
 msgstr "保留构建文件"
 
-#: pacstall:1452
+#: debstall:1452
 msgid "Skipping check() if present"
 msgstr "如果存在，跳过check()"
 
-#: pacstall:1457
+#: debstall:1457
 msgid "Downloading package entries quietly"
 msgstr "静默下载包条目"
 
-#: pacstall:1462
+#: debstall:1462
 msgid "Building package without bwrap sandbox"
 msgstr "在没有bwrap沙箱的情况下构建包"
 
-#: pacstall:1463
+#: debstall:1463
 msgid "Be cautious, this exposes your system to potential harm"
 msgstr "请小心，这会使您的系统面临潜在风险"
 
@@ -447,8 +447,8 @@ msgid "'%s' index '%s' is not formatted correctly"
 msgstr "'%s'索引'%s'格式不正确"
 
 #: misc/scripts/checks.sh:373
-msgid "'%s' is already used as a field in pacstall"
-msgstr "'%s' 已被用为 pacstall 中的字段"
+msgid "'%s' is already used as a field in Debstall"
+msgstr "'%s' 已被用为 debstall 中的字段"
 
 #: misc/scripts/checks.sh:376
 msgid "'%s' custom field cannot contain a space in field name"
@@ -769,24 +769,24 @@ msgid "Remove the apt package by running '%b'"
 msgstr "执行 '%b' 以移除该apt软件包"
 
 #: misc/scripts/package.sh:170
-msgid "%b conflicts with %s, which is currently installed by pacstall"
-msgstr "该 %b 与 %s 起冲突, 因正在被pacstall安装"
+msgid "%b conflicts with %s, which is currently installed by Debstall"
+msgstr "该 %b 与 %s 起冲突, 因正在被debstall安装"
 
 #: misc/scripts/package.sh:171 misc/scripts/package.sh:192
-msgid "Remove the pacstall package by running '%b'"
-msgstr "执行 '%b' 以移除该pacstall软件包"
+msgid "Remove the Debstall package by running '%b'"
+msgstr "执行 '%b' 以移除该debstall软件包"
 
 #: misc/scripts/package.sh:184
 msgid "%b breaks %s, which is currently installed by apt"
 msgstr "%b会中断当前通过apt安装的%s程序"
 
 #: misc/scripts/package.sh:191
-msgid "%b breaks %s, which is currently installed by pacstall"
-msgstr "%b会中断当前通过pacstall安装的%s程序"
+msgid "%b breaks %s, which is currently installed by Debstall"
+msgstr "%b会中断当前通过debstall安装的%s程序"
 
 #: misc/scripts/package.sh:202
-msgid "Checking pacstall dependencies"
-msgstr "正在检查pacstall依赖"
+msgid "Checking Debstall dependencies"
+msgstr "正在检查debstall依赖"
 
 #: misc/scripts/package.sh:221
 msgid "%b [update]"
@@ -872,16 +872,16 @@ msgstr "将 '~' 替代为 %b 所在的完整主路径"
 
 #: misc/scripts/search.sh:389
 #, fuzzy
-msgid "Pacstall repo line improperly formatted: %b"
-msgstr "此Pacstall仓库中的该行格式错误: %b"
+msgid "Debstall repo line improperly formatted: %b"
+msgstr "此Debstall仓库中的该行格式错误: %b"
 
 #: misc/scripts/search.sh:390 misc/scripts/search.sh:395
 msgid "You can remove or fix the URL by editing %b"
 msgstr "您可以修改此 %b 以移除或修复此网址"
 
 #: misc/scripts/search.sh:394
-msgid "Cannot connect to Pacstall repo: %b"
-msgstr "无法连接至Pacstall仓库: %b"
+msgid "Cannot connect to Debstall repo: %b"
+msgstr "无法连接至Debstall仓库: %b"
 
 #: misc/scripts/search.sh:505
 msgid "%bDo you want to %s %b from the official repo?"

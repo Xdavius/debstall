@@ -1,25 +1,25 @@
 #!/bin/bash
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 #
 # @file srcinfo.sh
 # @brief A library for parsing SRCINFO into native bash dictionaries.
@@ -139,7 +139,7 @@ function srcinfo.vars() {
     allvars=(pkgname gives pkgver pkgrel epoch pkgdesc url priority multiarch autodepends coinstallable)
     allars=(arch depends makedepends checkdepends optdepends pacdeps conflicts makeconflicts checkconflicts breaks replaces provides enhances recommends suggests incompatible compatible backup mask noextract nosubmodules license maintainer repology custom_fields private_libdirs source)
     # shellcheck disable=SC2124
-    distros="${PACSTALL_KNOWN_DISTROS[@]}"
+    distros="${DEBSTALL_KNOWN_DISTROS[@]}"
     _distros="{${distros// /,}}" _vars="{${vars// /,}}" _sums="{${sums// /,}}"
     eval "allars+=(${_sums}sums ${_vars}_${_distros} ${_sums}sums_${_distros})"
     eval "allvars+=(gives_${_distros})"
@@ -348,7 +348,7 @@ function srcinfo.parse() {
                 export globase="${temp_line[value]//./_}"
             else
                 locbase="${temp_line[value]//-/_}"
-                export globase="temporary_pacstall_pkgbase"
+                export globase="temporary_debstall_pkgbase"
             fi
         elif [[ ${temp_line[key]} == *"pkgname" ]]; then
             # Bash can't have dashes in variable names

@@ -9,9 +9,9 @@ eval "$(sed -n '/^function lock() {$/,/^}$/p' "$client")"
 stacktrace() { :; }
 work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT
-PACDIR="$work_test/pacstall"
+PACDIR="$work_test/debstall"
 SCRIPTDIR="$work_test/share"
-unset PACSTALL_ELEVATED
+unset DEBSTALL_ELEVATED
 # The client permits unset positional arguments while checking command flags.
 set +u
 pidof() { touch "$work_test/queried"; return 0; }

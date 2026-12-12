@@ -1,4 +1,4 @@
-name: Publish Pacstall Docker Images
+name: Publish Debstall Docker Images
 
 on:
   workflow_dispatch:
@@ -83,14 +83,17 @@ jobs:
           if [[ -z ${vertag} ]]; then
             vertag=${{ github.ref_name }}
           fi
-          platform=${{ matrix.platform }}
-          arch=${platform#*/}
           distro=${{ matrix.OS }}
           distro_tag="${distro/:/-}"
-          curl -fsSL https://raw.githubusercontent.com/pacstall/docker/master/pacstall-docker-builder -o pacstall-docker-builder
-          chmod +x pacstall-docker-builder
-          ./pacstall-docker-builder -f -a ${arch} -d ${distro} -v ${vertag}
-          echo "BUILT_DOCKFILE=Dockerfile-Pacstall-${vertag}-${arch}-${distro_tag}-$(date +%Y%m%d)"  >> $GITHUB_ENV
+          cat > Dockerfile-Debstall <<EOF
+          FROM ${distro}
+          WORKDIR /opt/debstall
+          COPY debstall install.sh ./
+          COPY misc ./misc
+          RUN DEBIAN_FRONTEND=noninteractive bash ./install.sh
+          CMD ["debstall", "-h"]
+          EOF
+          echo "BUILT_DOCKFILE=Dockerfile-Debstall" >> "$GITHUB_ENV"
           echo "DOCK_LABEL=${vertag}" >> $GITHUB_ENV
           echo "PLATFORM_PAIR=${distro_tag}-${arch}" >> $GITHUB_ENV
           echo "REGISTRY_IMAGE=${{ env.REGISTRY }}/${{ github.repository_owner }}/${distro_tag}" >> $GITHUB_ENV
@@ -197,7 +200,7 @@ jobs:
         working-directory: /tmp/digests
         run: |
           docker buildx imagetools create \
-            --annotation "index:org.opencontainers.image.description=Contains amd64/x86_64 + arm64/aarch64 pacstall:${{ env.DOCK_LABEL }} images for ${{ matrix.OS }}, from $(date +%Y%m%d)." \
+            --annotation "index:org.opencontainers.image.description=Contains amd64/x86_64 + arm64/aarch64 debstall:${{ env.DOCK_LABEL }} images for ${{ matrix.OS }}, from $(date +%Y%m%d)." \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf '${{ env.REGISTRY_IMAGE }}@sha256:%s ' *)
 

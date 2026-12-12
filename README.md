@@ -67,8 +67,8 @@ associated packages are replaced or restored, or the preferences are removed.
 
 Clean builds use `/tmp` by default, which may be a tmpfs. For larger builds,
 a recipe can set `clean_build_on_disk=true` to use `/var/tmp` for its chroot
-and staging files. Users can choose another location with `PACSTALL_TMPDIR`.
-A direct `--clean-build` also accepts `TMPDIR` when `PACSTALL_TMPDIR` is
+and staging files. Users can choose another location with `DEBSTALL_TMPDIR`.
+A direct `--clean-build` also accepts `TMPDIR` when `DEBSTALL_TMPDIR` is
 unset. The chosen directory must be writable and accessible to mmdebstrap's
 user namespace.
 
@@ -155,35 +155,6 @@ prerequisites. Their selected runtime packages join the requested recipe in
 one APT install. Use `debian_runtime` to select the binary package names from
 each Debian source build. Other recipes use `pacdeps` as repository package names.
 
-The upstream Pacstall project and community links are included below.
-
----
-
-<p align="center">
-<a href="https://github.com/pacstall/pacstall/releases/latest"><img src="https://img.shields.io/github/v/release/pacstall/pacstall?color=red&style=flat-square"></a>
-<a href="https://www.gnu.org/software/bash/"><img src="https://img.shields.io/badge/bash-v5-brightgreen?style=flat-square&logo" alt="Bash v5"></a>
-  <a href="https://github.com/pacstall/pacstall/issues"><img src="https://img.shields.io/github/issues/pacstall/pacstall?style=flat-square"></a>
-<a href="https://github.com/pacstall/pacstall/actions?query=workflow%3A%22test+install+script%22"><img src="https://img.shields.io/github/actions/workflow/status/pacstall/pacstall/test-pr.yml?branch=develop&style=flat-square"></a>
-<a href="https://www.codefactor.io/repository/github/pacstall/pacstall"><img src="https://img.shields.io/codefactor/grade/github/pacstall/pacstall/develop?style=flat-square"></a>
-<a href="https://github.com/pacstall/pacstall-programs"><img src="https://img.shields.io/github/commit-activity/m/pacstall/pacstall-programs?style=flat-square&label=user%20repo%20activity"></a><br>
-<a href="https://github.com/pacstall/pacstall-programs"><img alt="pkg_count" src="https://img.shields.io/endpoint?url=https://ghloc.dev/api/pacstall/pacstall-programs/badge?filter=packagelist&style=flat-square&label=packages&color=%209b15"></a>
-<a href="https://discord.gg/yzrjXJV6K8"><img src="https://img.shields.io/discord/839818021207801878?color=5865F2&label=Discord&logo=discord&logoColor=FFFFFF&style=flat-square"></a>
-<a href="https://lemmy.ml/c/pacstall/"><img src="https://img.shields.io/badge/Lemmy-red?logo=lemmy&logoColor=white&style=flat-square"></a>
-
-</p>
-
-<p align="center"><b>PACSTALL</b></p>
-<p align="center">
-<a href="https://github.com/pacstall/pacstall"><img align="center" src="https://raw.githubusercontent.com/pacstall/website/master/client/public/pacstall.svg" width="200" height="200" alt="Pacstall Logo"></a>
-</p>
-<p align="center"><b>The AUR Ubuntu never had</b></p>
-
-<p align="center">Pacstall is the AUR Ubuntu wishes it had. It takes the concept of the AUR and puts a spin on it, making it easier to install programs without scouring github repos and the likes.</p>
-<p align="center">The list of available packages can be found <a href="https://pacstall.dev/packages">here</a>.</p>
-</p>
-
----
-
 ### Features
 
 * Supports creating native packages from binaries, git repositories, appimages,
@@ -201,7 +172,8 @@ centralized repository.
 ### Updating and uninstalling
 
 Run `debstall -U` to update from the configured Debstall branch. Run
-`debstall -U .` from a local Debstall checkout to install that revision.
+`debstall -U .` from a local Debstall checkout to install that revision. Both commands show the previous and
+installed versions after a successful update.
 When the installer recognizes an older Xdavius release, it copies the recipe
 sources and metadata into Debstall's own directories. It also renames that
 release's legacy `pacstall` command to `debstall`.
@@ -248,7 +220,7 @@ These are the basic commands, for more info, run `debstall -h`
 
 ---
 ### Auto completions
-Pacstall has fully supported auto completions for the `bash`, and `fish` shells. For the `ZSH` shell you can emulate the completions using the following commands.
+Debstall provides completions for the `bash`, and `fish` shells. For the `ZSH` shell you can emulate the completions using the following commands.
 #### Zsh auto completion
 Zsh can emulate bash completion scripts by default so all you have to do is add these to your `.zshrc` or wherever you source things:
 ```bash
@@ -260,28 +232,22 @@ source /usr/share/bash-completion/completions/debstall
 ---
 ### Translations
 
-#### How you can help
-* Work on translations into languages not finished yet by either editing the `misc/po/<language_code>.po` file, making a new one by running `cp misc/po/pacstall.pot misc/po/<language_code>.po`, or using Weblate (https://hosted.weblate.org/projects/pacstall/pacstall/). Once you have completed or partially completed a po file, make a PR and we will merge it! Our goal is to have as many languages translated as possible due to the amount of people who may not be fluent in English.
-
-#### Supported languages
-
-<a href="https://hosted.weblate.org/engage/pacstall/">
-<img src="https://hosted.weblate.org/widgets/pacstall/-/pacstall/multi-blue.svg" alt="Translation status" />
-</a>
+Edit the relevant file in `misc/po/`. To add a language, start from
+`misc/po/debstall.pot` and add the language code to `misc/po/LINGUAS`.
 
 ### License
 ---
 ![GPLv3](https://www.gnu.org/graphics/gplv3-with-text-136x68.png)
 ```monospace
-Pacstall is free software: you can redistribute it and/or modify
+Debstall is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, version 3 of the License
 
-Pacstall is distributed in the hope that it will be useful,
+Debstall is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
-along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 ```

@@ -11,157 +11,157 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 "X-Generator: Weblate 5.13\n"
 
-#: pacstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
+#: debstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
 msgid "'%s' must be an unsigned integer"
 msgstr "'%s' கையொப்பமிடாத முழு எண்ணாக இருக்க வேண்டும்"
 
-#: pacstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
+#: debstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
 #: misc/scripts/fetch-sources.sh:175 misc/scripts/fetch-sources.sh:791
 #: misc/scripts/fetch-sources.sh:821 misc/scripts/package-base.sh:173
 #: misc/scripts/package-base.sh:194
 msgid "Cleaning up"
 msgstr "சுத்தமாக்கப்படுகிறது"
 
-#: pacstall:400
+#: debstall:400
 msgid "Suggested solution(s)"
 msgstr "பரிந்துரைக்கப்பட்ட தீர்வுகள்"
 
-#: pacstall:434
+#: debstall:434
 msgid "Packagelist not found"
 msgstr "தொகுப்பு பட்டியல் காணப்படவில்லை"
 
-#: pacstall:435 pacstall:444
+#: debstall:435 debstall:444
 msgid "Confirm that '%b' exists"
 msgstr "'%b' இருக்கிறதா என்பதை உறுதிப்படுத்தவும்"
 
-#: pacstall:437
+#: debstall:437
 msgid "Failed to download file, check your connection"
 msgstr "கோப்பை பதிவிறக்கம் செய்ய முடியவில்லை, உங்கள் இணைப்பை சரிபார்க்கவும்"
 
-#: pacstall:443
+#: debstall:443
 msgid "The URL cannot be found"
 msgstr "URL காணப்படவில்லை"
 
-#: pacstall:451
+#: debstall:451
 msgid "Failed with http code %s"
 msgstr "HTTP குறியீடு %s உடன் தோல்வியடைந்தது"
 
-#: pacstall:452
+#: debstall:452
 msgid "Confirm that '%b' is accessible"
 msgstr "'%b' அணுகக்கூடியது என்பதை உறுதிப்படுத்தவும்"
 
-#: pacstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
+#: debstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
 #: misc/scripts/update.sh:47
 msgid "Could not enter into %s"
 msgstr "%s இல் நுழைய முடியவில்லை"
 
-#: pacstall:705
+#: debstall:705
 msgid "Reading input from pipe"
 msgstr "குழாயிலிருந்து உள்ளீட்டை படிக்கிறது"
 
-#: pacstall:772
+#: debstall:772
 msgid "Only one command flag can be used at a time"
 msgstr "ஒரே நேரத்தில் ஒரு கட்டளைக்கான கொடி மட்டுமே பயன்படுத்தலாம்"
 
-#: pacstall:817
-msgid "Pacstall is already running another instance"
-msgstr "Pacstall ஏற்கனவே மற்றொரு உதாரணத்தில் செயல்படுகிறது"
+#: debstall:817
+msgid "Debstall is already running another instance"
+msgstr "Debstall ஏற்கனவே மற்றொரு உதாரணத்தில் செயல்படுகிறது"
 
-#: pacstall:823
+#: debstall:823
 msgid "The other instance has finished running, unlocking"
 msgstr "மற்ற உதாரணம் இயங்கிவிட்டது, பூட்டை திறக்கிறது"
 
-#: pacstall:858
+#: debstall:858
 msgid "Prompts are disabled"
 msgstr "முன்னோட்டங்கள் முடக்கப்பட்டுள்ளன"
 
-#: pacstall:865
+#: debstall:865
 msgid "Package will be built and not installed"
 msgstr "தொகுப்பு கட்டமைக்கப்படும், ஆனால் நிறுவப்படாது"
 
-#: pacstall:944 pacstall:1017 pacstall:1079 pacstall:1120 pacstall:1139
-#: pacstall:1319 pacstall:1379 pacstall:1407 misc/scripts/query-info.sh:28
+#: debstall:944 debstall:1017 debstall:1079 debstall:1120 debstall:1139
+#: debstall:1319 debstall:1379 debstall:1407 misc/scripts/query-info.sh:28
 msgid "You failed to specify a package"
 msgstr "நீங்கள் ஒரு தொகுப்பை குறிப்பிட முடியவில்லை"
 
-#: pacstall:949
+#: debstall:949
 msgid "The installation of %s was interrupted, removing files"
 msgstr "%s அமைப்பு தடைபட்டது, கோப்புகளை அகற்றுகிறது"
 
-#: pacstall:986 misc/scripts/package-base.sh:139
+#: debstall:986 misc/scripts/package-base.sh:139
 msgid "%s does not exist"
 msgstr "%s இருக்கவில்லை"
 
-#: pacstall:1024
+#: debstall:1024
 msgid "Payload not found"
 msgstr "சுமை காணப்படவில்லை"
 
-#: pacstall:1037 pacstall:1084 pacstall:1124 pacstall:1252 pacstall:1329
-#: pacstall:1366
+#: debstall:1037 debstall:1084 debstall:1124 debstall:1252 debstall:1329
+#: debstall:1366
 msgid "Could not connect to the internet"
 msgstr "இணையத்தில் இணைக்க முடியவில்லை"
 
-#: pacstall:1038 pacstall:1085 pacstall:1125 pacstall:1253 pacstall:1330
-#: pacstall:1367
+#: debstall:1038 debstall:1085 debstall:1125 debstall:1253 debstall:1330
+#: debstall:1367
 msgid "Confirm that the URLs '%b' or '%b' are accessible"
 msgstr "இணைப்பு-கள் '%b' அல்லது '%b' அணுகக்கூடியவை என்பதை உறுதிப்படுத்தவும்"
 
-#: pacstall:1054 pacstall:1344 misc/scripts/upgrade.sh:301
+#: debstall:1054 debstall:1344 misc/scripts/upgrade.sh:301
 msgid "Failed to download the %b pacscript"
 msgstr "%b பேக்ஸ்ரிப்ட் ஐ பதிவிறக்கம் செய்ய முடியவில்லை"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Confirm that the package exists by running '%b'"
 msgstr "பயன்பாட்டுத் தொகுப்பு உள்ளதா என்பதை '%b' ஐ இயக்கி உறுதிப்படுத்தவும்"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Check your internet connection"
 msgstr "உங்கள் இணைய இணைப்பைச் சரிபார்க்கவும்"
 
-#: pacstall:1061 misc/scripts/package-base.sh:163
+#: debstall:1061 misc/scripts/package-base.sh:163
 #: misc/scripts/package-base.sh:187
 msgid "Failed to install %b"
 msgstr "%b ஐ நிறுவ முடியவில்லை"
 
-#: pacstall:1148
+#: debstall:1148
 msgid "Failed to remove %b"
 msgstr "%b ஐ நீக்க முடியவில்லை"
 
-#: pacstall:1171
+#: debstall:1171
 msgid "You failed to specify a repo to add"
 msgstr "சேர்க்க ஒரு வைக்குமிடத்தைக் குறிப்பிடவில்லை"
 
-#: pacstall:1172
+#: debstall:1172
 msgid "Add a repository in the following format:"
 msgstr "வைக்குமிடத்தை பின்வரும் வடிவத்தில் சேர்க்கவும்:"
 
-#: pacstall:1172 pacstall:1195
+#: debstall:1172 debstall:1195
 msgid ""
-"Consult the pacstall man page by running '%b', and searching for the term "
+"Consult the debstall man page by running '%b', and searching for the term "
 "'%b'"
 msgstr "பேக்ஸ்டால்-ன் கையேட்டை '%b' ஐ இயக்கிப் பார்த்து, '%b' என்ற வார்த்தையைத் தேடவும்"
 
-#: pacstall:1194
+#: debstall:1194
 msgid "You failed to specify a repo to remove"
 msgstr "நீக்க ஒரு வைக்குமிடத்தைக் குறிப்பிடவில்லை"
 
-#: pacstall:1195
+#: debstall:1195
 msgid "Remove a repository in the following format:"
 msgstr "வைக்குமிடத்தை பின்வரும் வடிவத்தில் நீக்கவும்:"
 
-#: pacstall:1221
+#: debstall:1221
 msgid "%s is not a git repository"
 msgstr "%s ஒரு git வைக்குமிடம் அல்ல"
 
-#: pacstall:1258
+#: debstall:1258
 msgid ""
-"The repository you are trying to upgrade to contains a version of pacstall "
+"The repository you are trying to upgrade to contains a version of debstall "
 "that cannot be updated from %b"
 msgstr ""
 "நீங்கள் மேம்படுத்த முயற்சிக்கும் வைக்குமிடத்தில் பேக்ஸ்டால்-ன் %b இலிருந்து மேம்படுத்த முடியாத "
 "பதிப்பு உள்ளது"
 
-#: pacstall:1259
+#: debstall:1259
 msgid ""
 "Visit %s for more information on how to reinstall. Most packages will also "
 "need to be reinstalled"
@@ -169,56 +169,56 @@ msgstr ""
 "மீண்டும் நிறுவுவது பற்றிய கூடுதல் தகவலுக்கு %s ஐப் பார்வையிடவும். பெரும்பாலான "
 "தொகுப்புகளும் மீண்டும் நிறுவ வேண்டியிருக்கும்"
 
-#: pacstall:1267
+#: debstall:1267
 msgid ""
-"Pacstall was installed from a %s, and cannot be updated with this command"
+"Debstall was installed from a %s, and cannot be updated with this command"
 msgstr "பேக்ஸ்டால் %s இலிருந்து நிறுவப்பட்டது, இக்கட்டளையால் மேம்படுத்த முடியாது"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b from the %b repository"
 msgstr "சமீபத்திய %b ஐ %b வைக்குமிடத்திலிருந்து நிறுவவும்"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b with the command '%b'"
 msgstr "சமீபத்திய %b ஐ '%b' என்ற கட்டளையுடன் நிறுவவும்"
 
-#: pacstall:1276 pacstall:1361
+#: debstall:1276 debstall:1361
 msgid "Invalid argument '%s'"
 msgstr "தவறான வாதம் '%s'"
 
-#: pacstall:1288
+#: debstall:1288
 msgid "Nothing installed yet"
 msgstr "இதுவரை எதுவும் நிறுவப்படவில்லை"
 
-#: pacstall:1349
+#: debstall:1349
 msgid "%b pacscript is downloaded to %b"
 msgstr "%b பேக்ஸ்ரிப்ட் %b இல் பதிவிறக்கம் செய்யப்பட்டது"
 
-#: pacstall:1383 pacstall:1412 misc/scripts/query-info.sh:33
+#: debstall:1383 debstall:1412 misc/scripts/query-info.sh:33
 msgid "Package is not installed"
 msgstr "தொகுப்பு நிறுவப்படவில்லை"
 
-#: pacstall:1424
+#: debstall:1424
 msgid "'%b' is not a valid option, use '%b' or '%b'"
 msgstr "'%b' செல்லுபடியாகும் உரிமம் அல்ல, '%b' அல்லது '%b' பயன்படுத்து"
 
-#: pacstall:1447
+#: debstall:1447
 msgid "Keeping build files"
 msgstr "கட்டமைப்பு கோப்புகளை வைத்திருத்தல்"
 
-#: pacstall:1452
+#: debstall:1452
 msgid "Skipping check() if present"
 msgstr "check() இருந்தால் தவிர்க்கப்படுகிறது"
 
-#: pacstall:1457
+#: debstall:1457
 msgid "Downloading package entries quietly"
 msgstr "தொகுப்பு உள்ளீடுகளை அமைதியாக பதிவிறக்கம் செய்கிறது"
 
-#: pacstall:1462
+#: debstall:1462
 msgid "Building package without bwrap sandbox"
 msgstr "bwrap sandbox இல்லாமல் தொகுப்பை உருவாக்குகிறது"
 
-#: pacstall:1463
+#: debstall:1463
 msgid "Be cautious, this exposes your system to potential harm"
 msgstr "கவனமாக இருங்கள், இது உங்கள் கணினியை சாத்தியமான தீங்குக்கு உட்படுத்தும்"
 
@@ -455,7 +455,7 @@ msgid "'%s' index '%s' is not formatted correctly"
 msgstr "'%s' குறியீடு '%s' சரியான வடிவத்தில் இல்லை"
 
 #: misc/scripts/checks.sh:373
-msgid "'%s' is already used as a field in pacstall"
+msgid "'%s' is already used as a field in Debstall"
 msgstr "'%s' ஏற்கனவே பேக்ஸ்டால்-ல் ஒரு புலமாகப் பயன்படுத்தப்பட்டுள்ளது"
 
 #: misc/scripts/checks.sh:376
@@ -780,11 +780,11 @@ msgid "Remove the apt package by running '%b'"
 msgstr "ஆப்ட் தொகுப்பை நீக்க '%b' ஐ இயக்கவும்"
 
 #: misc/scripts/package.sh:170
-msgid "%b conflicts with %s, which is currently installed by pacstall"
+msgid "%b conflicts with %s, which is currently installed by Debstall"
 msgstr "%s உடன் %b முரண்படுகிறது, இது தற்போது பேக்ஸ்டால் வழியாக நிறுவப்பட்டுள்ளது"
 
 #: misc/scripts/package.sh:171 misc/scripts/package.sh:192
-msgid "Remove the pacstall package by running '%b'"
+msgid "Remove the Debstall package by running '%b'"
 msgstr "பேக்ஸ்டால் தொகுப்பை நீக்குவதற்கு '%b' ஐ இயக்கவும்"
 
 #: misc/scripts/package.sh:184
@@ -792,11 +792,11 @@ msgid "%b breaks %s, which is currently installed by apt"
 msgstr "%b %s யை உடைகிறது, இது தற்போது ஆப்ட் வழியாக நிறுவப்பட்டுள்ளது"
 
 #: misc/scripts/package.sh:191
-msgid "%b breaks %s, which is currently installed by pacstall"
+msgid "%b breaks %s, which is currently installed by Debstall"
 msgstr "%b %s யை உடைகிறது, இது தற்போது பேக்ஸ்டால் வழியாக நிறுவப்பட்டுள்ளது"
 
 #: misc/scripts/package.sh:202
-msgid "Checking pacstall dependencies"
+msgid "Checking Debstall dependencies"
 msgstr "பேக்ஸ்டால் சாரபுகளை சரிபார்த்து கொண்டு இருக்கிறது"
 
 #: misc/scripts/package.sh:221
@@ -882,7 +882,7 @@ msgid "Replace '~' with the full home path on %b"
 msgstr "%bயில் முழு முகப்பு பாதையுடன் '~' ஐ மாற்றவும்"
 
 #: misc/scripts/search.sh:389
-msgid "Pacstall repo line improperly formatted: %b"
+msgid "Debstall repo line improperly formatted: %b"
 msgstr "பேக்ஸ்டால் வைக்குமிடம், வரி தவறாக வடிவமைக்கப்பட்டுள்ளது: %b"
 
 #: misc/scripts/search.sh:390 misc/scripts/search.sh:395
@@ -890,7 +890,7 @@ msgid "You can remove or fix the URL by editing %b"
 msgstr "நீங்கள் %b ஐ திருத்தி், இணைப்பை அகற்றலாம் அல்லது சரிசெய்யலாம்"
 
 #: misc/scripts/search.sh:394
-msgid "Cannot connect to Pacstall repo: %b"
+msgid "Cannot connect to Debstall repo: %b"
 msgstr "பேக்ஸ்டால் வைக்குமிடத்தை இணையமுடியவில்லை: %b"
 
 #: misc/scripts/search.sh:505

@@ -12,159 +12,159 @@ msgstr ""
 "n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 "X-Generator: Weblate 5.15-dev\n"
 
-#: pacstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
+#: debstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
 msgid "'%s' must be an unsigned integer"
 msgstr "'%s' повинен бути цілим числом без знака"
 
-#: pacstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
+#: debstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
 #: misc/scripts/fetch-sources.sh:175 misc/scripts/fetch-sources.sh:791
 #: misc/scripts/fetch-sources.sh:821 misc/scripts/package-base.sh:173
 #: misc/scripts/package-base.sh:194
 msgid "Cleaning up"
 msgstr "Прибирання"
 
-#: pacstall:400
+#: debstall:400
 msgid "Suggested solution(s)"
 msgstr "Запропоновані рішення"
 
-#: pacstall:434
+#: debstall:434
 msgid "Packagelist not found"
 msgstr "Список пакетів не знайдено"
 
-#: pacstall:435 pacstall:444
+#: debstall:435 debstall:444
 msgid "Confirm that '%b' exists"
 msgstr "Переконайтеся, що '%b' існує"
 
-#: pacstall:437
+#: debstall:437
 msgid "Failed to download file, check your connection"
 msgstr "Не вдалося завантажити файл, перевірте з'єднання"
 
-#: pacstall:443
+#: debstall:443
 msgid "The URL cannot be found"
 msgstr "URL-адресу не знайдено"
 
-#: pacstall:451
+#: debstall:451
 msgid "Failed with http code %s"
 msgstr "Помилка з http-кодом %s"
 
-#: pacstall:452
+#: debstall:452
 msgid "Confirm that '%b' is accessible"
 msgstr "Переконайтеся, що '%b' доступний"
 
-#: pacstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
+#: debstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
 #: misc/scripts/update.sh:47
 msgid "Could not enter into %s"
 msgstr "Не вдалося увійти в %s"
 
-#: pacstall:705
+#: debstall:705
 msgid "Reading input from pipe"
 msgstr "Читання вхідних даних з каналу"
 
-#: pacstall:772
+#: debstall:772
 msgid "Only one command flag can be used at a time"
 msgstr "Одночасно можна використовувати тільки один параметр команди"
 
-#: pacstall:817
-msgid "Pacstall is already running another instance"
-msgstr "Pacstall вже запускає інший екземпляр"
+#: debstall:817
+msgid "Debstall is already running another instance"
+msgstr "Debstall вже запускає інший екземпляр"
 
-#: pacstall:823
+#: debstall:823
 msgid "The other instance has finished running, unlocking"
 msgstr "Інший екземпляр завершив роботу, розблокування"
 
-#: pacstall:858
+#: debstall:858
 msgid "Prompts are disabled"
 msgstr "Повідомлення вимкнені"
 
-#: pacstall:865
+#: debstall:865
 msgid "Package will be built and not installed"
 msgstr "Пакет буде зібрано, але не встановлено"
 
-#: pacstall:944 pacstall:1017 pacstall:1079 pacstall:1120 pacstall:1139
-#: pacstall:1319 pacstall:1379 pacstall:1407 misc/scripts/query-info.sh:28
+#: debstall:944 debstall:1017 debstall:1079 debstall:1120 debstall:1139
+#: debstall:1319 debstall:1379 debstall:1407 misc/scripts/query-info.sh:28
 msgid "You failed to specify a package"
 msgstr "Ви не вказали необхідний пакет"
 
-#: pacstall:949
+#: debstall:949
 msgid "The installation of %s was interrupted, removing files"
 msgstr "Встановлення %s було перервано, видалення файлів"
 
-#: pacstall:986 misc/scripts/package-base.sh:139
+#: debstall:986 misc/scripts/package-base.sh:139
 msgid "%s does not exist"
 msgstr "%s не існує"
 
-#: pacstall:1024
+#: debstall:1024
 msgid "Payload not found"
 msgstr "Не знайдено завантаження"
 
-#: pacstall:1037 pacstall:1084 pacstall:1124 pacstall:1252 pacstall:1329
-#: pacstall:1366
+#: debstall:1037 debstall:1084 debstall:1124 debstall:1252 debstall:1329
+#: debstall:1366
 msgid "Could not connect to the internet"
 msgstr "Не вдалося підключитися до мережі інтернет"
 
-#: pacstall:1038 pacstall:1085 pacstall:1125 pacstall:1253 pacstall:1330
-#: pacstall:1367
+#: debstall:1038 debstall:1085 debstall:1125 debstall:1253 debstall:1330
+#: debstall:1367
 msgid "Confirm that the URLs '%b' or '%b' are accessible"
 msgstr "Переконайтеся, що URL-адреси '%b' або '%b' доступні"
 
-#: pacstall:1054 pacstall:1344 misc/scripts/upgrade.sh:301
+#: debstall:1054 debstall:1344 misc/scripts/upgrade.sh:301
 msgid "Failed to download the %b pacscript"
 msgstr "Не вдалося завантажити %b pacscript"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Confirm that the package exists by running '%b'"
 msgstr "Перевірте наявність пакета, виконавши команду '%b'"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Check your internet connection"
 msgstr "Перевірте ваше підключення до мережі інтернет"
 
-#: pacstall:1061 misc/scripts/package-base.sh:163
+#: debstall:1061 misc/scripts/package-base.sh:163
 #: misc/scripts/package-base.sh:187
 msgid "Failed to install %b"
 msgstr "Не вдалося встановити %b"
 
-#: pacstall:1148
+#: debstall:1148
 msgid "Failed to remove %b"
 msgstr "Не вдалося видалити %b"
 
-#: pacstall:1171
+#: debstall:1171
 msgid "You failed to specify a repo to add"
 msgstr "Ви не вказали репозиторій для додавання"
 
-#: pacstall:1172
+#: debstall:1172
 msgid "Add a repository in the following format:"
 msgstr "Додайте репозиторій у наступному форматі:"
 
-#: pacstall:1172 pacstall:1195
+#: debstall:1172 debstall:1195
 msgid ""
-"Consult the pacstall man page by running '%b', and searching for the term "
+"Consult the debstall man page by running '%b', and searching for the term "
 "'%b'"
 msgstr ""
-"Зверніться до сторінки довідки pacstall, виконавши команду '%b' і здійснивши "
+"Зверніться до сторінки довідки debstall, виконавши команду '%b' і здійснивши "
 "пошук терміна '%b'"
 
-#: pacstall:1194
+#: debstall:1194
 msgid "You failed to specify a repo to remove"
 msgstr "Ви не вказали репозиторій для видалення"
 
-#: pacstall:1195
+#: debstall:1195
 msgid "Remove a repository in the following format:"
 msgstr "Видаліть репозиторій у наступному форматі:"
 
-#: pacstall:1221
+#: debstall:1221
 msgid "%s is not a git repository"
 msgstr "%s не є репозиторієм git"
 
-#: pacstall:1258
+#: debstall:1258
 msgid ""
-"The repository you are trying to upgrade to contains a version of pacstall "
+"The repository you are trying to upgrade to contains a version of debstall "
 "that cannot be updated from %b"
 msgstr ""
-"Репозиторій, який ви намагаєтеся оновити, містить версію pacstall, яку "
+"Репозиторій, який ви намагаєтеся оновити, містить версію debstall, яку "
 "неможливо оновити з %b"
 
-#: pacstall:1259
+#: debstall:1259
 msgid ""
 "Visit %s for more information on how to reinstall. Most packages will also "
 "need to be reinstalled"
@@ -172,58 +172,58 @@ msgstr ""
 "Відвідайте %s, щоб отримати додаткову інформацію про перевстановлення. "
 "Більшість пакетів також потрібно буде перевстановити"
 
-#: pacstall:1267
+#: debstall:1267
 msgid ""
-"Pacstall was installed from a %s, and cannot be updated with this command"
+"Debstall was installed from a %s, and cannot be updated with this command"
 msgstr ""
-"Pacstall було встановлено з %s і не може бути оновлено за допомогою цієї "
+"Debstall було встановлено з %s і не може бути оновлено за допомогою цієї "
 "команди"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b from the %b repository"
 msgstr "Встановіть останню версію %b з репозиторію %b"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b with the command '%b'"
 msgstr "Встановіть останню версію %b за допомогою команди '%b'"
 
-#: pacstall:1276 pacstall:1361
+#: debstall:1276 debstall:1361
 msgid "Invalid argument '%s'"
 msgstr "Недійсний аргумент '%s'"
 
-#: pacstall:1288
+#: debstall:1288
 msgid "Nothing installed yet"
 msgstr "Поки що нічого не встановлено"
 
-#: pacstall:1349
+#: debstall:1349
 msgid "%b pacscript is downloaded to %b"
 msgstr "%b pacscript завантажено до %b"
 
-#: pacstall:1383 pacstall:1412 misc/scripts/query-info.sh:33
+#: debstall:1383 debstall:1412 misc/scripts/query-info.sh:33
 msgid "Package is not installed"
 msgstr "Пакет не встановлено"
 
-#: pacstall:1424
+#: debstall:1424
 msgid "'%b' is not a valid option, use '%b' or '%b'"
 msgstr "'%b' не є дійсним варіантом, використовуйте '%b' або '%b'"
 
-#: pacstall:1447
+#: debstall:1447
 msgid "Keeping build files"
 msgstr "Збереження файлів збірки"
 
-#: pacstall:1452
+#: debstall:1452
 msgid "Skipping check() if present"
 msgstr "Пропустити check(), якщо присутній"
 
-#: pacstall:1457
+#: debstall:1457
 msgid "Downloading package entries quietly"
 msgstr "Завантаження пакета в фоновому режимі"
 
-#: pacstall:1462
+#: debstall:1462
 msgid "Building package without bwrap sandbox"
 msgstr "Створення пакета без пісочниці bwrap"
 
-#: pacstall:1463
+#: debstall:1463
 msgid "Be cautious, this exposes your system to potential harm"
 msgstr "Будьте обережні, це наражає вашу систему на потенційну небезпеку"
 
@@ -462,8 +462,8 @@ msgid "'%s' index '%s' is not formatted correctly"
 msgstr "'%s' індекс '%s' не відформатований правильно"
 
 #: misc/scripts/checks.sh:373
-msgid "'%s' is already used as a field in pacstall"
-msgstr "'%s' вже використовується як поле в pacstall"
+msgid "'%s' is already used as a field in Debstall"
+msgstr "'%s' вже використовується як поле в debstall"
 
 #: misc/scripts/checks.sh:376
 msgid "'%s' custom field cannot contain a space in field name"
@@ -790,24 +790,24 @@ msgid "Remove the apt package by running '%b'"
 msgstr "Видаліть пакет apt за допомогою команди '%b'"
 
 #: misc/scripts/package.sh:170
-msgid "%b conflicts with %s, which is currently installed by pacstall"
-msgstr "%b конфліктує з %s, який наразі встановлений за допомогою pacstall"
+msgid "%b conflicts with %s, which is currently installed by Debstall"
+msgstr "%b конфліктує з %s, який наразі встановлений за допомогою debstall"
 
 #: misc/scripts/package.sh:171 misc/scripts/package.sh:192
-msgid "Remove the pacstall package by running '%b'"
-msgstr "Видаліть пакет pacstall за допомогою команди '%b'"
+msgid "Remove the Debstall package by running '%b'"
+msgstr "Видаліть пакет debstall за допомогою команди '%b'"
 
 #: misc/scripts/package.sh:184
 msgid "%b breaks %s, which is currently installed by apt"
 msgstr "%b порушує пакет %s, встановлений в даний момент за допомогою apt"
 
 #: misc/scripts/package.sh:191
-msgid "%b breaks %s, which is currently installed by pacstall"
-msgstr "%b порушує пакет %s, встановлений в даний момент за допомогою pacstall"
+msgid "%b breaks %s, which is currently installed by Debstall"
+msgstr "%b порушує пакет %s, встановлений в даний момент за допомогою debstall"
 
 #: misc/scripts/package.sh:202
-msgid "Checking pacstall dependencies"
-msgstr "Перевірка залежностей pacstall"
+msgid "Checking Debstall dependencies"
+msgstr "Перевірка залежностей debstall"
 
 #: misc/scripts/package.sh:221
 msgid "%b [update]"
@@ -892,16 +892,16 @@ msgid "Replace '~' with the full home path on %b"
 msgstr "Замініть '~' на повний шлях до домашнього каталогу на %b"
 
 #: misc/scripts/search.sh:389
-msgid "Pacstall repo line improperly formatted: %b"
-msgstr "Рядок сховища Pacstall має неправильний формат: %b"
+msgid "Debstall repo line improperly formatted: %b"
+msgstr "Рядок сховища Debstall має неправильний формат: %b"
 
 #: misc/scripts/search.sh:390 misc/scripts/search.sh:395
 msgid "You can remove or fix the URL by editing %b"
 msgstr "Ви можете видалити або виправити URL-адресу, відредагувавши %b"
 
 #: misc/scripts/search.sh:394
-msgid "Cannot connect to Pacstall repo: %b"
-msgstr "Неможливо підключитися до репозиторію Pacstall: %b"
+msgid "Cannot connect to Debstall repo: %b"
+msgstr "Неможливо підключитися до репозиторію Debstall: %b"
 
 #: misc/scripts/search.sh:505
 msgid "%bDo you want to %s %b from the official repo?"

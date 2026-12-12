@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
@@ -169,7 +169,7 @@ function repo.get_where() {
             *) fancy_message error $"'%s' valid types are: '%s', '%s'" "repo.get_where" "alias" "metalink"; { ignore_stack=true; return 1; } ;;
         esac
         unset get_where
-    done < "${SCRIPTDIR}/repo/pacstallrepo"
+    done < "${SCRIPTDIR}/repo/debstallrepo"
 }
 
 function repo.get_all_type() {
@@ -185,7 +185,7 @@ function repo.get_all_type() {
             *) fancy_message error $"'%s' valid types are: '%s', '%s', '%s'" "repo.get_all_type" "url" "alias" "metalink"; { ignore_stack=true; return 1; } ;;
         esac
         unset get_all_type
-    done < "${SCRIPTDIR}/repo/pacstallrepo"
+    done < "${SCRIPTDIR}/repo/debstallrepo"
 }
 
 function repo.get_path() {

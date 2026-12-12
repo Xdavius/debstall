@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
@@ -71,7 +71,7 @@ fi
 license="${license//,/}"
 get_field "$PACKAGE" Maintainer maintainer
 if [[ -n ${_pacdeps} ]]; then
-    pacstall_dependencies="${_pacdeps[*]}"
+    recipe_dependencies="${_pacdeps[*]}"
 fi
 get_field "$PACKAGE" Depends deps
 deps="${deps//,/}"
@@ -83,7 +83,8 @@ if [[ -n ${_pacstall_depends} ]]; then
 else
     install_type="explicitly installed"
 fi
-get_field "$PACKAGE" Modified-By-Pacstall mbp
+get_field "$PACKAGE" Modified-By-Debstall mbp
+[[ -n $mbp ]] || get_field "$PACKAGE" Modified-By-Pacstall mbp
 if [[ ${mbp} != "yes" ]]; then
     mbp="no"
 fi
@@ -110,7 +111,7 @@ if [[ -v base ]]; then
 fi
 echo -e "${BGreen}version${NC}: ${version}"
 if [[ ${pacversion} != "${version}" ]]; then
-    echo -e "${BGreen}pacstall version${NC}: ${pacversion}"
+    echo -e "${BGreen}Debstall version${NC}: ${pacversion}"
 fi
 if [[ -v size ]]; then
     echo -e "${BGreen}size${NC}: ${size}"
@@ -131,8 +132,8 @@ if [[ -v mask ]]; then
     echo -e "${BGreen}mask${NC}: ${mask}"
 fi
 echo -e "${BGreen}maintainer${NC}: ${maintainer}"
-if [[ -v pacstall_dependencies ]]; then
-    echo -e "${BGreen}pacstall dependencies${NC}: ${pacstall_dependencies}"
+if [[ -v recipe_dependencies ]]; then
+    echo -e "${BGreen}Debstall dependencies${NC}: ${recipe_dependencies}"
 fi
 if [[ -v dependencies ]]; then
     echo -e "${BGreen}dependencies${NC}: ${dependencies}"
@@ -142,7 +143,7 @@ if [[ -v upg ]]; then
     echo -e "${BGreen}upgrade${NC}: ${upg}"
 fi
 if [[ ${PACKAGE} == *"-deb" ]]; then
-    echo -e "${BGreen}modified by pacstall${NC}: ${mbp}"
+    echo -e "${BGreen}modified by Debstall${NC}: ${mbp}"
 fi
 exit 0
 # vim:set ft=sh ts=4 sw=4 et:

@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
@@ -55,15 +55,15 @@ function parse_link() {
 function cleanup_qa() {
     # shellcheck disable=SC2034
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    if [[ -f "$SCRIPTDIR/repo/pacstallrepo.pacstall-qa.bak" ]]; then
-        fancy_message info $"Returning %b backup" "${CYAN}$SCRIPTDIR/repo/pacstallrepo${NC}"
-        sudo rm -f "${SCRIPTDIR:?}/repo/pacstallrepo"
-        sudo mv "$SCRIPTDIR/repo/pacstallrepo.pacstall-qa.bak" "$SCRIPTDIR/repo/pacstallrepo"
+    if [[ -f "$SCRIPTDIR/repo/debstallrepo.debstall-qa.bak" ]]; then
+        fancy_message info $"Returning %b backup" "${CYAN}$SCRIPTDIR/repo/debstallrepo${NC}"
+        sudo rm -f "${SCRIPTDIR:?}/repo/debstallrepo"
+        sudo mv "$SCRIPTDIR/repo/debstallrepo.debstall-qa.bak" "$SCRIPTDIR/repo/debstallrepo"
     fi
 }
 
 trap cleanup_qa EXIT INT
-metalink="${METAURL:-github:pacstall/pacstall-programs}" number="$PRNUM" inst="$PACKAGE"
+metalink="${METAURL:-github:Xdavius/debstall-recipes}" number="$PRNUM" inst="$PACKAGE"
 if [[ -z $number || -z $inst ]]; then
     fancy_message error $"'%s' and '%s' cannot be empty!" "number" "package"
     fancy_message sub $"use the syntax: %b" "-Qa ${GREEN}package${BYellow}#${YELLOW}NUM${NC}(${BPurple}@${PURPLE}metalink${NC})"
@@ -71,15 +71,15 @@ if [[ -z $number || -z $inst ]]; then
 fi
 read -r provider user repo pr <<< "$(parse_pr "$metalink" "$number")"
 read -r provider_url login <<< "$(parse_link "$provider" "$user" "$repo" "$pr")"
-fancy_message info $"Backing up %b" "${CYAN}$SCRIPTDIR/repo/pacstallrepo${NC}"
-sudo mv "$SCRIPTDIR/repo/pacstallrepo" "$SCRIPTDIR/repo/pacstallrepo.pacstall-qa.bak"
-echo "$provider_url" | sudo tee "$SCRIPTDIR/repo/pacstallrepo" > /dev/null
+fancy_message info $"Backing up %b" "${CYAN}$SCRIPTDIR/repo/debstallrepo${NC}"
+sudo mv "$SCRIPTDIR/repo/debstallrepo" "$SCRIPTDIR/repo/debstallrepo.debstall-qa.bak"
+echo "$provider_url" | sudo tee "$SCRIPTDIR/repo/debstallrepo" > /dev/null
 fancy_message info $"Installing %b" "${GREEN}$inst${NC}(${PURPLE}$login${NC}:${RED}$pr${NC})"
 unset precmd
-((PACSTALL_DEBUG)) && precmd="-x"
+((DEBSTALL_DEBUG)) && precmd="-x"
 cmd="-I"
 [[ ${GITHUB_ACTIONS} == "true" ]] && cmd+="P"
 [[ $KEEP ]] && cmd+="K"
-((PACSTALL_INSTALL == 0)) && cmd+="B"
+((DEBSTALL_INSTALL == 0)) && cmd+="B"
 [[ $NOSANDBOX ]] && cmd+="Ns"
 debstall ${precmd} "$cmd" "$inst" || exit 1

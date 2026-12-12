@@ -1,9 +1,6 @@
 name: Feature request
-description: Suggest an idea for Pacstall
+description: Suggest an idea for Debstall
 labels: ["enhancement", "triage"]
-assignees:
-  - Elsie19
-  - wizard-28
 body:
   - type: textarea
     id: problem

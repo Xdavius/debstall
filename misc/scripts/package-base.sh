@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
@@ -206,12 +206,12 @@ function package_pkg() {
 }
 
 # NCPU is the core count
-if [[ -n $PACSTALL_BUILD_CORES ]]; then
-    if [[ $PACSTALL_BUILD_CORES =~ ^[0-9]+$ ]]; then
-        function nproc() { echo "${PACSTALL_BUILD_CORES:-1}"; }
-        NCPU="${PACSTALL_BUILD_CORES:-1}"
+if [[ -n $DEBSTALL_BUILD_CORES ]]; then
+    if [[ $DEBSTALL_BUILD_CORES =~ ^[0-9]+$ ]]; then
+        function nproc() { echo "${DEBSTALL_BUILD_CORES:-1}"; }
+        NCPU="${DEBSTALL_BUILD_CORES:-1}"
     else
-        fancy_message error $"%b is not an integer. Falling back to 1" "${UCyan}PACSTALL_BUILD_CORES${NC}"
+        fancy_message error $"%b is not an integer. Falling back to 1" "${UCyan}DEBSTALL_BUILD_CORES${NC}"
         function nproc() { echo "1"; }
         NCPU="1"
     fi
@@ -223,8 +223,8 @@ export NCPU
 ask $"(%b) Do you want to view/edit the pacscript?" "${BPurple}$PACKAGE${NC}" N
 if ((answer == 1)); then
     (
-        if [[ -n $PACSTALL_EDITOR ]]; then
-            $PACSTALL_EDITOR "$PACKAGE".pacscript
+        if [[ -n $DEBSTALL_EDITOR ]]; then
+            $DEBSTALL_EDITOR "$PACKAGE".pacscript
         elif [[ -n $EDITOR ]]; then
             $EDITOR "$PACKAGE".pacscript
         elif [[ -n $VISUAL ]]; then
@@ -240,7 +240,7 @@ fi
 
 fancy_message info $"Sourcing pacscript"
 DIR="$PWD"
-homedir="$(eval echo ~"$PACSTALL_USER")"
+homedir="$(eval echo ~"$DEBSTALL_USER")"
 export homedir
 
 if ! [[ -f "${PACDIR}/${PACKAGE}.pacscript" ]]; then

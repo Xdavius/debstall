@@ -5,7 +5,7 @@ work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT
 printf 'pkgname=example\n' > "$work_test/example.pacscript"
 SUDO_USER=builder
-PACSTALL_INSTALL=0
+DEBSTALL_INSTALL=0
 DISABLE_PROMPTS=yes
 TEST_BUILT="$work_test/built"
 TEST_COPIED="$work_test/copied"

@@ -27,7 +27,12 @@ jobs:
           echo 'builder ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/debstall-test
           runuser -u builder -- debstall -V | grep -F 'Xdavius/debstall:main'
           runuser -u builder -- debstall -S mesa | grep -F mesa
-          runuser -u builder -- debstall -U .
+          installed_version=$(sed -nE 's/^version_number="([^"]+)"$/\1/p' debstall)
+          sed -i 's/^version_number=.*/version_number="0.0.0"/' /usr/bin/debstall
+          sed -i 's/$/ @debian/' /usr/share/debstall/repo/debstallrepo
+          mv /usr/share/debstall/repo/{debstallrepo,pacstallrepo}
+          runuser -u builder -- debstall -U . | grep -F "Debstall updated: 0.0.0 -> $installed_version"
+          grep -F '@debian' /usr/share/debstall/repo/debstallrepo
       - name: Build, install, list and remove the smoke recipe
         shell: bash
         run: |
@@ -63,5 +68,5 @@ jobs:
           SUDO_USER=builder bash ./install.sh </dev/null
           test ! -e /usr/bin/pacstall
           grep -Fx upstream-record /var/lib/debstall/metadata/upstream
-          grep -F '@debian' /usr/share/debstall/repo/pacstallrepo
+          grep -F '@debian' /usr/share/debstall/repo/debstallrepo
           runuser -u builder -- debstall -V | grep -F 'Xdavius/debstall:main'

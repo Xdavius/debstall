@@ -11,159 +11,159 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 "X-Generator: Weblate 2026.11.dev0\n"
 
-#: pacstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
+#: debstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
 msgid "'%s' must be an unsigned integer"
 msgstr "'%s' kedah janten nomer buleud henteu ditandaan"
 
-#: pacstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
+#: debstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
 #: misc/scripts/fetch-sources.sh:175 misc/scripts/fetch-sources.sh:791
 #: misc/scripts/fetch-sources.sh:821 misc/scripts/package-base.sh:173
 #: misc/scripts/package-base.sh:194
 msgid "Cleaning up"
 msgstr "Ngaberesihkeun"
 
-#: pacstall:400
+#: debstall:400
 msgid "Suggested solution(s)"
 msgstr "Solusi anu disarankeun"
 
-#: pacstall:434
+#: debstall:434
 msgid "Packagelist not found"
 msgstr "Packagelist teu kapendak"
 
-#: pacstall:435 pacstall:444
+#: debstall:435 debstall:444
 msgid "Confirm that '%b' exists"
 msgstr "Pastikeun yén '%b' aya"
 
-#: pacstall:437
+#: debstall:437
 msgid "Failed to download file, check your connection"
 msgstr "Gagal ngunduh file, pariksa sambungan anjeun"
 
-#: pacstall:443
+#: debstall:443
 msgid "The URL cannot be found"
 msgstr "URL teu tiasa dipendakan"
 
-#: pacstall:451
+#: debstall:451
 msgid "Failed with http code %s"
 msgstr "Gagal tina http code %s"
 
-#: pacstall:452
+#: debstall:452
 msgid "Confirm that '%b' is accessible"
 msgstr "Pastikeun yén '%b' tiasa diaksés"
 
-#: pacstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
+#: debstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
 #: misc/scripts/update.sh:47
 msgid "Could not enter into %s"
 msgstr "Teu tiasa asup kana %s"
 
-#: pacstall:705
+#: debstall:705
 msgid "Reading input from pipe"
 msgstr "Aksit maca ti pipa"
 
-#: pacstall:772
+#: debstall:772
 msgid "Only one command flag can be used at a time"
 msgstr "Ngan hiji bandéra paréntah tiasa dianggo dina hiji waktos"
 
-#: pacstall:817
-msgid "Pacstall is already running another instance"
-msgstr "Pacstall parantos ngajalankeun dinu sanés"
+#: debstall:817
+msgid "Debstall is already running another instance"
+msgstr "Debstall parantos ngajalankeun dinu sanés"
 
-#: pacstall:823
+#: debstall:823
 msgid "The other instance has finished running, unlocking"
 msgstr "Conto anu sanésna parantos dijalankeun, muka konci"
 
-#: pacstall:858
+#: debstall:858
 msgid "Prompts are disabled"
 msgstr "Parentah ditumpurkeun"
 
-#: pacstall:865
+#: debstall:865
 msgid "Package will be built and not installed"
 msgstr "Paket bakal diwangun sareng henteu dipasang"
 
-#: pacstall:944 pacstall:1017 pacstall:1079 pacstall:1120 pacstall:1139
-#: pacstall:1319 pacstall:1379 pacstall:1407 misc/scripts/query-info.sh:28
+#: debstall:944 debstall:1017 debstall:1079 debstall:1120 debstall:1139
+#: debstall:1319 debstall:1379 debstall:1407 misc/scripts/query-info.sh:28
 msgid "You failed to specify a package"
 msgstr "Anjeun gagal pikeun nunjukkeun pakét"
 
-#: pacstall:949
+#: debstall:949
 msgid "The installation of %s was interrupted, removing files"
 msgstr "Pamasangan tina %s kaganggu, ngaleupaskeun file"
 
-#: pacstall:986 misc/scripts/package-base.sh:139
+#: debstall:986 misc/scripts/package-base.sh:139
 msgid "%s does not exist"
 msgstr "%s henteu aya"
 
-#: pacstall:1024
+#: debstall:1024
 msgid "Payload not found"
 msgstr "Beban teu kapendak"
 
-#: pacstall:1037 pacstall:1084 pacstall:1124 pacstall:1252 pacstall:1329
-#: pacstall:1366
+#: debstall:1037 debstall:1084 debstall:1124 debstall:1252 debstall:1329
+#: debstall:1366
 msgid "Could not connect to the internet"
 msgstr "Teu tiasa nyambung kana internét"
 
-#: pacstall:1038 pacstall:1085 pacstall:1125 pacstall:1253 pacstall:1330
-#: pacstall:1367
+#: debstall:1038 debstall:1085 debstall:1125 debstall:1253 debstall:1330
+#: debstall:1367
 msgid "Confirm that the URLs '%b' or '%b' are accessible"
 msgstr "Pastikeun yén URL '%b' atanapi '%b' tiasa diaksés"
 
-#: pacstall:1054 pacstall:1344 misc/scripts/upgrade.sh:301
+#: debstall:1054 debstall:1344 misc/scripts/upgrade.sh:301
 msgid "Failed to download the %b pacscript"
 msgstr "Gagal ngundeur pacscript %b"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Confirm that the package exists by running '%b'"
 msgstr "Pastikeun yén paketna aya ku ngajalankeun '%b'"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Check your internet connection"
 msgstr "Pariksa sambungan internét anjeun"
 
-#: pacstall:1061 misc/scripts/package-base.sh:163
+#: debstall:1061 misc/scripts/package-base.sh:163
 #: misc/scripts/package-base.sh:187
 msgid "Failed to install %b"
 msgstr "Gagal masang %b"
 
-#: pacstall:1148
+#: debstall:1148
 msgid "Failed to remove %b"
 msgstr "Gagal ngahapus %b"
 
-#: pacstall:1171
+#: debstall:1171
 msgid "You failed to specify a repo to add"
 msgstr "Anjeun gagal pikeun netepkeun repo kanggo ditambihan"
 
-#: pacstall:1172
+#: debstall:1172
 msgid "Add a repository in the following format:"
 msgstr "Tambihkeun repositori dina format ieu:"
 
-#: pacstall:1172 pacstall:1195
+#: debstall:1172 debstall:1195
 msgid ""
-"Consult the pacstall man page by running '%b', and searching for the term "
+"Consult the debstall man page by running '%b', and searching for the term "
 "'%b'"
 msgstr ""
-"Konsulkeun tina halaman manual pacstall ku ngajalankeun '%b', jeung milarian "
+"Konsulkeun tina halaman manual debstall ku ngajalankeun '%b', jeung milarian "
 "istilah '%b'"
 
-#: pacstall:1194
+#: debstall:1194
 msgid "You failed to specify a repo to remove"
 msgstr "Anjeun gagal pikeun netepkeun repo anu bade dipiceun"
 
-#: pacstall:1195
+#: debstall:1195
 msgid "Remove a repository in the following format:"
 msgstr "Cabut repositori dina format ieu:"
 
-#: pacstall:1221
+#: debstall:1221
 msgid "%s is not a git repository"
 msgstr "%s sanes repositori git"
 
-#: pacstall:1258
+#: debstall:1258
 msgid ""
-"The repository you are trying to upgrade to contains a version of pacstall "
+"The repository you are trying to upgrade to contains a version of debstall "
 "that cannot be updated from %b"
 msgstr ""
 "Repositori anjeun anu dicobian keur ngaronjatkeun pikeun ngandung versi "
-"Pacstall anu henteu tiasa diénggalan tina %b"
+"Debstall anu henteu tiasa diénggalan tina %b"
 
-#: pacstall:1259
+#: debstall:1259
 msgid ""
 "Visit %s for more information on how to reinstall. Most packages will also "
 "need to be reinstalled"
@@ -171,58 +171,58 @@ msgstr ""
 "Cobi cek %s kanggo inpo langkung seueur ngeunaan kumaha carana re-install. "
 "Kaseueuran paket ogé kedah dipasang"
 
-#: pacstall:1267
+#: debstall:1267
 msgid ""
-"Pacstall was installed from a %s, and cannot be updated with this command"
+"Debstall was installed from a %s, and cannot be updated with this command"
 msgstr ""
-"Pacstall atos dipasang tina %s, sareng henteu tiasa diénggalkeun ku paréntah "
+"Debstall atos dipasang tina %s, sareng henteu tiasa diénggalkeun ku paréntah "
 "ieu"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b from the %b repository"
 msgstr "Pasang paket ter-anyar anu %b tina repositori %b"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b with the command '%b'"
 msgstr "Pasang paket ter-anyar anu %b tina parentah %b"
 
-#: pacstall:1276 pacstall:1361
+#: debstall:1276 debstall:1361
 msgid "Invalid argument '%s'"
 msgstr "Argumen anu teu valid tina '%s'"
 
-#: pacstall:1288
+#: debstall:1288
 msgid "Nothing installed yet"
 msgstr "Teu aya anu dipasang"
 
-#: pacstall:1349
+#: debstall:1349
 msgid "%b pacscript is downloaded to %b"
 msgstr "Pacscript anu %b eta kaundeurkeun kana %b"
 
-#: pacstall:1383 pacstall:1412 misc/scripts/query-info.sh:33
+#: debstall:1383 debstall:1412 misc/scripts/query-info.sh:33
 msgid "Package is not installed"
 msgstr "Paketna teu dipasangkeun"
 
-#: pacstall:1424
+#: debstall:1424
 msgid "'%b' is not a valid option, use '%b' or '%b'"
 msgstr "Pilihan anu '%b' nyaeta teu valid, angge anu '%b\" atawa anu '%b'"
 
-#: pacstall:1447
+#: debstall:1447
 msgid "Keeping build files"
 msgstr "Ngajaga file wangun"
 
-#: pacstall:1452
+#: debstall:1452
 msgid "Skipping check() if present"
 msgstr "Ngalewatkeun check() lamun aya"
 
-#: pacstall:1457
+#: debstall:1457
 msgid "Downloading package entries quietly"
 msgstr "Ngundeurkeun paket-paket sacara teu ka-tampak"
 
-#: pacstall:1462
+#: debstall:1462
 msgid "Building package without bwrap sandbox"
 msgstr "Ngawangun paket tanpa bwrap sandbox"
 
-#: pacstall:1463
+#: debstall:1463
 msgid "Be cautious, this exposes your system to potential harm"
 msgstr ""
 "Janten ati-ati, ieu ngalaan sistem anjeun pikeun poténsial anu ngarugikeun"
@@ -463,8 +463,8 @@ msgid "'%s' index '%s' is not formatted correctly"
 msgstr "'%s' index '%s' henteu diformat leres"
 
 #: misc/scripts/checks.sh:373
-msgid "'%s' is already used as a field in pacstall"
-msgstr "'%s' parantos dianggo salaku bidang di pacstall"
+msgid "'%s' is already used as a field in Debstall"
+msgstr "'%s' parantos dianggo salaku bidang di debstall"
 
 #: misc/scripts/checks.sh:376
 msgid "'%s' custom field cannot contain a space in field name"
@@ -787,24 +787,24 @@ msgid "Remove the apt package by running '%b'"
 msgstr "Ngaleupas paket apt jeung ngajalankeun '%b'"
 
 #: misc/scripts/package.sh:170
-msgid "%b conflicts with %s, which is currently installed by pacstall"
-msgstr "%b konflik sareng %s, anu dimana paketna atos dipasang ku pacstall"
+msgid "%b conflicts with %s, which is currently installed by Debstall"
+msgstr "%b konflik sareng %s, anu dimana paketna atos dipasang ku debstall"
 
 #: misc/scripts/package.sh:171 misc/scripts/package.sh:192
-msgid "Remove the pacstall package by running '%b'"
-msgstr "Ngaleupas paket pacstall ku ngajalankeun '%b'"
+msgid "Remove the Debstall package by running '%b'"
+msgstr "Ngaleupas paket debstall ku ngajalankeun '%b'"
 
 #: misc/scripts/package.sh:184
 msgid "%b breaks %s, which is currently installed by apt"
 msgstr "%b ngarusak %s, anu ayeuna terpasang dina apt"
 
 #: misc/scripts/package.sh:191
-msgid "%b breaks %s, which is currently installed by pacstall"
-msgstr "%b ngarusak %s, anu ayeuna terpasang dina pacstall"
+msgid "%b breaks %s, which is currently installed by Debstall"
+msgstr "%b ngarusak %s, anu ayeuna terpasang dina debstall"
 
 #: misc/scripts/package.sh:202
-msgid "Checking pacstall dependencies"
-msgstr "Mariksa heula dependensi pacstall"
+msgid "Checking Debstall dependencies"
+msgstr "Mariksa heula dependensi debstall"
 
 #: misc/scripts/package.sh:221
 msgid "%b [update]"
@@ -889,16 +889,16 @@ msgid "Replace '~' with the full home path on %b"
 msgstr "Gentos '~' ku jalur home anu lengkap tina %b"
 
 #: misc/scripts/search.sh:389
-msgid "Pacstall repo line improperly formatted: %b"
-msgstr "Barisan repo pacstall teu diformat anu bener: %b"
+msgid "Debstall repo line improperly formatted: %b"
+msgstr "Barisan repo debstall teu diformat anu bener: %b"
 
 #: misc/scripts/search.sh:390 misc/scripts/search.sh:395
 msgid "You can remove or fix the URL by editing %b"
 msgstr "Anjeun tiasa ngaleupas atau ngomean URL ku ngedit %b"
 
 #: misc/scripts/search.sh:394
-msgid "Cannot connect to Pacstall repo: %b"
-msgstr "Teu tiasa nyambung kana repo Pacstall: %b"
+msgid "Cannot connect to Debstall repo: %b"
+msgstr "Teu tiasa nyambung kana repo Debstall: %b"
 
 #: misc/scripts/search.sh:505
 msgid "%bDo you want to %s %b from the official repo?"

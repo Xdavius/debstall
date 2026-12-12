@@ -80,7 +80,7 @@ recipe_tmp=/tmp
 if grep -Eq "^[[:blank:]]*clean_build_on_disk[[:blank:]]*=[[:blank:]]*(true|\"true\"|'true')[[:blank:]]*(#.*)?$" "$recipe"; then
     recipe_tmp=/var/tmp
 fi
-chroot_tmp="${PACSTALL_TMPDIR:-${TMPDIR:-$recipe_tmp}}"
+chroot_tmp="${DEBSTALL_TMPDIR:-${TMPDIR:-$recipe_tmp}}"
 [[ -d $chroot_tmp && -w $chroot_tmp && -x $chroot_tmp ]] || fail "Chroot temporary directory is not writable: $chroot_tmp"
 chroot_tmp="$(realpath -e -- "$chroot_tmp")"
 
@@ -332,7 +332,7 @@ else
     install -Dm755 /tmp/debstall-input/debstall /usr/bin/debstall
     install -Dm755 -t /usr/share/debstall/scripts /tmp/debstall-input/scripts/*.sh
     install -d /usr/share/debstall/repo /usr/src/debstall /var/lib/debstall/metadata /var/log/debstall/error_log /tmp/debstall-output
-    printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > /usr/share/debstall/repo/pacstallrepo
+    printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > /usr/share/debstall/repo/debstallrepo
     cd /tmp/debstall-output
     cp /var/lib/dpkg/status /tmp/debstall-apt-status
     # The entire client already runs in the isolated rootfs.

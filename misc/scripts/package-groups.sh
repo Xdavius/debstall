@@ -27,8 +27,8 @@ function package_group_metadata() {
     done
 }
 
-# Match the version recorded by Pacstall against dpkg. A Debian replacement
-# can still have stale Pacstall metadata. Do not list or remove it as ours.
+# Match the version recorded by Debstall against dpkg. A Debian replacement
+# can still have stale Debstall metadata. Do not list or remove it as ours.
 function package_group_members() {
     local base id binary version architecture status spec installed_rows
     local -A installed=()
@@ -63,7 +63,7 @@ function package_group_list() {
 
 function package_group_distro_versions() {
     # Python APT exposes the archive origin of each available version. Using
-    # Candidate alone would just select the installed Pacstall version again.
+    # Candidate alone would just select the installed Debstall version again.
     python3 - "$@" <<'PY'
 import sys
 from functools import cmp_to_key

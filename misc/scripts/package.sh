@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
@@ -102,7 +102,7 @@ if ! checks; then
 fi
 
 # Running `-B` on a deb package doesn't make sense, so let's download instead
-if ((PACSTALL_INSTALL == 0)) && [[ ${pacname} == *-deb ]]; then
+if ((DEBSTALL_INSTALL == 0)) && [[ ${pacname} == *-deb ]]; then
     parse_source_entry "${source[0]}"
     if ! download "${source[0]}" "${dest}"; then
         fancy_message error $"Failed to download '%s'" "${source[0]}"
@@ -134,7 +134,7 @@ else
     full_version="${epoch+$epoch:}${pkgver}-pacstall${pkgrel:-1}"
 fi
 
-if ((PACSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(debstall -Ci "${pacname}" pacversion)" ]]; then
+if ((DEBSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(debstall -Ci "${pacname}" pacversion)" ]]; then
     fancy_message warn $"Reinstalling '%s'" "${pacname}"
 fi
 
@@ -158,7 +158,7 @@ if ! is_package_installed "${pacname}"; then
         # shellcheck disable=SC2031
         for pkg in "${conflicts[@]}" "${makeconflicts[@]}" "${checkconflicts[@]}"; do
             if ! array.contains replaces "${pkg}"; then
-                # Do we have an apt package installed (but not pacstall)?
+                # Do we have an apt package installed (but not Debstall)?
                 if is_apt_package_installed "${pkg}" && ! is_package_installed "${pkg}"; then
                     # Check if anything in conflicts variable is installed already
                     # shellcheck disable=SC2031
@@ -168,10 +168,10 @@ if ! is_package_installed "${pacname}"; then
                     clean_fail_down
                 fi
                 if [[ ${pkg} != "${pacname}" ]] && is_package_installed "${pkg}"; then
-                    # Same thing, but check if anything is installed with pacstall
+                    # Same thing, but check if anything is installed with Debstall
                     # shellcheck disable=SC2031
-                    fancy_message error $"%b conflicts with %s, which is currently installed by pacstall" "${RED}$pacname${NC}" "$pkg"
-                    suggested_solution $"Remove the pacstall package by running '%b'" "${UCyan}debstall -R $pkg${NC}"
+                    fancy_message error $"%b conflicts with %s, which is currently installed by Debstall" "${RED}$pacname${NC}" "$pkg"
+                    suggested_solution $"Remove the Debstall package by running '%b'" "${UCyan}debstall -R $pkg${NC}"
                     error_log 13 "install ${pacname}"
                     clean_fail_down
                 fi
@@ -181,7 +181,7 @@ if ! is_package_installed "${pacname}"; then
     if [[ -n ${breaks[*]} ]]; then
         for pkg in "${breaks[@]}"; do
             if ! array.contains replaces "${pkg}"; then
-                # Do we have an apt package installed (but not pacstall)?
+                # Do we have an apt package installed (but not Debstall)?
                 if is_apt_package_installed "${pkg}" && ! is_package_installed "${pkg}"; then
                     # Check if anything in breaks variable is installed already
                     fancy_message error $"%b breaks %s, which is currently installed by apt" "${RED}$pacname${NC}" "$pkg"
@@ -190,9 +190,9 @@ if ! is_package_installed "${pacname}"; then
                     clean_fail_down
                 fi
                 if [[ ${pkg} != "${pacname}" ]] && is_package_installed "${pkg}"; then
-                    # Same thing, but check if anything is installed with pacstall
-                    fancy_message error $"%b breaks %s, which is currently installed by pacstall" "${RED}$pacname${NC}" "$pkg"
-                    suggested_solution $"Remove the pacstall package by running '%b'" "${UCyan}debstall -R $pkg${NC}"
+                    # Same thing, but check if anything is installed with Debstall
+                    fancy_message error $"%b breaks %s, which is currently installed by Debstall" "${RED}$pacname${NC}" "$pkg"
+                    suggested_solution $"Remove the Debstall package by running '%b'" "${UCyan}debstall -R $pkg${NC}"
                     error_log 13 "install ${pacname}"
                     clean_fail_down
                 fi
@@ -202,10 +202,10 @@ if ! is_package_installed "${pacname}"; then
 fi
 
 if [[ -n ${pacdeps[*]} ]]; then
-    fancy_message info $"Checking pacstall dependencies"
+    fancy_message info $"Checking Debstall dependencies"
     for pdep in "${pacdeps[@]}"; do
         unset precmd
-        ((PACSTALL_DEBUG)) && precmd="-x"
+        ((DEBSTALL_DEBUG)) && precmd="-x"
         # If "${PACDIR}-pacdeps-$i" is available, it will trigger the logger to log it as a dependency
         touch "${PACDIR}-pacdeps-$pdep"
         cmd="-I"
@@ -213,14 +213,14 @@ if [[ -n ${pacdeps[*]} ]]; then
         [[ $DISABLE_PROMPTS == "yes" ]] && cmd+="P"
         [[ $NOCHECK ]] && cmd+="Nc"
         [[ $NOSANDBOX ]] && cmd+="Ns"
-        ${PACSTALL_VERBOSE} || cmd+="Q"
+        ${DEBSTALL_VERBOSE} || cmd+="Q"
 
         if [[ -n ${REPO} ]] && debstall -S "${pdep}@${REPO}" &> /dev/null; then
             repo="@${REPO}"
         fi
         if is_package_installed "${pdep}"; then
-            pacstall_pacdep_status="$(compare_remote_version "$pdep")"
-            if [[ $pacstall_pacdep_status == "update" ]]; then
+            pacdep_status="$(compare_remote_version "$pdep")"
+            if [[ $pacdep_status == "update" ]]; then
                 fancy_message sub $"%b [update]" "${PURPLE}${pdep}${NC} ${GREEN}↑${YELLOW}↓${NC}"
                 if ! debstall ${precmd} "$cmd" "${pdep}${repo}"; then
                     fancy_message error $"Failed to install dependency (%s from %s)" "${pdep}" "${PACKAGE}"
@@ -285,8 +285,8 @@ if ! [[ -f "${PACDIR}-no-download-${pkgbase}" ]]; then
     fancy_message info $"Retrieving packages"
 
     unset payload_arr
-    if [[ -n $PACSTALL_PAYLOAD && ! -f "${PACDIR}-pacdeps-${pacname}" ]]; then
-        mapfile -t payload_arr <<< "${PACSTALL_PAYLOAD//;:/$'\n'}"
+    if [[ -n $DEBSTALL_PAYLOAD && ! -f "${PACDIR}-pacdeps-${pacname}" ]]; then
+        mapfile -t payload_arr <<< "${DEBSTALL_PAYLOAD//;:/$'\n'}"
     fi
 
     for i in "${!source[@]}"; do
@@ -304,7 +304,7 @@ if ! [[ -f "${PACDIR}-no-download-${pkgbase}" ]]; then
                 source_url="file://${PKGPATH}/${dest}"
             else
                 if [[ -z ${REPO} ]]; then
-                    REPO="$(head -n1 "${SCRIPTDIR}/repo/pacstallrepo")"
+                    REPO="$(head -n1 "${SCRIPTDIR}/repo/debstallrepo")"
                 fi
                 # shellcheck disable=SC2031
                 source_url="${REPO}/packages/${pacname}/${source_url}"
@@ -410,7 +410,7 @@ update_runtime_depends || { ignore_stack=true; return 1; }
 makedeb
 
 # Metadata writing
-if ((PACSTALL_INSTALL != 0)); then
+if ((DEBSTALL_INSTALL != 0)); then
     meta_log
 fi
 

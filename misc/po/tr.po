@@ -11,159 +11,159 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 "X-Generator: Weblate 2026.10.dev0\n"
 
-#: pacstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
+#: debstall:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
 msgid "'%s' must be an unsigned integer"
 msgstr "'%s' işaretsiz bir tam sayı olmalıdır"
 
-#: pacstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
+#: debstall:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
 #: misc/scripts/fetch-sources.sh:175 misc/scripts/fetch-sources.sh:791
 #: misc/scripts/fetch-sources.sh:821 misc/scripts/package-base.sh:173
 #: misc/scripts/package-base.sh:194
 msgid "Cleaning up"
 msgstr "Temizleniyor"
 
-#: pacstall:400
+#: debstall:400
 msgid "Suggested solution(s)"
 msgstr "Önerilen çözüm(ler)"
 
-#: pacstall:434
+#: debstall:434
 msgid "Packagelist not found"
 msgstr "Packagelist bulunamadı"
 
-#: pacstall:435 pacstall:444
+#: debstall:435 debstall:444
 msgid "Confirm that '%b' exists"
 msgstr "'%b'in var olduğunu doğrulayın"
 
-#: pacstall:437
+#: debstall:437
 msgid "Failed to download file, check your connection"
 msgstr "Dosya indirmesi başarısız, bağlantınızı kontrol edin"
 
-#: pacstall:443
+#: debstall:443
 msgid "The URL cannot be found"
 msgstr "URL bulunamadı"
 
-#: pacstall:451
+#: debstall:451
 msgid "Failed with http code %s"
 msgstr "%s http kodu ile başarısız oldu"
 
-#: pacstall:452
+#: debstall:452
 msgid "Confirm that '%b' is accessible"
 msgstr "'%b'in erişilebilir olduğunu doğrulayın"
 
-#: pacstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
+#: debstall:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
 #: misc/scripts/update.sh:47
 msgid "Could not enter into %s"
 msgstr "%s içine girilemedi"
 
-#: pacstall:705
+#: debstall:705
 msgid "Reading input from pipe"
 msgstr "Pipe'tan girdi okunuyor"
 
-#: pacstall:772
+#: debstall:772
 msgid "Only one command flag can be used at a time"
 msgstr "Aynı anda yalnız bir komut flag'i kullanılabilir"
 
-#: pacstall:817
-msgid "Pacstall is already running another instance"
-msgstr "Pacstall başka bir işlemde çalışıyor"
+#: debstall:817
+msgid "Debstall is already running another instance"
+msgstr "Debstall başka bir işlemde çalışıyor"
 
-#: pacstall:823
+#: debstall:823
 msgid "The other instance has finished running, unlocking"
 msgstr "Diğer işlem çalışmayı bitirdi, kilit açılıyor"
 
-#: pacstall:858
+#: debstall:858
 msgid "Prompts are disabled"
 msgstr "İstemler devre dışı"
 
-#: pacstall:865
+#: debstall:865
 msgid "Package will be built and not installed"
 msgstr "Paket inşa edilecek ve kurulmayacak"
 
-#: pacstall:944 pacstall:1017 pacstall:1079 pacstall:1120 pacstall:1139
-#: pacstall:1319 pacstall:1379 pacstall:1407 misc/scripts/query-info.sh:28
+#: debstall:944 debstall:1017 debstall:1079 debstall:1120 debstall:1139
+#: debstall:1319 debstall:1379 debstall:1407 misc/scripts/query-info.sh:28
 msgid "You failed to specify a package"
 msgstr "Bir paket belirtemediniz"
 
-#: pacstall:949
+#: debstall:949
 msgid "The installation of %s was interrupted, removing files"
 msgstr "%s paketinin kurulumu kesildi, dosyalar kaldırılıyor"
 
-#: pacstall:986 misc/scripts/package-base.sh:139
+#: debstall:986 misc/scripts/package-base.sh:139
 msgid "%s does not exist"
 msgstr "%s yok"
 
-#: pacstall:1024
+#: debstall:1024
 msgid "Payload not found"
 msgstr "Yük bulunamadı"
 
-#: pacstall:1037 pacstall:1084 pacstall:1124 pacstall:1252 pacstall:1329
-#: pacstall:1366
+#: debstall:1037 debstall:1084 debstall:1124 debstall:1252 debstall:1329
+#: debstall:1366
 msgid "Could not connect to the internet"
 msgstr "Genel ağa bağlanılamadı"
 
-#: pacstall:1038 pacstall:1085 pacstall:1125 pacstall:1253 pacstall:1330
-#: pacstall:1367
+#: debstall:1038 debstall:1085 debstall:1125 debstall:1253 debstall:1330
+#: debstall:1367
 msgid "Confirm that the URLs '%b' or '%b' are accessible"
 msgstr "'%b' veya '%b' URL'lerinin erişilebilir olduğunu doğrulayın"
 
-#: pacstall:1054 pacstall:1344 misc/scripts/upgrade.sh:301
+#: debstall:1054 debstall:1344 misc/scripts/upgrade.sh:301
 msgid "Failed to download the %b pacscript"
 msgstr "%b pacscript'inin indirmesi başarısız"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Confirm that the package exists by running '%b'"
 msgstr "Paketin var olduğunu '%b' komutunu çalıştırarak doğrulayın"
 
-#: pacstall:1055 pacstall:1345
+#: debstall:1055 debstall:1345
 msgid "Check your internet connection"
 msgstr "Genel ağ bağlantınızı kontrol edin"
 
-#: pacstall:1061 misc/scripts/package-base.sh:163
+#: debstall:1061 misc/scripts/package-base.sh:163
 #: misc/scripts/package-base.sh:187
 msgid "Failed to install %b"
 msgstr "%b deb'inin kurulumu başarısız"
 
-#: pacstall:1148
+#: debstall:1148
 msgid "Failed to remove %b"
 msgstr "%b paketinin kaldırması başarısız oldu"
 
-#: pacstall:1171
+#: debstall:1171
 msgid "You failed to specify a repo to add"
 msgstr "Eklenilecek bir depo belirtemediniz"
 
-#: pacstall:1172
+#: debstall:1172
 msgid "Add a repository in the following format:"
 msgstr "Şu biçimde bir depo ekleyin:"
 
-#: pacstall:1172 pacstall:1195
+#: debstall:1172 debstall:1195
 msgid ""
-"Consult the pacstall man page by running '%b', and searching for the term "
+"Consult the debstall man page by running '%b', and searching for the term "
 "'%b'"
 msgstr ""
-"'%b' komutunu çalıştırarak pacstall man sayfasına başvurun ve '%b' terimini "
+"'%b' komutunu çalıştırarak debstall man sayfasına başvurun ve '%b' terimini "
 "arayın"
 
-#: pacstall:1194
+#: debstall:1194
 msgid "You failed to specify a repo to remove"
 msgstr "Kaldırılacak bir depo belirtemediniz"
 
-#: pacstall:1195
+#: debstall:1195
 msgid "Remove a repository in the following format:"
 msgstr "Şu biçimde bir depoyu kaldırın:"
 
-#: pacstall:1221
+#: debstall:1221
 msgid "%s is not a git repository"
 msgstr "%s bir git deposu değil"
 
-#: pacstall:1258
+#: debstall:1258
 msgid ""
-"The repository you are trying to upgrade to contains a version of pacstall "
+"The repository you are trying to upgrade to contains a version of debstall "
 "that cannot be updated from %b"
 msgstr ""
-"Yükseltme için belirttiğiniz depo %b ile güncellenemeyecek bir pacstall "
+"Yükseltme için belirttiğiniz depo %b ile güncellenemeyecek bir debstall "
 "sürümü içeriyor"
 
-#: pacstall:1259
+#: debstall:1259
 msgid ""
 "Visit %s for more information on how to reinstall. Most packages will also "
 "need to be reinstalled"
@@ -171,56 +171,56 @@ msgstr ""
 "Yeniden kurulum yönergeleri için %s sitesine uğrayın. Çoğu paket de yeniden "
 "kuruluma gereksinim duyacaktır"
 
-#: pacstall:1267
+#: debstall:1267
 msgid ""
-"Pacstall was installed from a %s, and cannot be updated with this command"
-msgstr "Pacstall %s kaynağından yüklendi, ve bu komutla güncellenemez"
+"Debstall was installed from a %s, and cannot be updated with this command"
+msgstr "Debstall %s kaynağından yüklendi, ve bu komutla güncellenemez"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b from the %b repository"
 msgstr "%b paketinin en son sürümünü %b deposundan kurun"
 
-#: pacstall:1268
+#: debstall:1268
 msgid "Install the latest %b with the command '%b'"
 msgstr "%b paketinin en son sürümünü %b komutuyla kurun"
 
-#: pacstall:1276 pacstall:1361
+#: debstall:1276 debstall:1361
 msgid "Invalid argument '%s'"
 msgstr "Geçersiz argüman '%s'"
 
-#: pacstall:1288
+#: debstall:1288
 msgid "Nothing installed yet"
 msgstr "Şu an herhangi bir paket kurulu değil"
 
-#: pacstall:1349
+#: debstall:1349
 msgid "%b pacscript is downloaded to %b"
 msgstr "%b pacscript'i %b dizinine indirildi"
 
-#: pacstall:1383 pacstall:1412 misc/scripts/query-info.sh:33
+#: debstall:1383 debstall:1412 misc/scripts/query-info.sh:33
 msgid "Package is not installed"
 msgstr "Paket kurulu değil"
 
-#: pacstall:1424
+#: debstall:1424
 msgid "'%b' is not a valid option, use '%b' or '%b'"
 msgstr "'%s' geçerli bir seçenek değil, '%b' veya '%b' kullanın"
 
-#: pacstall:1447
+#: debstall:1447
 msgid "Keeping build files"
 msgstr "İnşa dosyaları tutuluyor"
 
-#: pacstall:1452
+#: debstall:1452
 msgid "Skipping check() if present"
 msgstr "Eğer varsa check() atlanıyor"
 
-#: pacstall:1457
+#: debstall:1457
 msgid "Downloading package entries quietly"
 msgstr "Paket girişleri sessizce indiriliyor"
 
-#: pacstall:1462
+#: debstall:1462
 msgid "Building package without bwrap sandbox"
 msgstr "Paket bwrap sandbox olmadan inşa ediliyor"
 
-#: pacstall:1463
+#: debstall:1463
 msgid "Be cautious, this exposes your system to potential harm"
 msgstr "Dikkat edin, bu sisteminizi olası tehditlere maruz bırakır"
 
@@ -455,8 +455,8 @@ msgid "'%s' index '%s' is not formatted correctly"
 msgstr "'%s' indeksi '%s' düzgün biçimlendirilmemiş"
 
 #: misc/scripts/checks.sh:373
-msgid "'%s' is already used as a field in pacstall"
-msgstr "'%s' Pacstall'da zaten bir alan olarak kullanılıyor"
+msgid "'%s' is already used as a field in Debstall"
+msgstr "'%s' Debstall'da zaten bir alan olarak kullanılıyor"
 
 #: misc/scripts/checks.sh:376
 msgid "'%s' custom field cannot contain a space in field name"
@@ -777,24 +777,24 @@ msgid "Remove the apt package by running '%b'"
 msgstr "apt paketini '%b' kullanarak kaldırın"
 
 #: misc/scripts/package.sh:170
-msgid "%b conflicts with %s, which is currently installed by pacstall"
-msgstr "%b, pacstall tarafından kurulmuş %b paketiyle çakışıyor"
+msgid "%b conflicts with %s, which is currently installed by Debstall"
+msgstr "%b, debstall tarafından kurulmuş %b paketiyle çakışıyor"
 
 #: misc/scripts/package.sh:171 misc/scripts/package.sh:192
-msgid "Remove the pacstall package by running '%b'"
-msgstr "pacstall paketini '%b' kullanarak kaldırın"
+msgid "Remove the Debstall package by running '%b'"
+msgstr "debstall paketini '%b' kullanarak kaldırın"
 
 #: misc/scripts/package.sh:184
 msgid "%b breaks %s, which is currently installed by apt"
 msgstr "%s, şu anda apt ile kurulu %s paketini bozuyor"
 
 #: misc/scripts/package.sh:191
-msgid "%b breaks %s, which is currently installed by pacstall"
-msgstr "%s, şu anda pacstall ile kurulu %s paketini bozuyor"
+msgid "%b breaks %s, which is currently installed by Debstall"
+msgstr "%s, şu anda debstall ile kurulu %s paketini bozuyor"
 
 #: misc/scripts/package.sh:202
-msgid "Checking pacstall dependencies"
-msgstr "Pacstall bağımlılıkları kontrol ediliyor"
+msgid "Checking Debstall dependencies"
+msgstr "Debstall bağımlılıkları kontrol ediliyor"
 
 #: misc/scripts/package.sh:221
 msgid "%b [update]"
@@ -879,16 +879,16 @@ msgid "Replace '~' with the full home path on %b"
 msgstr "Tilde'nin (~) yerine tüm ev yolunuz olan %b dizinini koyun"
 
 #: misc/scripts/search.sh:389
-msgid "Pacstall repo line improperly formatted: %b"
-msgstr "Pacstall depo satırı yanlış biçimlendirilmiş: %b"
+msgid "Debstall repo line improperly formatted: %b"
+msgstr "Debstall depo satırı yanlış biçimlendirilmiş: %b"
 
 #: misc/scripts/search.sh:390 misc/scripts/search.sh:395
 msgid "You can remove or fix the URL by editing %b"
 msgstr "%b dosyasını düzenleyerek URL'i kaldırabilir veya düzeltebilirsiniz"
 
 #: misc/scripts/search.sh:394
-msgid "Cannot connect to Pacstall repo: %b"
-msgstr "Pacstall deposuna bağlanılamadı: %b"
+msgid "Cannot connect to Debstall repo: %b"
+msgstr "Debstall deposuna bağlanılamadı: %b"
 
 #: misc/scripts/search.sh:505
 msgid "%bDo you want to %s %b from the official repo?"
@@ -1006,10 +1006,10 @@ msgstr "%b paketini güncellemek ister misiniz?"
 
 #~ msgid ""
 #~ "If the URL is a private repo, edit ${CYAN}\\e]8;;file://$SCRIPTDIR/repo/"
-#~ "pacstallrepo\\a$SCRIPTDIR/repo/pacstallrepo\\e]8;;\\a${NC}"
+#~ "debstallrepo\\a$SCRIPTDIR/repo/debstallrepo\\e]8;;\\a${NC}"
 #~ msgstr ""
 #~ "Eğer URL bir gizli depo ise ${CYAN}\\e]8;;file://$SCRIPTDIR/repo/"
-#~ "pacstallrepo\\a$SCRIPTDIR/repo/pacstallrepo\\e]8;;\\a${NC} dosyasını "
+#~ "debstallrepo\\a$SCRIPTDIR/repo/debstallrepo\\e]8;;\\a${NC} dosyasını "
 #~ "düzenleyin"
 
 #~ msgid "${BLUE}${real_dep}${NC} ${RED}✗${NC} [required]"
@@ -1292,8 +1292,8 @@ msgstr "%b paketini güncellemek ister misiniz?"
 #~ msgid "Could not enter into ${HOME}"
 #~ msgstr "${HOME} dizinine girilemedi"
 
-#~ msgid "Returning ${CYAN}$SCRIPTDIR/repo/pacstallrepo${NC} backup"
-#~ msgstr "${CYAN}$SCRIPTDIR/repo/pacstallrepo${NC} yedeği dönülüyor"
+#~ msgid "Returning ${CYAN}$SCRIPTDIR/repo/debstallrepo${NC} backup"
+#~ msgstr "${CYAN}$SCRIPTDIR/repo/debstallrepo${NC} yedeği dönülüyor"
 
 #~ msgid ""
 #~ "use the syntax: -Qa ${GREEN}package${BYellow}#${YELLOW}NUM${NC}(${BPurple}"
@@ -1302,8 +1302,8 @@ msgstr "%b paketini güncellemek ister misiniz?"
 #~ "bu sözdizimini kullanın: -Qa ${GREEN}package${BYellow}#${YELLOW}NUM${NC}($"
 #~ "{BPurple}@${PURPLE}metalink${NC})"
 
-#~ msgid "Backing up ${CYAN}$SCRIPTDIR/repo/pacstallrepo${NC}"
-#~ msgstr "${CYAN}$SCRIPTDIR/repo/pacstallrepo${NC} yedekleniyor"
+#~ msgid "Backing up ${CYAN}$SCRIPTDIR/repo/debstallrepo${NC}"
+#~ msgstr "${CYAN}$SCRIPTDIR/repo/debstallrepo${NC} yedekleniyor"
 
 #~ msgid "Installing ${GREEN}$inst${NC}(${PURPLE}$login${NC}:${RED}$pr${NC})"
 #~ msgstr "${GREEN}$inst${NC}(${PURPLE}$login${NC}:${RED}$pr${NC}) kuruluyor"
@@ -1330,19 +1330,19 @@ msgstr "%b paketini güncellemek ister misiniz?"
 
 #~ msgid ""
 #~ "Add \\\"file://\\\" to the local repo absolute path on \\e]8;;file://"
-#~ "$SCRIPTDIR/repo/pacstallrepo\\a$CYAN$SCRIPTDIR/repo/"
-#~ "pacstallrepo$NC\\e]8;;\\a"
+#~ "$SCRIPTDIR/repo/debstallrepo\\a$CYAN$SCRIPTDIR/repo/"
+#~ "debstallrepo$NC\\e]8;;\\a"
 #~ msgstr ""
-#~ "\\e]8;;file://$SCRIPTDIR/repo/pacstallrepo\\a$CYAN$SCRIPTDIR/repo/"
-#~ "pacstallrepo$NC\\e]8;;\\a dosyasında mutlak yerel depo yoluna \\\"file://"
+#~ "\\e]8;;file://$SCRIPTDIR/repo/debstallrepo\\a$CYAN$SCRIPTDIR/repo/"
+#~ "debstallrepo$NC\\e]8;;\\a dosyasında mutlak yerel depo yoluna \\\"file://"
 #~ "\\\" ekleyin"
 
 #~ msgid ""
 #~ "Replace '~' with the full home path on \\e]8;;file://$SCRIPTDIR/repo/"
-#~ "pacstallrepo\\a$CYAN$SCRIPTDIR/repo/pacstallrepo$NC\\e]8;;\\a"
+#~ "debstallrepo\\a$CYAN$SCRIPTDIR/repo/debstallrepo$NC\\e]8;;\\a"
 #~ msgstr ""
-#~ "\\e]8;;file://$SCRIPTDIR/repo/pacstallrepo\\a$CYAN$SCRIPTDIR/repo/"
-#~ "pacstallrepo$NC\\e]8;;\\a dosyasında '~'ı home dizinin tam yolu ile "
+#~ "\\e]8;;file://$SCRIPTDIR/repo/debstallrepo\\a$CYAN$SCRIPTDIR/repo/"
+#~ "debstallrepo$NC\\e]8;;\\a dosyasında '~'ı home dizinin tam yolu ile "
 #~ "değiştirin"
 
 #~ msgid "There is no package with the name $IRed$INFOQUERY$NC"

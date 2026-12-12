@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 # A collection of checks to verify a pacscript is correct
 
@@ -151,15 +151,15 @@ function lint_source_deb_test() {
 function lint_source() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local ret=0 test_source has_source=0 source_distro_archs
-    for source_distro in "${PACSTALL_KNOWN_DISTROS[@]}"; do
-        for known_arch in "${PACSTALL_KNOWN_ARCH[@]}"; do
+    for source_distro in "${DEBSTALL_KNOWN_DISTROS[@]}"; do
+        for known_arch in "${DEBSTALL_KNOWN_ARCH[@]}"; do
             source_distro_archs+=("${source_distro}_${known_arch}")
         done
     done
     if [[ -n ${source[0]} ]]; then
         has_source=1
     else
-        for sarch in "${PACSTALL_KNOWN_ARCH[@]}" "${PACSTALL_KNOWN_DISTROS[@]}" "${source_distro_archs[@]}"; do
+        for sarch in "${DEBSTALL_KNOWN_ARCH[@]}" "${DEBSTALL_KNOWN_DISTROS[@]}" "${source_distro_archs[@]}"; do
             local source_arch="source_${sarch}[@]"
             if [[ -n ${!source_arch} ]]; then
                 has_source=1
@@ -175,7 +175,7 @@ function lint_source() {
         fancy_message error $"Package does not contain '%s'" "source"
         ret=1
     else
-        for sarch in "${PACSTALL_KNOWN_ARCH[@]}" "${PACSTALL_KNOWN_DISTROS[@]}" "${source_distro_archs[@]}"; do
+        for sarch in "${DEBSTALL_KNOWN_ARCH[@]}" "${DEBSTALL_KNOWN_DISTROS[@]}" "${source_distro_archs[@]}"; do
             local source_arch="source_${sarch}[@]" raw_carch_source="source_${TARCH}[@]" raw_distbase_source="source_${DISTRO%:*}[@]" \
                 raw_distver_source="source_${DISTRO#*:}[@]" raw_distbase_carch_source="source_${DISTRO%:*}_${TARCH}[@]" \
                 raw_distver_carch_source="source_${DISTRO#*:}_${TARCH}[@]" carch_source distbase_source distver_source distbase_carch_source distver_carch_source
@@ -264,13 +264,13 @@ function lint_deps() {
         local -n dep_array="test_${dep_type}"
         local -n type_array="${dep_type}"
         dep_array=("${type_array[@]}")
-        for kdarch in "${PACSTALL_KNOWN_ARCH[@]}"; do
+        for kdarch in "${DEBSTALL_KNOWN_ARCH[@]}"; do
             [[ ${kdarch} != "${TARCH}" ]] && lint_var_arch "${dep_type}" "${kdarch}"
         done
-        for kdistro in "${PACSTALL_KNOWN_DISTROS[@]}"; do
+        for kdistro in "${DEBSTALL_KNOWN_DISTROS[@]}"; do
             if [[ ${kdistro} != "${DISTRO%:*}" && ${kdistro} != "${DISTRO#*:}" ]]; then
                 lint_var_arch "${dep_type}" "${kdistro}"
-                for kddarch in "${PACSTALL_KNOWN_ARCH[@]}"; do
+                for kddarch in "${DEBSTALL_KNOWN_ARCH[@]}"; do
                     [[ ${kddarch} != "${TARCH}" ]] && lint_var_arch "${dep_type}" "${kdistro}" "${kddarch}"
                 done
             fi
@@ -307,13 +307,13 @@ function lint_relations() {
         local -n rel_array="test_${rel_type}"
         local -n rtype_array="${rel_type}"
         rel_array=("${rtype_array[@]}")
-        for rdarch in "${PACSTALL_KNOWN_ARCH[@]}"; do
+        for rdarch in "${DEBSTALL_KNOWN_ARCH[@]}"; do
             [[ ${rdarch} != "${TARCH}" ]] && lint_var_arch "${rel_type}" "${rdarch}"
         done
-        for rdistro in "${PACSTALL_KNOWN_DISTROS[@]}"; do
+        for rdistro in "${DEBSTALL_KNOWN_DISTROS[@]}"; do
             if [[ ${rdistro} != "${DISTRO%:*}" && ${rdistro} != "${DISTRO#*:}" ]]; then
                 lint_var_arch "${rel_type}" "${rdistro}"
-                for rddarch in "${PACSTALL_KNOWN_ARCH[@]}"; do
+                for rddarch in "${DEBSTALL_KNOWN_ARCH[@]}"; do
                     [[ ${rddarch} != "${TARCH}" ]] && lint_var_arch "${rel_type}" "${rdistro}" "${rddarch}"
                 done
             fi
@@ -370,7 +370,7 @@ function lint_fields() {
             fi
             tlogvar="${tfield%:*}"
             if array.contains deblog_used "${tlogvar}"; then
-                fancy_message error $"'%s' is already used as a field in pacstall" "${tlogvar}"
+                fancy_message error $"'%s' is already used as a field in Debstall" "${tlogvar}"
                 ret=1
             elif [[ ${tlogvar} =~ [[:space:]] ]]; then
                 fancy_message error $"'%s' custom field cannot contain a space in field name" "${tlogvar}"
@@ -395,12 +395,12 @@ function lint_hash() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local ret=0 test_hash harch test_hashsum_type test_hashsum_style test_hash_arch test_hashsum_method test_hashsum_value \
         hash_distro_archs
-    for hash_distro in "${PACSTALL_KNOWN_DISTROS[@]}"; do
-        for known_arch in "${PACSTALL_KNOWN_ARCH[@]}"; do
+    for hash_distro in "${DEBSTALL_KNOWN_DISTROS[@]}"; do
+        for known_arch in "${DEBSTALL_KNOWN_ARCH[@]}"; do
             hash_distro_archs+=("${hash_distro}_${known_arch}")
         done
     done
-    for test_hashsum_type in "${PACSTALL_KNOWN_SUMS[@]}"; do
+    for test_hashsum_type in "${DEBSTALL_KNOWN_SUMS[@]}"; do
         local -n test_hashsum_style="${test_hashsum_type}sums"
         if [[ -n ${test_hashsum_style[*]} ]]; then
             if [[ -z ${test_hash[*]} ]]; then
@@ -414,12 +414,12 @@ function lint_hash() {
             fi
         fi
     done
-    for test_hashsum_type in "${PACSTALL_KNOWN_SUMS[@]}"; do
+    for test_hashsum_type in "${DEBSTALL_KNOWN_SUMS[@]}"; do
         if ((ret == 1)); then
             break
         fi
         local -n test_hashsum_style="${test_hashsum_type}sums"
-        for harch in "${PACSTALL_KNOWN_ARCH[@]}" "${PACSTALL_KNOWN_DISTROS[@]}" "${hash_distro_archs[@]}"; do
+        for harch in "${DEBSTALL_KNOWN_ARCH[@]}" "${DEBSTALL_KNOWN_DISTROS[@]}" "${hash_distro_archs[@]}"; do
             local -n test_hash_arch="${test_hashsum_type}sums_${harch}"
             [[ ${harch} != "${TARCH}" &&
                 ${harch} != "${DISTRO%:*}" &&
@@ -451,17 +451,17 @@ function lint_hash() {
     if [[ -n ${test_hash[*]} ]]; then
         case ${test_hashsum_method} in
             # b2 or sha512
-            "${PACSTALL_KNOWN_SUMS[0]}" | "${PACSTALL_KNOWN_SUMS[1]}") test_hashsum_value=128 ;;
+            "${DEBSTALL_KNOWN_SUMS[0]}" | "${DEBSTALL_KNOWN_SUMS[1]}") test_hashsum_value=128 ;;
             # sha384
-            "${PACSTALL_KNOWN_SUMS[2]}") test_hashsum_value=96 ;;
+            "${DEBSTALL_KNOWN_SUMS[2]}") test_hashsum_value=96 ;;
             # sha256
-            "${PACSTALL_KNOWN_SUMS[3]}") test_hashsum_value=64 ;;
+            "${DEBSTALL_KNOWN_SUMS[3]}") test_hashsum_value=64 ;;
             # sha224
-            "${PACSTALL_KNOWN_SUMS[4]}") test_hashsum_value=56 ;;
+            "${DEBSTALL_KNOWN_SUMS[4]}") test_hashsum_value=56 ;;
             # sha1
-            "${PACSTALL_KNOWN_SUMS[5]}") test_hashsum_value=40 ;;
+            "${DEBSTALL_KNOWN_SUMS[5]}") test_hashsum_value=40 ;;
             # md5
-            "${PACSTALL_KNOWN_SUMS[6]}") test_hashsum_value=32 ;;
+            "${DEBSTALL_KNOWN_SUMS[6]}") test_hashsum_value=32 ;;
         esac
         for i in "${!test_hash[@]}"; do
             if [[ ${test_hash[i]} == "SKIP" ]]; then
@@ -533,7 +533,7 @@ function lint_incompatible() {
 function lint_arch() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     # shellcheck disable=SC2034
-    local ret=0 el_arch key idx=0 has_carch=false has_aarch=false known_archs=("any" "all" "${PACSTALL_KNOWN_ARCH[@]}")
+    local ret=0 el_arch key idx=0 has_carch=false has_aarch=false known_archs=("any" "all" "${DEBSTALL_KNOWN_ARCH[@]}")
     local -A AARCHS_MAP=(
         ["amd64"]="x86_64"
         ["arm64"]="aarch64"

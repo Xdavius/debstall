@@ -1,26 +1,26 @@
 #!/bin/bash
 
-#     ____                  __        ____
-#    / __ \____ ___________/ /_____ _/ / /
-#   / /_/ / __ `/ ___/ ___/ __/ __ `/ / /
-#  / ____/ /_/ / /__(__  ) /_/ /_/ / / /
-# /_/    \__,_/\___/____/\__/\__,_/_/_/
+#  ____  _____ ____ ____ _____  _    _     _
+# |  _ \| ____| __ ) ___|_   _|/ \  | |   | |
+# | | | |  _| |  _ \___ \ | | / _ \ | |   | |
+# | |_| | |___| |_) |__) || |/ ___ \| |___| |___
+# |____/|_____|____/____/ |_/_/   \_\_____|_____|
 #
 # Copyright (C) 2020-present
 #
-# This file is part of Pacstall
+# This file is part of Debstall, based on Pacstall.
 #
-# Pacstall is free software: you can redistribute it and/or modify
+# Debstall is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, version 3 of the License
 #
-# Pacstall is distributed in the hope that it will be useful,
+# Debstall is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
-# along with Pacstall. If not, see <https://www.gnu.org/licenses/>.
+# along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
@@ -216,7 +216,7 @@ function gather_down() {
 function git_down() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local revision gitopts submodules=true no_submodule silence quiet
-    ${PACSTALL_VERBOSE} || silence=("&>" "/dev/null") quiet="--quiet"
+    ${DEBSTALL_VERBOSE} || silence=("&>" "/dev/null") quiet="--quiet"
     dest="${dest%.git}"
     if [[ -n ${git_branch} || -n ${git_tag} ]]; then
         if [[ -n ${git_branch} ]]; then
@@ -365,7 +365,7 @@ function deb_down() {
             exit 1
         fi
     fi
-    if [[ -n ${pacdeps[*]} || ${depends[*]} || ${makedepends[*]} || ${checkdepends[*]} ]] && repacstall "${dest}" || sudo apt install -y -f ./"${dest}" --allow-downgrades 2> /dev/null; then
+    if [[ -n ${pacdeps[*]} || ${depends[*]} || ${makedepends[*]} || ${checkdepends[*]} ]] && repack_deb "${dest}" || sudo apt install -y -f ./"${dest}" --allow-downgrades 2> /dev/null; then
         meta_log
         if [[ -f "${PACDIR}-pacdeps-$pacname" ]]; then
             sudo apt-mark auto "${gives:-$pacname}" 2> /dev/null
@@ -447,7 +447,7 @@ function file_down() {
     esac
 }
 
-# currently expecting: 1=hash 2=PACSTALL_KNOWN_SUMS 3=hashum_method 4=${CARCH}/${DISTRO} 5=${CARCH}
+# currently expecting: 1=hash 2=DEBSTALL_KNOWN_SUMS 3=hashum_method 4=${CARCH}/${DISTRO} 5=${CARCH}
 function append_hash_entry() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local -n append="${1}" sums="${2}" exp_method="${3}"
@@ -494,14 +494,14 @@ function append_modifier_entries() {
     # shellcheck disable=SC2034
     local APPARCH="${1}" APPDISTRO="${2}"
     # append arrays from least to most specific
-    append_hash_entry hash PACSTALL_KNOWN_SUMS hashsum_method
-    append_hash_entry hash PACSTALL_KNOWN_SUMS hashsum_method "${APPARCH}"
+    append_hash_entry hash DEBSTALL_KNOWN_SUMS hashsum_method
+    append_hash_entry hash DEBSTALL_KNOWN_SUMS hashsum_method "${APPARCH}"
     # distro base
-    append_hash_entry hash PACSTALL_KNOWN_SUMS hashsum_method "${APPDISTRO%:*}"
+    append_hash_entry hash DEBSTALL_KNOWN_SUMS hashsum_method "${APPDISTRO%:*}"
     # distro version
-    append_hash_entry hash PACSTALL_KNOWN_SUMS hashsum_method "${APPDISTRO#*:}"
-    append_hash_entry hash PACSTALL_KNOWN_SUMS hashsum_method "${APPDISTRO%:*}" "${APPARCH}"
-    append_hash_entry hash PACSTALL_KNOWN_SUMS hashsum_method "${APPDISTRO#*:}" "${APPARCH}"
+    append_hash_entry hash DEBSTALL_KNOWN_SUMS hashsum_method "${APPDISTRO#*:}"
+    append_hash_entry hash DEBSTALL_KNOWN_SUMS hashsum_method "${APPDISTRO%:*}" "${APPARCH}"
+    append_hash_entry hash DEBSTALL_KNOWN_SUMS hashsum_method "${APPDISTRO#*:}" "${APPARCH}"
     for i in {source,depends,makedepends,optdepends,pacdeps,checkdepends,provides,conflicts,breaks,replaces,enhances,recommends,suggests,makeconflicts,checkconflicts}; do
         append_var_arch "${i}" "${APPARCH}"
         append_var_arch "${i}" "${APPDISTRO%:*}"
@@ -841,7 +841,7 @@ function install_builddepends() {
         (
             unset pre_{upgrade,install,remove} post_{upgrade,install,remove} priority provides conflicts replaces breaks gives enhances recommends suggests custom_fields
             # shellcheck disable=SC2030
-            PACSTALL_INSTALL=1
+            DEBSTALL_INSTALL=1
             # shellcheck disable=SC2030
             pacname="${PACKAGE}-dummy-builddeps"
             sudo mkdir -p "${STAGEDIR}/${pacname}/DEBIAN"
@@ -908,7 +908,7 @@ function compare_remote_version() {
         remote_safe="${remote_tmp}"
         # shellcheck disable=SC2034
         curl -fsSL "$remoterepo/packages/$crv_fetch/.SRCINFO" | sudo tee "${remote_safe}" > /dev/null || { ignore_stack=true; return 1; }
-        sudo chown "${PACSTALL_USER}" "${remote_safe}"
+        sudo chown "${DEBSTALL_USER}" "${remote_safe}"
         srcinfo.parse "${remote_safe}" "${crv_fetch}"
         srcinfo.match_pkg "crv_base" "${crv_fetch}" "pkgbase"
         for remv in "pkgver" "pkgrel" "epoch"; do
