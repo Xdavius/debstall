@@ -4,6 +4,8 @@ Debstall is Xdavius’s Debian-oriented fork of [Pacstall](https://github.com/pa
 It uses the Pacstall recipe format and keeps its own configuration and package
 metadata. It can be installed alongside upstream Pacstall.
 
+See the [Debstall documentation](docs/README.md) for user and recipe guides.
+
 ## Install on Debian 13
 
 Run these commands in a **Debian** terminal. If you use an Arch Linux Distrobox
