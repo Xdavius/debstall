@@ -132,7 +132,7 @@ dans `.SRCINFO` correspond au changelog patché de la recette.
 - [x] Installer le constructeur seul sur Debian 13, puis ajouter la CLI.
   Vérifier la mise à niveau et le retrait des deux paquets.
 - [x] Générer les index du catalogue sur la branche locale du dépôt `recipes`.
-- [ ] Publier le tag `v7.4.0` du client avant de publier la branche du
+- [x] Publier le tag `v7.4.0` du client avant de publier la branche du
   catalogue. La recette utilise ce tag comme source.
 
 Sur Debian 13, une archive locale du client a permis de construire les deux
