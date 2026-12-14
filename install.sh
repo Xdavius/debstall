@@ -244,7 +244,7 @@ function install_apps() (
         package-groups quality-assurance query-info remove repo-upgrade repo-versions report runtime search source-install update upgrade)
     local -a engine_scripts=(build bwrap checks error-log fetch-sources package-base package package-repository
         report runtime source-entry srcinfo target version-constraints)
-    local -a builder_scripts=(artifacts catalog-metadata chroot package-metadata recipe-worker)
+    local -a builder_scripts=(artifacts catalog-metadata chroot config debscript debian-source dkms git-source package-metadata recipe-worker)
     client="$installer_dir/apps/debstall"
     engine="$installer_dir/apps/makedebpkg"
 
@@ -256,7 +256,7 @@ function install_apps() (
         trap 'rm -rf -- "$staging"' EXIT
         client="$staging/debstall"
         engine="$staging/makedebpkg"
-        mkdir -p "$client/"{bin,scripts,man,po,completion} "$engine/"{bin,lib,scripts} || return 1
+        mkdir -p "$client/"{bin,scripts,man,po,completion} "$engine/"{bin,etc,lib,scripts} || return 1
         fetch_client_file apps/debstall/po/LINGUAS "$client/po/LINGUAS" || return 1
         for script in "${client_scripts[@]}"; do
             fetch_client_file "apps/debstall/scripts/$script.sh" "$client/scripts/$script.sh" & pids+=("$!")
@@ -273,7 +273,7 @@ function install_apps() (
         for script in Makefile bin/debstall man/debstall.8 man/debstall.5 completion/bash completion/fish; do
             fetch_client_file "apps/debstall/$script" "$client/$script" & pids+=("$!")
         done
-        for script in Makefile bin/makedebpkg; do
+        for script in Makefile bin/makedebpkg etc/makedebpkg.conf; do
             fetch_client_file "apps/makedebpkg/$script" "$engine/$script" & pids+=("$!")
         done
         for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
