@@ -25,10 +25,10 @@
 export METADIR="/var/lib/debstall/metadata"
 export LOGDIR="/var/log/debstall/error_log"
 export SCRIPTDIR="/usr/share/debstall"
+builder_dir=/usr/share/makedebpkg
 export PACDIR="/tmp/debstall-work"
 export MAN8DIR="/usr/share/man/man8"
 export MAN5DIR="/usr/share/man/man5"
-export PODIR="${SCRIPTDIR}/po"
 export BASH_COMPLETION_DIR="/usr/share/bash-completion/completions"
 export FISH_COMPLETION_DIR="/usr/share/fish/vendor_completions.d"
 export REPO="https://raw.githubusercontent.com/Xdavius/debstall/main"
@@ -42,7 +42,7 @@ if [[ ${1:-} == --update ]]; then
     updating=true
     REPO="${2:?Missing update source}"
     update_channel="${3:-}"
-elif [[ -n $installer_dir && -x $installer_dir/debstall && -f $installer_dir/misc/po/LINGUAS ]]; then
+elif [[ -n $installer_dir && -x $installer_dir/apps/debstall/bin/debstall && -f $installer_dir/apps/debstall/po/LINGUAS ]]; then
     REPO="file://$installer_dir"
 fi
 export DEBSTALL_USER="${SUDO_USER:-$(id -un)}"
@@ -214,26 +214,11 @@ function fetch_client_file() {
     fi
 }
 
-function fetch_i18n() {
-    fancy_message info "Fetching translation list"
-    local list
-    list="$(mktemp)" || return 1
-    if ! fetch_client_file misc/po/LINGUAS "$list"; then
-        rm -f -- "$list"
-        return 1
-    fi
-    mapfile -t linguas < "$list"
-    rm -f -- "$list"
-}
-
 function build_dirs() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Making directories"
-    mkdir -p "${SCRIPTDIR}/scripts" "${SCRIPTDIR}/repo" "${PACDIR}" "${METADIR}" "${LOGDIR}" "${MAN8DIR}" "${MAN5DIR}" "${PODIR}" "${BASH_COMPLETION_DIR}" "${FISH_COMPLETION_DIR}" || return 1
-    chown -- "$DEBSTALL_USER" "$PACDIR" "$LOGDIR" || return 1
-    for lang in "${linguas[@]}"; do
-        mkdir -p "/usr/share/locale/${lang}/LC_MESSAGES/" || return 1
-    done
+    mkdir -p "$SCRIPTDIR/repo" "$PACDIR" "$METADIR" "$LOGDIR" || return 1
+    chown -- "$DEBSTALL_USER" "$PACDIR" "$LOGDIR"
 }
 
 function migrate_legacy_data() {
@@ -251,45 +236,59 @@ function migrate_legacy_data() {
     touch -- "$METADIR/../.legacy-migrated"
 }
 
-function fetch_scripts() (
+function install_apps() (
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Preparing Debstall files"
-    local staging script lang pid failed=0
-    local -a pids=() client_scripts=(
-        "error-log" "add-repo" "search" "dep-tree" "version-constraints"
-        "checks" "get-pacscript" "package" "package-base" "fetch-sources"
-        "build" "upgrade" "remove" "update" "query-info" "quality-assurance"
-        "bwrap" "srcinfo" "manage-repo" "clean-build" "package-groups" "source-install" "apt-repo" "repo-upgrade"
-    )
-    staging="$(mktemp -d)" || return 1
-    trap 'rm -rf -- "$staging"' EXIT
-    mkdir -p "$staging/scripts" "$staging/po" || return 1
-    for script in "${client_scripts[@]}"; do
-        fetch_client_file "misc/scripts/$script.sh" "$staging/scripts/$script.sh" &
-        pids+=("$!")
-    done
-    for lang in "${linguas[@]}"; do
-        fetch_client_file "misc/po/$lang.po" "$staging/po/$lang.po" &
-        pids+=("$!")
-    done
-    fetch_client_file debstall "$staging/debstall" & pids+=("$!")
-    fetch_client_file misc/man/debstall.8 "$staging/debstall.8" & pids+=("$!")
-    fetch_client_file misc/man/debstall.5 "$staging/debstall.5" & pids+=("$!")
-    fetch_client_file misc/completion/bash "$staging/debstall-bash" & pids+=("$!")
-    fetch_client_file misc/completion/fish "$staging/debstall.fish" & pids+=("$!")
-    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-    ((failed == 0)) || return 1
-    bash -n "$staging/debstall" || return 1
+    local staging client engine script lang pid failed=0
+    local -a pids=() client_scripts=(add-repo apt-repo dep-tree error-log get-pacscript manage-repo
+        package-groups quality-assurance query-info remove repo-upgrade repo-versions report runtime search source-install update upgrade)
+    local -a engine_scripts=(build bwrap checks error-log fetch-sources package-base package package-repository
+        report runtime source-entry srcinfo target version-constraints)
+    local -a builder_scripts=(artifacts catalog-metadata chroot config debscript debian-source dkms git-source package-metadata recipe-worker)
+    client="$installer_dir/apps/debstall"
+    engine="$installer_dir/apps/makedebpkg"
 
-    install -m755 -t "$SCRIPTDIR/scripts" "$staging/scripts/"*.sh || return 1
-    if ((${#linguas[@]})); then
-        install -m644 -t "$PODIR" "$staging/po/"*.po || return 1
+    if [[ $REPO == file://* ]]; then
+        client="${REPO#file://}/apps/debstall"
+        engine="${REPO#file://}/apps/makedebpkg"
+    else
+        staging="$(mktemp -d)" || return 1
+        trap 'rm -rf -- "$staging"' EXIT
+        client="$staging/debstall"
+        engine="$staging/makedebpkg"
+        mkdir -p "$client/"{bin,scripts,man,po,completion} "$engine/"{bin,etc,lib,scripts} || return 1
+        fetch_client_file apps/debstall/po/LINGUAS "$client/po/LINGUAS" || return 1
+        for script in "${client_scripts[@]}"; do
+            fetch_client_file "apps/debstall/scripts/$script.sh" "$client/scripts/$script.sh" & pids+=("$!")
+        done
+        for script in "${engine_scripts[@]}"; do
+            fetch_client_file "apps/makedebpkg/scripts/$script.sh" "$engine/scripts/$script.sh" & pids+=("$!")
+        done
+        for script in "${builder_scripts[@]}"; do
+            fetch_client_file "apps/makedebpkg/lib/$script.sh" "$engine/lib/$script.sh" & pids+=("$!")
+        done
+        for lang in $(< "$client/po/LINGUAS"); do
+            fetch_client_file "apps/debstall/po/$lang.po" "$client/po/$lang.po" & pids+=("$!")
+        done
+        for script in Makefile bin/debstall man/debstall.8 man/debstall.5 completion/bash completion/fish; do
+            fetch_client_file "apps/debstall/$script" "$client/$script" & pids+=("$!")
+        done
+        for script in Makefile bin/makedebpkg etc/makedebpkg.conf; do
+            fetch_client_file "apps/makedebpkg/$script" "$engine/$script" & pids+=("$!")
+        done
+        for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+        ((failed == 0)) || return 1
     fi
-    install -m644 "$staging/debstall.8" "$MAN8DIR/debstall.8" || return 1
-    install -m644 "$staging/debstall.5" "$MAN5DIR/debstall.5" || return 1
-    install -m644 "$staging/debstall-bash" "$BASH_COMPLETION_DIR/debstall" || return 1
-    install -m644 "$staging/debstall.fish" "$FISH_COMPLETION_DIR/debstall.fish" || return 1
-    install -m755 "$staging/debstall" /usr/bin/debstall || return 1
+
+    make -C "$engine" install DESTDIR= || return 1
+    make -C "$client" install DESTDIR= INSTALL_CATALOG=no || return 1
+
+    for script in build bwrap checks fetch-sources package-base package srcinfo version-constraints clean-build; do
+        rm -f -- "$SCRIPTDIR/scripts/$script.sh" || return 1
+    done
+    for script in apt-repo dep-tree get-pacscript manage-repo query-info search; do
+        rm -f -- "$builder_dir/scripts/$script.sh" || return 1
+    done
 
     if [[ ! -e $SCRIPTDIR/repo/debstallrepo && -r $SCRIPTDIR/repo/pacstallrepo ]]; then
         cp -- "$SCRIPTDIR/repo/pacstallrepo" "$SCRIPTDIR/repo/debstallrepo" || return 1
@@ -301,28 +300,6 @@ function fetch_scripts() (
         printf '%s\n' "${update_channel:-Xdavius/debstall main}" > "$SCRIPTDIR/repo/update" || return 1
     fi
 )
-
-function build_i18n() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    fancy_message info "Building translations"
-    for lang in "${linguas[@]}"; do
-        msgfmt -o "/usr/share/locale/${lang}/LC_MESSAGES/debstall.mo" "${PODIR}/${lang}.po" || return 1
-    done
-}
-
-function build_man() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    fancy_message info "Building manpages"
-    gzip --force -9n "${MAN8DIR}/debstall.8" || return 1
-    gzip --force -9n "${MAN5DIR}/debstall.5" || return 1
-}
-
-function set_exec() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    fancy_message info "Making scripts executable"
-    chmod +x "/usr/bin/debstall" || return 1
-    chmod +x "${SCRIPTDIR}/scripts/"* || return 1
-}
 
 function read_client_version() {
     sed -nE 's/^version_number="([^"]+)"$/\1/p' /usr/bin/debstall
@@ -340,13 +317,9 @@ function run_install() {
     echo -e "${PACYELLOW}┌────────────────────────┐\n│   ${PACCYAN}Debstall Installer${PACYELLOW}   │\n└────────────────────────┘${NC}\n"
     pre_update || return 1
     install_deps || return 1
-    fetch_i18n || return 1
     build_dirs || return 1
     migrate_legacy_data || return 1
-    fetch_scripts || return 1
-    build_i18n || return 1
-    build_man || return 1
-    set_exec || return 1
+    install_apps || return 1
     if $rename_legacy; then
         rm -f -- /usr/bin/pacstall "$MAN8DIR/pacstall.8.gz" "$MAN5DIR/pacstall.5.gz" \
             "$BASH_COMPLETION_DIR/pacstall" "$FISH_COMPLETION_DIR/pacstall.fish" || return 1

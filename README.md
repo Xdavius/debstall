@@ -47,7 +47,8 @@ debstall -R zlib-probe
 
 In a terminal, `debstall -L` groups installed binaries by recipe. Use
 `debstall -L --groups` to get that view when redirecting output. Plain `-L`
-continues to print the flat list of metadata names for scripts.
+prints a flat list of installed names when piped. Debstall reads the package
+state and its own control fields from dpkg.
 
 ```sh
 debstall -R mesa --dry-run            # Preview removing the recipe's binaries
@@ -67,12 +68,10 @@ associated packages are replaced or restored, or the preferences are removed.
 
 ## APT repository recipes
 
-A recipe ending in `-repo` can set up an APT source and offer a choice of packages.
-After installing the repository recipe, choose one or more packages in the menu
-or press Enter to keep only the source. Open the menu again later with
-`debstall --repo-packages RECIPE` or name the packages on the command line.
-Explicit names may include other packages from the same APT repository. With `-P`, Debstall installs optional
-packages only when you name them explicitly.
+A recipe ending in `-repo` can set up an APT source and offer packages from
+it. Debstall reads the signed repository indexes in a temporary directory
+and offers the compatible packages before installing the source. Press
+Enter or choose `0` to install only the source.
 
 ```sh
 debstall -I nvidia-repo
@@ -80,11 +79,16 @@ debstall --repo-packages nvidia-repo cuda-toolkit
 debstall -L --groups
 ```
 
-Debstall asks APT for the selected versions from the declared repository. It
-registers explicitly selected packages under the recipe. APT still manages
-dependencies and upgrades, and `-L` reports the currently installed versions.
-Remove an individual selection with `debstall -R PACKAGE` or remove the whole
-group with `debstall -R RECIPE` after reviewing the APT simulation.
+Debstall installs the repository package and the selected packages in one
+APT transaction. The repository package records the selection in
+`X-Debstall-Selected-Packages`. dpkg provides the live installation status,
+so a package removed with APT disappears from `-L`. Remove an individual
+package with `debstall -R PACKAGE` or preview removing the whole group with
+`debstall -R RECIPE --dry-run`.
+
+Use `debstall --repo-packages RECIPE` to add choices later. Explicit names
+may include other packages from the same APT repository. With `-P`,
+Debstall installs optional packages only when you name them explicitly.
 
 ### Upgrading APT repositories
 
@@ -116,16 +120,45 @@ entry may be just a name or `name: description`. For an archive with a named
 suite, set `apt_repo_suite='trixie'` and `apt_repo_components=('main')`.
 The default suite is `/` for a flat archive.
 
-Debstall generates the APT source configuration, installs the public key for
-signature verification and creates the package menu. The package name must end in `-repo`. The NVIDIA
+The builder packages the APT source configuration, its signing key and the
+list of offered packages. Debstall installs that package and handles the menu. The package name must end in `-repo`. The NVIDIA
 recipe in Debstall Recipes is a complete example.
 
-## Clean builds
+## Install from a checkout
+
+Each application has its own Makefile. Use `make check` in its directory
+to check the Bash sources. Use `DESTDIR` to stage one application for
+packaging.
+
+```sh
+make -C apps/makedebpkg install DESTDIR="$PWD/stage-engine"
+make -C apps/debstall install DESTDIR="$PWD/stage-cli"
+```
+
+The Debstall Makefile uses `msgfmt` from gettext to compile the
+translations. `install.sh` installs the runtime dependencies, calls both
+Makefiles and preserves the existing recipe catalog and update channel.
+
+## Building packages
+
+`makedebpkg` is the standalone Bash builder in `apps/makedebpkg/`.
+It reads a local pacscript and produces Debian packages. Debstall owns
+catalog lookup, package selection, APT transactions and installed-package
+tracking. Debstall calls the builder as a separate command and reads its
+NUL-separated list of absolute package paths from `--print0`. The two
+applications install their scripts into their own directories under
+`/usr/share/`.
+
+Debstall uses a fresh Debian chroot by default. A recipe that declares
+`clean_build=false` uses the builder’s `--host` mode on the current system.
+That mode runs with root privileges and may install build prerequisites
+through APT. The generated packages still go through Debstall for the
+installation transaction. The builder writes its diagnostics to stderr.
 
 Clean builds use `/tmp` by default, which may be a tmpfs. For larger builds,
 a recipe can set `clean_build_on_disk=true` to use `/var/tmp` for its chroot
 and staging files. Users can choose another location with `DEBSTALL_TMPDIR`.
-A direct `--clean-build` also accepts `TMPDIR` when `DEBSTALL_TMPDIR` is
+`makedebpkg` also accepts `TMPDIR` when `DEBSTALL_TMPDIR` is
 unset. The chosen directory must be writable and accessible to mmdebstrap's
 user namespace.
 
@@ -137,23 +170,28 @@ Build as a regular user with user namespaces and subordinate UID/GID ranges
 enabled. From a Debstall checkout, try the included smoke recipe:
 
 ```sh
-./debstall --clean-build --suite trixie --arch amd64 --output ./debs \
+./makedebpkg --suite trixie --arch amd64 --output ./debs \
   ./tests/fixtures/zlib-probe/zlib-probe.pacscript
 ```
 
 Use `--arch i386` to try the same recipe for 32-bit Debian. The recipe and
 its sibling files are copied into the chroot, which uses Debian `main` for APT
-and does not import the host's sources. The client runs its normal build and
+and does not import the host's sources. The builder runs the build and
 `check()` phases and simulates installing the results with APT. The output
 must have the requested architecture (or `all`) and existing files are not
 replaced. This is a build environment for **trusted local recipes**. If the
 target suite lacks a build dependency for `i386`, the build fails in the chroot.
 
+For scripts, `--print0` writes the absolute paths of the `.deb` files
+produced by that run, separated by NUL bytes. Diagnostics go to stderr.
+`--check` resolves build dependencies and exports no files.
+`debstall --clean-build` forwards its arguments to `makedebpkg`.
+
 Recipes use a clean chroot by default with `debstall -I <recipe>`. No
 `clean_build=true` declaration is needed. A recipe may set `clean_build=false`
-to use the host build environment when necessary. In the chroot, the client
-runs the normal build and packaging phases once, without starting another
-nested clean build. On amd64, `debstall -IB <recipe>` offers i386 for clean
+to use the host build environment when necessary. `makedebpkg` runs the
+normal build and packaging phases once in the chroot. On amd64,
+`debstall -IB <recipe>` offers i386 for clean
 builds even when i386 is absent from the host's APT configuration. Enter `0`
 to build only amd64 or `1` to build both amd64 and i386. For installations,
 i386 must be enabled on the host. `-P` builds only the native architecture.
@@ -289,8 +327,8 @@ source /usr/share/bash-completion/completions/debstall
 ---
 ### Translations
 
-Edit the relevant file in `misc/po/`. To add a language, start from
-`misc/po/debstall.pot` and add the language code to `misc/po/LINGUAS`.
+Edit the relevant file in `apps/debstall/po/`. To add a language, start from
+`apps/debstall/po/debstall.pot` and add its code to `apps/debstall/po/LINGUAS`.
 
 ### License
 ---

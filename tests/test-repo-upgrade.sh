@@ -2,8 +2,9 @@
 set -euo pipefail
 
 stacktrace() { :; }
-scripts="$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts"
-source "$scripts/version-constraints.sh"
+scripts="$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall/scripts"
+source "$scripts/repo-versions.sh"
+source "$scripts/../../makedebpkg/scripts/version-constraints.sh"
 source "$scripts/repo-upgrade.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -20,7 +21,15 @@ repo.format() { printf '%s\n' "$1"; }
 repo.unraw() { pURL="$1"; pBRANCH=''; }
 fancy_message() { shift; printf "$1\n" "${@:2}"; }
 ask() { answer=1; }
-dpkg-query() { printf 'installed\t%s' "$(< "$work/${*: -1}")"; }
+dpkg-query() {
+    local format="$2" version
+    version="$(< "$work/${*: -1}")"
+    case "$format" in
+        *'X-Debstall-Catalog'*) ;;
+        *'db:Status-Want'*) printf 'installed|%s|install' "$version" ;;
+        *) printf 'installed\t%s' "$version" ;;
+    esac
+}
 
 if ! command -v dpkg >/dev/null; then
     # These numeric fixture versions have the same ordering with sort -V.
@@ -71,11 +80,11 @@ repo_upgrades_available=false
 repo_upgrades_applied=false
 LIST_ONLY=true
 printf '_upgrade=false\n' >> "$METADIR/gpu-repo"
-upgrade_repository_recipes /test/debstall gpu-repo > "$work/hold"
+upgrade_repository_recipes gpu-repo > "$work/hold"
 [[ ! -s $work/hold && ! -e $work/actions && $repo_upgrades_available == false ]]
 sed -i '/^_upgrade=/d' "$METADIR/gpu-repo"
 
-upgrade_repository_recipes /test/debstall gpu-repo old-repo other-repo > "$work/list"
+upgrade_repository_recipes gpu-repo old-repo other-repo > "$work/list"
 grep -Fq 'gpu-repo can be upgraded from 1.0-pacstall1 to 1.0-debstall2' "$work/list"
 grep -Fq 'No compatible version of repository recipe old-repo was found for debian:trixie' "$work/list"
 grep -Fq 'other-repo can be upgraded' "$work/list"
@@ -83,7 +92,7 @@ grep -Fq 'other-repo can be upgraded' "$work/list"
 
 LIST_ONLY=''
 repo_upgrades_available=false
-upgrade_repository_recipes /test/debstall gpu-repo other-repo > /dev/null
+upgrade_repository_recipes gpu-repo other-repo > /dev/null
 diff -u - "$work/actions" <<'EXPECTED'
 install gpu-repo https://example.invalid/preferred
 install other-repo https://example.invalid/alternative
@@ -94,7 +103,7 @@ for package in gpu-repo other-repo; do printf '1.0-pacstall1\n' > "$work/$packag
 : > "$work/actions"
 touch "$work/fail"
 repo_upgrades_applied=false
-if upgrade_repository_recipes /test/debstall gpu-repo other-repo > "$work/failure"; then exit 1; fi
+if upgrade_repository_recipes gpu-repo other-repo > "$work/failure"; then exit 1; fi
 grep -Fq 'Could not upgrade APT repository other-repo' "$work/failure"
 [[ $(tail -n1 "$work/actions") == 'apt-get -o APT::Update::Error-Mode=any update' ]]
 # A legacy package that survived the install still sorts higher in dpkg.
@@ -102,7 +111,46 @@ rm -- "$work/fail"
 printf '1.0-pacstall2\n' > "$work/gpu-repo"
 touch "$work/stale"
 repo_upgrades_applied=false
-if upgrade_repository_recipes /test/debstall gpu-repo > "$work/stale-log"; then exit 1; fi
+if upgrade_repository_recipes gpu-repo > "$work/stale-log"; then exit 1; fi
 grep -Fq 'Could not verify the upgraded version of APT repository gpu-repo' "$work/stale-log"
 [[ $repo_upgrades_applied == false ]]
 printf '%s\n' 'PASS: repository priority, read-only listing, compatibility and APT refresh ordering'
+
+(
+    upgrade_script="$scripts/upgrade.sh"
+    source <(sed -n '/^function calc_repo_ver() {$/,/^}$/p; /^function ver_compare() {$/,/^}$/p; /^function choose_recipe_upgrade() {$/,/^}$/p' "$upgrade_script")
+    makedebpkg() {
+        case "$1 $2" in
+            '--target-matches arch') [[ $3 == amd64 ]] ;;
+            '--catalog-version example') recipe_debian_version "$2" "$3" "$4" "$5" ;;
+            *) return 1 ;;
+        esac
+    }
+    curl() { cat "$work/native.SRCINFO"; }
+    dpkg-query() {
+        case "${@: -1}" in
+            native-bin:amd64) printf 'native-source' ;;
+            companion:amd64) printf 'companion-source' ;;
+            *) return 1 ;;
+        esac
+    }
+    catalogs=(https://example.invalid/preferred)
+    cat > "$work/native.SRCINFO" <<'INFO'
+pkgbase = example
+    pkgver = 1.0
+    pkgrel = 2
+    arch = amd64
+    debian_version = 1.1-1
+    debian_source_package = native-source
+
+pkgname = example
+INFO
+    choose_recipe_upgrade example native-bin:amd64 1.0-1 yes '' ''
+    [[ $selected_version == 1.1-1 ]]
+    if choose_recipe_upgrade example companion:amd64 1.0-1 yes '' ''; then exit 1; fi
+    sed -i '/debian_version/d; /debian_source_package/d' "$work/native.SRCINFO"
+    if choose_recipe_upgrade example native-bin:amd64 1.0-1 yes '' ''; then exit 1; fi
+    choose_recipe_upgrade example native-bin:amd64 1.0-pacstall1 yes '' ''
+    [[ $selected_version == 1.0-pacstall2 ]]
+)
+printf '%s\n' 'PASS: Debian source versions only apply to binaries from that source'

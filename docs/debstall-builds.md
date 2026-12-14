@@ -4,10 +4,10 @@
 
 By default, `debstall -I` and `debstall -IB` build ordinary recipes in a
 fresh Debian chroot. The chroot uses Debian package sources for the target
-suite. Use `debstall --clean-build` for an explicit local build with a
+suite. Use `makedebpkg` for an explicit local build with a
 chosen suite, architecture and output directory. The explicit command
 supports `amd64` and `i386` on x86-64.
-[Prepare a build host](../README.md#clean-builds)
+[Prepare a build host](../README.md#building-packages)
 
 | Setting                    | Effect                      |
 | -------------------------- | --------------------------- |
@@ -31,6 +31,181 @@ supports `amd64` and `i386` on x86-64.
   Override the temporary directory with a writable directory accessible to
   the build user namespace. Direct `--clean-build` also accepts `TMPDIR` as
   a fallback.
+
+## System configuration
+
+`makedebpkg` reads `/etc/makedebpkg.conf`, including builds started by
+Debstall. Edit the file to set defaults for the build machine.
+
+| Setting | Example | Effect |
+| ------- | ------- | ------ |
+| `BUILD_CORES` | `4` | Number of parallel build jobs |
+| `TMPDIR` | `/var/tmp` | Absolute path to a writable build workspace |
+| `SUITE` | `trixie` | Default Debian suite for chroot builds |
+
+Use `NAME=value` with literal values and put comments on separate lines.
+An empty value uses the built-in default. Use `--config FILE` to read
+another file for a run. `--suite` takes precedence over `SUITE`.
+`DEBSTALL_BUILD_CORES` takes precedence over `BUILD_CORES`.
+For the workspace, the order is `DEBSTALL_TMPDIR`, the `TMPDIR`
+environment variable, then the config value. When all are unset, the
+builder uses the recipe’s default. A host build uses the installed
+distribution.
+
+## Declarative recipes
+
+`makedebpkg` also accepts local `.debscript` files. The reader is written in
+Bash and accepts quoted strings, booleans and arrays of quoted strings,
+including multiline arrays, comments and trailing commas. String escapes
+support quotes, backslashes and `b`, `t`, `n`, `f`, `r`. Unicode escapes,
+multiline strings and TOML tables are unsupported.
+
+```toml
+pkgbase = "mesa"
+pkgname = ["libegl-mesa0", "libgbm1", "libgl1-mesa-dri"]
+source = "mesa"
+from = "sid"
+target = "trixie"
+arch = ["amd64", "i386"]
+debian_backports = true
+patches = ["trixie-toolchain.patch"]
+```
+
+Names and shared fields follow pacscript conventions. `pkgname` is a string
+for one binary package or an array for a split recipe. Split recipes declare
+their shared root in `pkgbase`. For a single package, `pkgbase` defaults to
+`pkgname`. Recipes omitting both use the filename for their root and export
+the source package outputs. Metadata generation discovers these output names
+from the Debian control file.
+
+`pkgdesc`, `url`, `license`, `maintainer` and `repology` retain their pacscript
+types. `pkgdesc` overrides binary descriptions, `url` supplies the homepage,
+and the first `maintainer` entry supplies the source maintainer. Additional
+maintainers become uploaders. License identifiers and Repology mappings are
+included in `.SRCINFO`. Upstream license files supply the package copyright
+file. Shared metadata applies to all binaries of a split recipe.
+
+`source` accepts a Debian source package name with `from` set to its suite,
+a local `.dsc`, or an HTTP(S) `.dsc` URL. Omit `from` for an explicit `.dsc`.
+APT resolves named sources using signed Debian source indexes inside the
+chroot. Remote descriptors fetch their source archives from the same URL
+directory. Source archive SHA256 checksums are verified before extraction.
+
+`target` defaults to `all`, which uses the command, configuration or host
+suite. An explicit target must agree with `--suite`. `arch` restricts the
+architectures accepted by `--arch`. Each invocation builds one architecture,
+using the native architecture when `--arch` is omitted.
+
+`debian_backports` and `clean_build_on_disk` default to false. The existing
+workspace configuration takes precedence over `clean_build_on_disk`. `patches`, `pacbuilddeps`
+and `pacdeps` default to empty arrays. Their paths and local descriptors
+must stay inside the recipe directory. Prerequisites currently use Debian
+source `.pacscript` recipes. `pkgname` selects exported binary packages.
+Omitting it exports all produced packages, while an explicit empty selection
+is rejected.
+
+`makedepends` adds Debian build dependencies to the source control file.
+`depends` adds runtime dependencies to each binary stanza, preserving existing
+dependencies and substitution variables. Both default to empty arrays and
+accept pacscript version constraints such as `libexample>=2.0`, architecture
+qualifiers and alternatives using `|`. Debian relations such as
+`libexample (>= 2.0)` are also accepted. The builder reuses the pacscript
+formatter to produce Debian relationships. `provides`, `conflicts`, `breaks`,
+`replaces`, `recommends`, `suggests` and `enhances` populate their corresponding
+Debian fields and `.SRCINFO` metadata.
+
+```toml
+makedepends = ["pkg-config"]
+depends = ["dkms"]
+```
+
+```sh
+makedebpkg --validate ./mesa.debscript
+makedebpkg --srcinfo ./mesa.debscript
+makedebpkg --check --arch amd64 ./mesa.debscript
+makedebpkg --arch amd64 --output ./packages ./mesa.debscript
+```
+
+Validation reads the recipe and checks its local files. The remaining
+commands run through the Debian source backend. Existing `.pacscript`
+recipes declaring `debian_source` use the same backend.
+
+Git sources use `from = "git"`, `type = "dkms"` and an optional `branch`.
+An omitted branch uses the remote default branch. The version is
+`0~git<TIMESTAMP>.<COMMIT>`, using the commit timestamp in UTC and its first
+12 hexadecimal digits.
+
+The DKMS backend generates `debian/control`, `debian/rules`, the changelog
+and the DKMS manifest from the recipe. It discards the upstream `debian/`
+directory. It automatically adds `debhelper-compat` and `dh-sequence-dkms`
+to the build dependencies. `makedepends` can add project-specific build
+dependencies or specify constraints on these helpers. Declare `dkms` in
+`depends`. The generated package contains
+module sources and uses `dh_dkms` for its lifecycle scripts. DKMS compiles
+the modules at installation for the installed kernels with headers.
+
+For an unversioned `debhelper-compat` dependency, the DKMS backend reads
+the debhelper candidate in the target chroot and selects the highest stable
+compatibility level it provides. The generated control file records that
+exact level. Target backports preferences apply to this lookup. An explicit
+`debhelper-compat (= N)` dependency retains the requested level.
+
+`dkms_name` specifies the module or module group name. It defaults to the
+binary package name with a trailing `-dkms` removed. `dkms_config` selects
+the configuration inside the Git tree, defaulting to `dkms.conf`. The
+backend supplies `PACKAGE_NAME`, `PACKAGE_VERSION` and a `VERSION` file
+from the recipe and selected commit. A DKMS recipe produces one binary
+package with architecture `all`, named by `pkgname`. The generated source
+control and changelog use `pkgbase`.
+
+`dkms_sources` selects source files or directories to include under
+`/usr/src/<module>-<version>`. It defaults to the source tree, excluding Git
+and Debian packaging metadata. The generated `VERSION` and DKMS configuration
+are always included. The it87 recipe selects its Makefile, compatibility
+header and C source to exclude the upstream research documents.
+
+`files` lists auxiliary files as `source:/absolute/package/destination`.
+Sources are relative to the Git tree. These mappings accept letters,
+digits, dots, underscores, plus signs, hyphens and slashes. Parent-directory
+traversal is rejected. Executable files retain executable permissions.
+For example, `install/modprobe.conf:/usr/lib/modprobe.d/xonedo.conf`
+installs a module configuration alongside the DKMS sources.
+
+`local_files` uses the same mapping syntax for files beside the `.debscript`.
+Those files are checked before the build and copied into the package. The
+xonedo recipe uses it to bundle the four dongle firmwares under
+`/usr/lib/firmware/`. Their payloads are extracted from the CAB archives
+referenced by upstream `install/firmware.sh` and checked against its SHA256
+values. The recipe keeps these values in `firmware/SHA256SUMS`.
+
+Catalogue discovery and installation of `.debscript` through the Debstall
+CLI remain to be integrated.
+
+### Debstall split-package prototype
+
+The recipe repository contains `packages/debstall/debstall.debscript`
+beside its pacscript. This is a format prototype for the two packages
+`makedebpkg` and `debstall`. It introduces `pkgver`, `pkgrel`, a Git `tag`,
+the debhelper `buildsystem`, and `[package.NAME]` tables with package-specific
+metadata, dependencies, `sourcedir` and `backup` entries.
+
+For this prototype, `buildsystem = "makefile"` selects the makefile helper.
+Each package table identifies the source directory whose Makefile installs
+into that binary package staging directory. `backup` identifies Debian
+conffiles using package-relative paths. `tag` selects a fixed upstream tag
+and is intended to be mutually exclusive with `branch`.
+
+The current reader and Git backend do not yet implement these prototype
+fields or tables. The current Git build path supports DKMS recipes. The
+prototype records the additional requirements for ordinary Git sources and
+per-package installation. Its source selection matches the pacscript's
+`v7.4.1` tag. The versioned dependency on `makedebpkg` also matches that
+pacscript.
+
+At that tag, the builder Makefile does not install `/etc/makedebpkg.conf`.
+The pacscript's conditional conffile registration therefore has no effect
+for this source revision. The prototype declares the configuration files
+installed by the selected tag.
 
 ## Multiarch packages
 
@@ -88,7 +263,16 @@ fetched from the Debian pool and Debian Snapshot.
 
 - `debian_source`
   Required `.dsc` filename beside the pacscript, such as
-  `"mesa_${pkgver}-1.dsc"`.
+  `"libdrm_${pkgver}-${pkgrel}.dsc"`.
+
+- Version of the generated packages
+  Generate `.SRCINFO` with `makedebpkg --srcinfo RECIPE.pacscript`.
+  The builder reads the source name and version from `debian/changelog`
+  after applying the recipe patches. Debstall uses those generated values
+  to plan upgrades. This runs as a regular user and stops before installing
+  build dependencies or compiling binaries. In the recipe repository,
+  `scripts/srcinfo.sh write RECIPE.pacscript` calls the builder
+  automatically for a Debian source recipe.
 
 - `debian_source_patches`
   Patch files relative to the recipe directory. They are applied in order
@@ -113,26 +297,29 @@ fetched from the Debian pool and Debian Snapshot.
 Prerequisite recipe paths are relative to the declaring recipe and must stay
 within the copied recipe tree. Publish the `.dsc`, patches, and prerequisite
 recipe files through
-[`.debstall-files`](maintaining-recipes.md#lay-out-the-recipe). Mesa
-combines these declarations to rebuild for Debian 13 with a patched
-toolchain and a selected set of runtime binaries.
-[mesa.pacscript](https://github.com/Xdavius/debstall-recipes/blob/main/packages/mesa/mesa.pacscript)
+[`.debstall-files`](maintaining-recipes.md#lay-out-the-recipe) for Pacscript
+recipes. Mesa now uses a
+[mesa.debscript](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/mesa/mesa.debscript)
+to rebuild the Debian Sid source for Debian 13 with a patched toolchain and
+a selected set of runtime binaries. Its patches and prerequisite recipes
+remain alongside the debscript.
 
 This excerpt shows how the Mesa recipe distinguishes a build-only protocol
 dependency from the runtime `libdrm` prerequisite.
 
-```bash
-pkgver=26.3.1
-compatible=('debian:trixie')
-debian_source="mesa_${pkgver}-1.dsc"
-debian_backports=true
-clean_build_on_disk=true
-debian_source_patches=('trixie-toolchain.patch')
-pacbuilddeps=(
-    'venus-protocol/venus-protocol-backport.pacscript'
-    'wayland-protocols/wayland-protocols-backport.pacscript'
-)
-pacdeps=('libdrm/libdrm-backport.pacscript')
+```toml
+pkgbase = "mesa"
+source = "mesa"
+from = "sid"
+target = "trixie"
+debian_backports = true
+clean_build_on_disk = true
+patches = ["trixie-toolchain.patch"]
+pacbuilddeps = [
+    "venus-protocol/venus-protocol-backport.pacscript",
+    "wayland-protocols/wayland-protocols-backport.pacscript",
+]
+pacdeps = ["libdrm/libdrm-backport.pacscript"]
 ```
 
 From the client checkout with the adjacent recipes repository, use `--check`
@@ -141,8 +328,8 @@ dependencies without compiling Mesa itself. Prerequisite recipes declared by
 Mesa may still be built in the chroot.
 
 ```sh
-./debstall --clean-build --suite trixie --arch amd64 --check \
-  ../recipes/packages/mesa/mesa.pacscript
+./makedebpkg --suite trixie --arch amd64 --check \
+  ../recipes/packages/mesa/mesa.debscript
 ```
 
 Add `--with-debs DIRECTORY` to install trusted local `.deb` prerequisites

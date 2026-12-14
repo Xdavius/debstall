@@ -1,63 +1,158 @@
 # Plan du backend Debstall
 
-Consolider le moteur Bash du client, puis l’utiliser pour rechercher, préparer et appliquer les opérations sur les paquets APT et les recettes. APT résout les dépendances, dpkg installe les paquets, et l’administration directe avec APT reste possible. L’intégration graphique vient en dernier.
+Debstall s’organise autour de deux commandes Bash. `debstall` gère les
+catalogues, les choix utilisateur et les transactions de la machine.
+`makedebpkg` prépare les sources et produit les `.deb`. APT résout les
+transactions et dpkg fournit l’état installé. Cette architecture permet de
+continuer à administrer les paquets directement avec les outils Debian.
 
-## 1. Cartographier et stabiliser le moteur actuel
+La prochaine étape est de faire converger la recherche et la sélection des
+candidats APT et des recettes. PackageKit vient en dernier, après la
+validation de ces parcours en ligne de commande. Les détails de l’extraction
+du moteur et de ses essais sont dans le [plan du rework](rework.md).
 
-- [x] Suivre les parcours `-S`, `-I`, `-IB`, `-L`, `-R` et de mise à jour des paquets depuis `debstall`. Repérer où le code lit l’état installé, résout une version, compile et appelle APT. Distinguer la mise à jour du client dans `misc/scripts/update.sh` de la mise à jour des paquets.
-- [x] Relever les écarts utiles avec Pacstall et identifier les fonctions à réutiliser. Partir de `srcinfo.sh` pour les métadonnées, `upgrade.sh` pour la détection existante, `package-groups.sh` pour les groupes et la simulation, et `clean-build.sh` / `source-install.sh` pour les constructions.
-- [x] Rejouer les tests existants. Les huit scripts passent, dont le test du verrou exécuté avec UID 0 dans un espace utilisateur isolé.
-- [x] Construire, installer, lister puis retirer `tests/fixtures/zlib-probe/` sur Debian 13. Le scénario Trixie amd64 a validé la compilation en chroot, l’installation de `1.0-pacstall1`, le binaire, les deux modes de listage et le retrait précédé d’une simulation.
-- [x] Vérifier l’accès de `_apt` aux artefacts locaux en conservant la sandbox APT et les permissions du home. Avec un home en `0700` et un `umask 077`, les artefacts temporaires transmis à APT sont désormais lisibles par `_apt`. Le scénario complet passe sans avertissement de téléchargement hors sandbox.
+## 1. Séparation, installation et suivi
 
-**Validation.** Les parcours existants sont documentés et une recette témoin peut être construite, installée, listée puis retirée dans un environnement de test.
+- [x] Séparer les deux applications. Debstall appelle `makedebpkg` comme
+  une commande et lit les chemins des artefacts annoncés par `--print0`.
+  La construction passe par un chroot Debian par défaut. Les recettes
+  `clean_build=false` utilisent le constructeur sur la machine. [Constructeur](apps/makedebpkg/bin/makedebpkg)
+- [x] Donner un Makefile à chaque application et utiliser les deux depuis
+  `install.sh`. Construire les paquets distincts `makedebpkg` et
+  `debstall`. La recette du catalogue déclare le moteur comme dépendance
+  de la CLI. Le tag `v7.4.0` et les branches du rework client et catalogue
+  ont été poussés sur GitHub. [Distribution](rework.md#5-distribuer-les-deux-commandes)
+- [x] Installer les artefacts de `-I` via APT après simulation et vérifier
+  le résultat dans dpkg. Avec `-IB`, exporter les `.deb` avec leurs champs
+  de suivi. Tester l’accès de `_apt` aux artefacts temporaires avec un
+  home privé et un `umask 077`. [Installation et export](apps/debstall/scripts/source-install.sh)
+- [x] Lire le suivi dans dpkg via les champs `X-Debstall-*`. `-L`
+  affiche les paquets encore installés. Il regroupe les binaires dans le
+  terminal et produit une liste plate quand la sortie est redirigée.
+  `--groups` permet de demander explicitement les groupes. Les anciennes
+  fiches de `/var/lib/debstall/metadata/` servent à la migration.
+  `-R` simule le retrait et peut restaurer les versions Debian.
+  [Groupes et retrait](apps/debstall/scripts/package-groups.sh)
+- [x] Pour les recettes `-repo`, lire les index signés dans une
+  configuration APT temporaire et proposer le choix avant l’installation.
+  Installer le paquet du dépôt et les paquets choisis dans la même
+  transaction. Conserver la sélection dans
+  `X-Debstall-Selected-Packages` lors de la mise à niveau.
+  [Dépôts et sélection](docs/apt-repositories.md)
 
-### Cartographie de départ
+Sur Debian 13, les essais ont couvert le moteur seul, l’installation et la
+mise à niveau des deux paquets, la conservation du catalogue lors d’une
+migration, deux builds en parallèle et le nettoyage après un échec ou une
+annulation. Un dépôt signé de test a validé la transaction commune et la
+disparition d’un paquet de `-L` après un `apt remove`.
 
-| Parcours | Code à réutiliser et écart constaté |
+### Parcours de la CLI
+
+| Commande | Comportement actuel |
 |---|---|
-| `-S` | [search.sh](misc/scripts/search.sh) interroge les listes des dépôts de recettes. La recherche APT reste à intégrer. |
-| `-I` et `-IB` | [source-install.sh](misc/scripts/source-install.sh) route les recettes vers [clean-build.sh](misc/scripts/clean-build.sh) par défaut. Les recettes qui désactivent le chroot passent par [package-base.sh](misc/scripts/package-base.sh). Le mode `-B` exporte les binaires. Le mode installation les donne à APT, puis vérifie l’état dpkg. |
-| `-L` et `-R` | `-L` redirigé lit les noms de métadonnées. [package-groups.sh](misc/scripts/package-groups.sh) rapproche les groupes enregistrés de l’état dpkg, simule la suppression ou la restauration via APT et préserve les métadonnées tant que la transaction n’a pas réussi. |
-| `-Lu` et `-Up` | [upgrade.sh](misc/scripts/upgrade.sh) compare les versions installées aux `.SRCINFO` distants avec [srcinfo.sh](misc/scripts/srcinfo.sh) et les règles de dpkg. Le parcours actuel requiert le réseau, dépend du terminal et exclut les groupes marqués `_debian_source_group`. |
-| `-U` | Met à jour le client via [update.sh](misc/scripts/update.sh) et [install.sh](install.sh). Un client installé par paquet se met à jour via APT. |
+| `-S` | Cherche dans les catalogues de recettes. |
+| `-I`, `-IB` | Installe une recette ou exporte ses binaires avec `makedebpkg`. |
+| `-L`, `-R` | Lit l’état dpkg, liste les groupes et simule leur retrait ou leur restauration. |
+| `-M` | Utilise le marquage `hold` ou `unhold` d’APT. |
+| `-Lu`, `-Up` | Détecte les candidats ou applique les mises à niveau. |
+| `-U` | Met à jour une installation issue du script. Les paquets de distribution se mettent à niveau via APT. |
 
-Le relevé s’appuie sur la base historique Pacstall 7.0.0 du dépôt (`96eec21`). Debstall isole son installation et ses métadonnées, construit par défaut en chroot Debian, prend en charge les sources `.dsc` et le multiarch, et gère le retrait des groupes avec simulation APT. Pour les reprises amont, comparer d’abord le changement à cette base et conserver les adaptations Debian dans les points d’entrée ci-dessus. La détection des mises à jour pourra reprendre le parseur `.SRCINFO` et la comparaison des versions en isolant les appels réseau et les sorties interactives.
+## 2. Détection en lecture seule et recherche commune
 
-## 2. Détecter les candidats en lecture seule
+- [x] Pour `-Lu`, comparer les recettes compatibles du catalogue à l’état
+  dpkg avec les règles de version Debian. Présenter les mises à niveau APT
+  à partir d’une simulation. La commande ne construit aucun paquet.
+  [Détection des mises à niveau](apps/debstall/scripts/upgrade.sh)
+- [x] Générer les versions natives dans `.SRCINFO` à partir du
+  `debian/changelog` patché. Le générateur du catalogue délègue à
+  `makedebpkg --srcinfo`. Le `.pacscript` conserve le descripteur
+  `.dsc` et les patches. La génération a été vérifiée sur Mesa sans
+  compilation. La génération automatique est intégrée à partir de
+  `v7.4.1`. [Sources Debian](docs/debstall-builds.md)
+- [ ] Relier les noms de recettes, de sources Debian et de binaires dans
+  les résultats de recherche. Afficher les candidats APT et les recettes
+  avec leur version, leur origine, leur suite et leur architecture.
+- [ ] Mesurer la couverture des métadonnées des catalogues utilisés,
+  dont le catalogue Pacstall pour les recettes réutilisées. Distinguer une
+  donnée absente, une source indisponible et un candidat incompatible.
+- [ ] Fournir un résultat exploitable sans terminal. Distinguer un binaire
+  prêt à installer, une recette à construire et une vérification qui a échoué.
 
-- [ ] Indexer les métadonnées déclarées dans les `.SRCINFO` et comparer les résultats aux métadonnées locales et à l’état dpkg. Mesurer la couverture du catalogue Pacstall et signaler les données manquantes ou périmées.
-- [ ] Lire les candidats binaires et leurs origines depuis APT. Représenter les recettes avec leur version, leur provenance, leurs contraintes de suite et d’architecture, et la liste des binaires attendus.
-- [ ] Produire une liste exploitable sans terminal. Distinguer une mise à jour binaire, une recette à reconstruire et une vérification impossible. Conserver les variantes distinctes et comparer les versions Debian avec les règles de dpkg.
+**Validation attendue.** Une recherche montre séparément le binaire APT
+disponible et la recette qui peut produire une autre version du même
+paquet. Le résultat identifie aussi les variantes amd64 et i386.
 
-**Validation.** Une recette témoin installée en version 1 est signalée comme actualisable lorsque l’index annonce une version 2. La détection fonctionne sans exécuter la recette ni compiler.
+## 3. Sélection des fournisseurs et transactions
 
-## 3. Résoudre les fournisseurs et simuler une transaction
+- [x] Avec `-Up`, traiter les recettes de dépôt en premier, rafraîchir
+  les index APT, puis mettre à niveau les autres recettes et enfin les
+  paquets natifs. Vérifier la version produite et l’état installé.
+  Les parcours `.dsc` et `-repo` ont été testés sur Debian 13.
+- [x] Consulter les versions et les origines avec `python3-apt` pour la
+  sélection des paquets de dépôt et la restauration Debian. Les
+  transactions actuelles passent par `apt-get`. [Sélection des dépôts](apps/debstall/scripts/apt-repo.sh) · [Restauration](apps/debstall/scripts/package-groups.sh)
+- [ ] Choisir entre un binaire APT et une recette en tenant compte de la
+  provenance et des préférences. Gérer les candidats concurrents en mode
+  non interactif avec des règles explicites.
+- [ ] Décrire dans un même plan les changements de provenance, les
+  rétrogradations, les suppressions et les constructions nécessaires.
+  Simuler avec APT dès que tous les binaires sont disponibles et vérifier
+  les versions coinstallées pour chaque paquet `Multi-Arch: same`.
+- [ ] Réduire les dépendances APT du moteur. Examiner en priorité les
+  usages restants d’`aptitude` pour les fournisseurs et les contraintes de
+  version. Vérifier les équivalences avec les interfaces d’APT avant de
+  supprimer ces appels. [Contraintes de version](apps/makedebpkg/scripts/version-constraints.sh)
 
-- [ ] Sélectionner le candidat compatible unique. Respecter les préférences mémorisées et exposer les ambiguïtés au client, y compris en mode non interactif.
-- [ ] Garder ensemble les binaires issus d’une même recette. Vérifier la suite, les dépendances et la cohérence des versions pour chaque paquet `Multi-Arch: same` coinstallé.
-- [ ] Construire un plan commun pour l’installation, la mise à jour et la suppression. Faire apparaître les changements de provenance, rétrogradations et suppressions. Simuler avec APT dès que les binaires requis sont disponibles.
+**Validation attendue.** Un candidat qui casserait une variante coinstallée
+est écarté avant application. Le plan indique le fournisseur retenu et les
+changements qu’APT ferait sur la machine.
 
-**Validation.** Le moteur explique son choix. Un candidat Mesa sans i386 est écarté si son installation casserait les variantes déjà installées.
+## 4. Réutilisation des binaires et dépôt local
 
-## 4. Construire, publier et appliquer
+- [x] Valider le constructeur seul sur Debian 13 avec MangoHud, une petite
+  recette `.dsc` et une recette scindée. Les artefacts peuvent déjà être
+  exportés et transmis directement à APT.
+- [ ] Définir comment retrouver un binaire déjà construit pour une recette,
+  une version, une suite et une architecture données.
+- [ ] Publier les binaires réutilisables dans un dépôt APT local signé,
+  accessible à `_apt`. Séparer la construction de la publication et
+  prévoir la rétention des versions, la rotation des clés et le nettoyage.
+- [ ] Vérifier la réinstallation à partir du dépôt et la reprise d’une
+  publication interrompue.
 
-- [ ] Après accord, réutiliser la construction en chroot et vérifier les artefacts produits pour chaque architecture. Conserver les parcours historiques `-I` et `-IB`.
-- [ ] Publier les binaires dans le dépôt local signé et lisible par `_apt`. Séparer les privilèges de compilation et de publication, puis actualiser les index et simuler la transaction finale.
-- [ ] Faire appliquer la transaction par APT et enregistrer les versions et la provenance après vérification de l’état dpkg. Traiter les échecs et les reprises sans inscrire un paquet absent comme installé.
+**Validation attendue.** La recette témoin peut être réinstallée à partir
+de ses binaires publiés sans relancer le constructeur.
 
-**Validation.** La version 2 de la recette témoin s’installe depuis les binaires publiés et peut être réinstallée sans recompilation. Un échec de construction ou de transaction laisse un état explicable et permet une nouvelle tentative.
+## 5. Backports, Fast Forward et profils
 
-## 5. Étendre les fournisseurs et valider sur Mesa
+- [ ] Intégrer Backports et Fast Forward par composant, avec des règles APT
+  ciblées et des préférences persistantes. L’activation de Backports dans
+  un chroot `.dsc` existe déjà pour le build et son contrôle de dépendances.
+  [Configuration des builds Debian](docs/debstall-builds.md)
+- [ ] Vérifier les changements de suite et les cas où un fournisseur est
+  absent, vide ou temporairement indisponible.
+- [ ] Valider la cohérence du groupe Mesa et le retour aux paquets Debian
+  sur amd64, puis avec i386. Réutiliser les métadonnées et les binaires
+  disponibles pour ces essais. Réserver les builds de régression à
+  MangoHud ou à une petite recette.
+- [ ] Pour les profils noyau, vérifier l’origine des en-têtes et la
+  signature du noyau quand elle est exigée.
 
-- [ ] Ajouter Backports et Fast Forward par composant, avec des règles APT ciblées et vérifiables. Conserver les préférences si un dépôt manque temporairement ou après un changement de suite.
-- [ ] Tester Mesa en amd64 seul, puis avec i386. Couvrir les groupes de binaires, les mises à jour non interactives et le retour vers les paquets Debian. Pour les profils noyau, vérifier l’origine des en-têtes et la signature du noyau si elle est exigée.
+**Validation attendue.** Un changement de fournisseur conserve les
+bibliothèques 32 bits installées et laisse APT utilisable lorsqu’une
+source est indisponible.
 
-**Validation.** Une mise à jour ou un changement de fournisseur conserve la cohérence du groupe Mesa et les bibliothèques 32 bits installées. APT reste utilisable quand une source demandée est indisponible.
+## 6. PackageKit
 
-## 6. Intégrer PackageKit
+- [ ] Après les étapes précédentes, brancher `RefreshCache` et
+  `GetUpdates` sur la détection. Vérifier dans une VM qu’une mise à jour
+  de recette apparaît dans Discover avant la production de ses binaires.
+- [ ] Réutiliser la préparation et l’application des transactions de la
+  CLI. Vérifier la progression, les refus et les annulations dans Discover
+  et GNOME Software.
+- [ ] Tester les mises à niveau hors ligne après préparation des binaires
+  et le retour au backend APT standard.
 
-- [ ] Brancher `RefreshCache` et `GetUpdates` sur la détection existante. En VM, vérifier qu’une mise à jour de la recette témoin apparaît dans Discover alors que son binaire n’a pas encore été produit.
-- [ ] Brancher la préparation puis l’installation sur les mêmes opérations que le terminal. Vérifier la progression, les refus, les annulations et les erreurs dans Discover et GNOME Software. Tester ensuite la préparation hors ligne et le retour au backend APT standard.
-
-**Validation.** La mise à jour est visible avant compilation. Une transaction préparée pour le redémarrage dispose déjà de tous ses binaires.
+**Validation attendue.** Le bureau présente les mises à jour APT et les
+recettes à reconstruire. Tous les binaires d’une mise à niveau hors ligne
+sont disponibles avant le redémarrage.

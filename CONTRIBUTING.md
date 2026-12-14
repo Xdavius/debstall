@@ -135,8 +135,8 @@ footer
 
 * `main`: Changes to the main file ( `debstall` ).
 * `installer`: Changes to the installer ( `install.sh` ).
-* `completion`: Changes to the completion files ( `misc/completion`).
-* `scripts`: Changes to the scripts ( `misc/scripts` ).
+* `completion`: Changes to the completion files (`apps/debstall/completion`).
+* `scripts`: Changes to the scripts under `apps/debstall/` or `apps/makedebpkg/`.
 * `github`: Changes to GitHub specific files ( `.github` etc ).
 * Your own scope if you feel your changes don't fall under the aforementioned scopes.
 

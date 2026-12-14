@@ -7,9 +7,10 @@ upgrades.
 
 ## Install and choose packages
 
-After installing the NVIDIA recipe on a supported Debian amd64 system,
-choose the packages you need in the menu. Press Enter or choose `0` to keep
-only the configured source. The recipe offers `nvidia-open`, `cuda-drivers`
+When installing the NVIDIA recipe on a supported Debian amd64 system,
+choose packages before activating the APT source. Debstall reads temporary,
+signed indexes to populate the menu. Press Enter or choose `0` to install
+only the source. The recipe offers `nvidia-open`, `cuda-drivers`
 and `cuda-toolkit`.
 [NVIDIA recipe](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
 
@@ -29,6 +30,13 @@ For automation, `debstall -IP nvidia-repo` installs the source without
 optional selections. Then
 `debstall -P --repo-packages nvidia-repo cuda-toolkit` selects the named
 package.
+
+Debstall simulates and applies one APT transaction with the repository
+package and the chosen packages. The repository package records the
+selection in its `X-Debstall-Selected-Packages` control field. APT still
+controls whether each selection is installed. Debstall filters out
+removed packages when listing groups. A repository upgrade carries
+the selection to the replacement package.
 
 ## Remove a package or the repository
 

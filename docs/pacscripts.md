@@ -58,7 +58,7 @@ exports a `.deb` to `./debs`.
 [Clean-build prerequisites](../README.md#clean-builds)
 
 ```sh
-./debstall --clean-build --suite trixie --arch amd64 \
+./makedebpkg --suite trixie --arch amd64 \
   --output ./debs \
   ./tests/fixtures/zlib-probe/zlib-probe.pacscript
 ```

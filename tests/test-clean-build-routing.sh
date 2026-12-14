@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts/source-install.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall/scripts/source-install.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 for declaration in 'clean_build=true' 'clean_build=true # isolated' 'debian_source="example.dsc"' 'pkgname=example' '# clean_build=false' 'clean_build=falsehood'; do
