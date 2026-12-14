@@ -2,30 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 function install_repo_upgrade() (
-    local recipe="$1" catalog="$2" client="$3"
+    local recipe="$1" catalog="$2" expected_package="$3" expected_version="$4"
     export PACKAGE="$recipe" REPO="$catalog" local=no type=install
     export URL="$catalog/packages/$recipe/$recipe.pacscript"
     unset CHILD PKGPATH
     repo.specify "$REPO"
-    # shellcheck source=./misc/scripts/get-pacscript.sh
+    # shellcheck source=./apps/debstall/scripts/get-pacscript.sh
     source "$SCRIPTDIR/scripts/get-pacscript.sh" || return 1
-    # shellcheck source=./misc/scripts/source-install.sh
+    # shellcheck source=./apps/debstall/scripts/source-install.sh
     source "$SCRIPTDIR/scripts/source-install.sh" || return 1
-    if recipe_uses_clean_build "$PACDIR/$recipe.pacscript"; then
-        install_debian_source_recipe "$client" "$PACDIR/$recipe.pacscript" "$recipe" "$catalog" "$PWD"
-    else
-        # shellcheck source=./misc/scripts/package-base.sh
-        source "$SCRIPTDIR/scripts/package-base.sh"
-    fi
+    install_debian_source_recipe "$PACDIR/$recipe.pacscript" "$recipe" "$catalog" "$PWD"         "$expected_package" "$expected_version"
 )
 
 function upgrade_repository_recipes() {
-    local client="$1" recipe catalog line file binary origin branch state installed
+    local recipe catalog line file binary origin branch state installed want
     local preferred candidate_version candidate_catalog comp_repo_ver failed=false
     local package_pattern='^[a-z0-9][a-z0-9+.-]*$'
     local -a catalogs=() candidates=()
-    shift
-
     if [[ -r "$SCRIPTDIR/repo/debstallrepo" ]]; then
         while IFS= read -r line || [[ -n $line ]]; do
             catalog="$(repo.format "$line")"
@@ -36,18 +29,22 @@ function upgrade_repository_recipes() {
     for recipe in "$@"; do
         [[ $recipe =~ $package_pattern && $recipe == *-repo ]] || continue
         file="$METADIR/$recipe"
-        [[ -f $file && ! -L $file ]] || continue
-        if grep -Eq '^_upgrade=(false|"false")$' "$file"; then
-            continue
+        binary="$recipe"
+        origin="$(dpkg-query -W -f='${X-Debstall-Catalog}' -- "$binary" 2>/dev/null)" || origin=''
+        branch=''
+        if [[ -f $file && ! -L $file ]]; then
+            if grep -Eq '^_upgrade=(false|"false")$' "$file"; then continue; fi
+            binary="$(sed -nE 's/^_gives="([^"]*)"$/\1/p' "$file")"
+            if [[ ! $origin ]]; then
+                origin="$(sed -nE 's/^_remoterepo="([^"]*)"$/\1/p' "$file")"
+                branch="$(sed -nE 's/^_remotebranch="([^"]*)"$/\1/p' "$file")"
+            fi
         fi
-        binary="$(sed -nE 's/^_gives="([^"]*)"$/\1/p' "$file")"
-        origin="$(sed -nE 's/^_remoterepo="([^"]*)"$/\1/p' "$file")"
-        branch="$(sed -nE 's/^_remotebranch="([^"]*)"$/\1/p' "$file")"
         binary="${binary:-$recipe}"
         [[ $binary =~ $package_pattern ]] || continue
-        state="$(dpkg-query -W -f='${db:Status-Status}\t${Version}' "$binary" 2>/dev/null)" || continue
-        IFS=$'\t' read -r state installed <<< "$state"
-        [[ $state == installed && -n $installed ]] || continue
+        state="$(dpkg-query -W -f='${db:Status-Status}|${Version}|${db:Status-Want}' "$binary" 2>/dev/null)" || continue
+        IFS='|' read -r state installed want <<< "$state"
+        [[ $state == installed && $installed && $want != hold ]] || continue
 
         preferred=''
         candidates=("${catalogs[@]}")
@@ -82,7 +79,7 @@ function upgrade_repository_recipes() {
         [[ ${LIST_ONLY:-} ]] && continue
         ask $"Do you want to upgrade APT repository %s?" "$recipe" Y
         ((answer != 0)) || continue
-        if ! install_repo_upgrade "$recipe" "$candidate_catalog" "$client"; then
+        if ! install_repo_upgrade "$recipe" "$candidate_catalog" "$binary" "$candidate_version"; then
             fancy_message error $"Could not upgrade APT repository %s" "$recipe"
             failed=true
             break

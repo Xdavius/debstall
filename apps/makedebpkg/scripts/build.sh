@@ -24,21 +24,15 @@
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
-# shellcheck source=./misc/scripts/version-constraints.sh
+# shellcheck source=./apps/makedebpkg/scripts/version-constraints.sh
 source "${SCRIPTDIR}/scripts/version-constraints.sh" || {
     fancy_message error $"Could not find version-constraints"
     { ignore_stack=true; return 1; }
 }
 
-# shellcheck source=./misc/scripts/srcinfo.sh
+# shellcheck source=./apps/makedebpkg/scripts/srcinfo.sh
 source "${SCRIPTDIR}/scripts/srcinfo.sh" || {
     fancy_message error $"Could not find srcinfo.sh"
-    { ignore_stack=true; return 1; }
-}
-
-# shellcheck source=./misc/scripts/manage-repo.sh
-source "${SCRIPTDIR}/scripts/manage-repo.sh" || {
-    fancy_message error $"Could not find manage-repo.sh"
     { ignore_stack=true; return 1; }
 }
 
@@ -187,7 +181,7 @@ function prompt_optdepends() {
         fancy_message warn $"%b version(s) cannot be satisfied" "${BLUE}$(printf "${BLUE}%s${NC}, " "${not_satisfied_optdeps[@]}" | sed 's/, $/\n/')${NC}"
     fi
     if ((${#suggested_optdeps[@]} != 0)); then
-        if ((DEBSTALL_INSTALL != 0)); then
+        if [[ ${RECIPE_WORKER_MODE:-} == host && ${DEBSTALL_BUILD_ONLY:-0} != 1 ]] || ((DEBSTALL_INSTALL != 0)); then
             # We do this so that arrays 'start at' 1 to the user
             z=1
             echo -e "\t\t[${BIRed}0${NC}] Select none"
@@ -373,7 +367,7 @@ function clean_logdir() {
     if [[ ! -d ${LOGDIR} ]]; then
         sudo mkdir -p "${LOGDIR}"
     fi
-    sudo find -H "${LOGDIR:-/var/log/debstall/error_log/}" -maxdepth 1 -mtime +30 -delete
+    sudo find -H "${LOGDIR:?}" -maxdepth 1 -mtime +30 -delete
 }
 
 function createdeb() {
@@ -458,12 +452,6 @@ function makedeb() {
 
     if [[ -n ${bugs} ]]; then
         deblog "Bugs" "${bugs}"
-    elif [[ ${local} == "no" ]]; then
-        repo.unraw "$REPO"
-        if [[ -n ${pISSUES} ]]; then
-            deblog "Bugs" "${pISSUES}"
-        fi
-        unset pURL pBRANCH pISSUES pTYPE pREPO pOWNER
     fi
 
     if [[ $pacname == *-git ]]; then
@@ -645,7 +633,6 @@ function makedeb() {
         fi
     done
     unset pre_inst_upg post_inst_upg
-    printf 'sudo rm -f %s/%s\n' "${METADIR:?}" "$pacname" | sudo tee -a "$STAGEDIR/$pacname/DEBIAN/postrm" > /dev/null
     local postfile
     for postfile in {postrm,postinst,preinst,prerm}; do
         if [[ -f "$STAGEDIR/$pacname/DEBIAN/${postfile}" ]]; then
@@ -739,24 +726,13 @@ function install_deb() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local debname="${1}_${2}_${3}"
     if ((DEBSTALL_INSTALL != 0)); then
-        if [[ -n ${apt_repo_url:-} && -n ${replaces[*]:-} ]]; then
-            apt_repo_check_replacement "$STAGEDIR/$debname.deb" "${replaces[@]}" || return 1
-        elif [[ ${priority} == "essential" ]]; then
-            # Ordinary nonessential packages use Conflicts and Replaces.
-            for pkg in "${replaces[@]}"; do
-                if is_apt_package_installed "${pkg}"; then
-                    sudo apt-get remove -y "${pkg}" --allow-remove-essential
-                fi
-            done
-        fi
+        # Final packages may only be installed as dependencies inside the chroot.
+        [[ ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 || $pacname == "$BUILD_DEP_PACKAGE" ]] || return 1
         # --allow-downgrades is to allow git packages to "downgrade", because the commits aren't necessarily a higher number than the last version
         if ! sudo -E apt-get install --reinstall "$STAGEDIR/$debname.deb" -y --allow-downgrades; then
             echo -ne "\t"
             fancy_message error $"Failed to install %s deb" "$pacname"
             error_log 8 "install $pacname"
-            sudo dpkg -r --force-all "${gives:-$pacname}" 2> /dev/null
-            fancy_message info $"Cleaning up"
-            cleanup
             exit 1
         fi
         if [[ -f "${PACDIR}-pacdeps-$pacname" ]]; then
@@ -924,14 +900,8 @@ function write_meta() {
 function meta_log() {
     # shellcheck disable=SC2034
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    # Origin repo info parsing
-    if [[ ${local} == "no" ]]; then
-        repo.unraw "$REPO"
-    fi
-
-    # Metadata writing
+    [[ ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 ]] || return 1
     write_meta | sudo tee "$METADIR/$pacname" > /dev/null
-    unset pURL pBRANCH pISSUES pTYPE pREPO pOWNER
 }
 
 # vim:set ft=sh ts=4 sw=4 et:

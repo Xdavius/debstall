@@ -1,0 +1,240 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+set -euo pipefail
+
+usage() {
+    printf '%s\n' 'Usage: makedebpkg [--suite SUITE] [--arch ARCH] [--output DIRECTORY] [--print0] RECIPE.pacscript' \
+        'Build a trusted local pacscript in a fresh Debian chroot. Requires mmdebstrap, uidmap, arch-test, Debian archive keys and unprivileged user namespaces.' \
+        'Supported architectures: amd64, i386. The recipe and its sibling files are copied into the chroot.' \
+        'Recipes declaring debian_source automatically build the specified local .dsc.' \
+        'Use --with-debs DIRECTORY to install local build prerequisites inside that chroot.' \
+        'Use --check on a Debian source recipe to resolve build dependencies without compiling it.' \
+        'Use --host to build a clean_build=false recipe on the current system (requires root).' \
+        'Use --srcinfo to emit metadata for a local pacscript without building it.' \
+        'Use --print0 for absolute NUL-separated paths to the packages produced. Build logs go to stderr.'
+}
+
+fail() {
+    printf 'makedebpkg: %s\n' "$*" >&2
+    exit 1
+}
+
+entry="$(realpath -- "${BASH_SOURCE[0]}")"
+builder_dir=/usr/share/makedebpkg
+if [[ $entry == */apps/makedebpkg/bin/makedebpkg ]]; then
+    builder_dir="${entry%/bin/makedebpkg}"
+fi
+builder_lib="$builder_dir/lib"
+scripts="$builder_dir/scripts"
+case "${1:-}" in
+    --annotate)
+        shift
+        (($# >= 5 && $# <= 8)) || exit 2
+        exec bash "$builder_lib/package-metadata.sh" "$@"
+        ;;
+    --catalog-version|--target-matches)
+        exec bash "$builder_lib/catalog-metadata.sh" "$builder_dir" "$@"
+        ;;
+esac
+suite=''
+arch=''
+output="$PWD"
+recipe=''
+mode=pacscript
+check=false
+build_deps=''
+format=human
+host=false
+inspect=false
+report=''
+child=''
+dependency_records=''
+source_base=''
+while (($#)); do
+    case "$1" in
+        --suite|--arch|--output|--with-debs|--report|--package|--dependency-records|--source-base)
+            (($# >= 2)) && [[ -n $2 && $2 != -* ]] || fail "Missing value for $1"
+            case "$1" in
+                --suite) suite="$2" ;;
+                --arch) arch="$2" ;;
+                --output) output="$2" ;;
+                --with-debs) build_deps="$2" ;;
+                --report) report="$2" ;;
+                --package) child="$2" ;;
+                --dependency-records) dependency_records="$2" ;;
+                --source-base) source_base="$2" ;;
+            esac
+            shift 2
+            ;;
+        --host) host=true; shift ;;
+        --srcinfo) host=true; inspect=true; shift ;;
+        --debian-source) mode=debian-source; shift ;;
+        --check) check=true; shift ;;
+        --print0) format=print0; shift ;;
+        --)
+            [[ -z $recipe && $# == 2 ]] || fail 'Specify exactly one local pacscript'
+            recipe="$2"
+            break
+            ;;
+        -h|--help) usage; exit 0 ;;
+        -*) fail "Unknown option: $1" ;;
+        *)
+            [[ -z $recipe ]] || fail 'Specify exactly one local pacscript'
+            recipe="$1"
+            shift
+            ;;
+    esac
+done
+source "$builder_lib/artifacts.sh"
+[[ -f $recipe ]] || fail 'Specify a readable local .pacscript'
+recipe="$(realpath -- "$recipe")"
+name="${recipe##*/}"
+[[ $name =~ ^[a-z0-9][a-z0-9.+-]*\.pacscript$ ]] || fail 'The recipe filename must be a package name ending in .pacscript'
+if grep -Eq '^[[:blank:]]*debian_source=' "$recipe"; then mode=debian-source; fi
+if [[ $source_base && ! $source_base =~ ^(https?://|file:/)[-a-zA-Z0-9._:/~+%]+$ ]]; then
+    fail 'Invalid recipe source directory URL'
+fi
+host_recipe=false
+if grep -Eq "^[[:blank:]]*clean_build[[:blank:]]*=[[:blank:]]*(false|\"false\"|'false')[[:blank:]]*(#.*)?$" "$recipe"; then
+    host_recipe=true
+fi
+if $host; then
+    [[ ! $build_deps ]] && ! $check || fail 'Host mode expects a pacscript'
+    ((EUID == 0)) || fail 'Host builds require root'
+    if ! $inspect; then
+        [[ $mode == pacscript ]] && $host_recipe || fail 'Host builds require a pacscript with clean_build=false'
+    fi
+    [[ ! $arch || $arch == "$(dpkg --print-architecture)" ]] || fail 'Host builds use the native architecture'
+    [[ ! $suite ]] || fail 'Host builds use the current distribution'
+    [[ ! $child || $child =~ ^[a-z0-9][a-z0-9+.-]*$ ]] || fail 'Invalid binary selection'
+    if ! $inspect; then
+        mkdir -p -- "$output"
+        output="$(realpath -e -- "$output")"
+    fi
+    work="$(mktemp -d -- "${DEBSTALL_TMPDIR:-${TMPDIR:-/tmp}}/makedebpkg.XXXXXXXX")"
+    cleanup_host() {
+        local dependency
+        if [[ -s $work/build-dependency-package ]]; then
+            read -r dependency < "$work/build-dependency-package"
+            if [[ $dependency =~ ^makedebpkg-deps-[a-z0-9]+$ ]] &&
+                [[ $(dpkg-query -W -f='${db:Status-Status}' "$dependency" 2>/dev/null) == installed ]]; then
+                apt-get -y purge "$dependency" >&2 || :
+            fi
+        fi
+        if [[ ${KEEP:-} && ( -d $work/work-keep || -d $work/work-no-build ) ]]; then
+            printf 'Build files kept in %s\n' "$work" >&2
+        else
+            rm -rf -- "$work"
+        fi
+    }
+    trap cleanup_host EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    if $inspect; then
+        DEBSTALL_IN_CLEAN_BUILD=0 bash "$builder_lib/recipe-worker.sh" "$builder_dir" "$work" inspect "$recipe"
+        exit
+    fi
+    exec 3>&1 1>&2
+    DEBSTALL_IN_CLEAN_BUILD=0 bash "$builder_lib/recipe-worker.sh" "$builder_dir" "$work" host "$recipe" \
+        "$report" "$child" "$dependency_records" "$source_base" || exit 1
+    shopt -s nullglob
+    packages=("$work/output/"*.deb)
+    (("${#packages[@]}")) || fail 'No packages were produced'
+    publish_artifacts "$output" "$format" "${packages[@]}" >&3
+    exit
+fi
+! $host_recipe || fail 'This recipe requires --host'
+exec 3>&1 1>&2
+
+if [[ -z $suite ]]; then
+    suite="$(awk -F= '$1 == "ID" {id=$2} $1 == "VERSION_CODENAME" {codename=$2}
+        END {gsub(/"/, "", id); gsub(/"/, "", codename); print (id == "debian" && codename != "" ? codename : "trixie")}' /etc/os-release)"
+fi
+[[ $suite =~ ^[a-z][a-z0-9-]*$ ]] || fail 'Specify a Debian suite such as trixie'
+if $check && [[ $mode != debian-source ]]; then
+    fail '--check requires a recipe declaring debian_source'
+fi
+if [[ -n $build_deps ]]; then
+    [[ $mode == debian-source ]] || fail '--with-debs requires a recipe declaring debian_source'
+    [[ -d $build_deps ]] || fail '--with-debs requires a directory of local .deb files'
+    build_deps="$(realpath -- "$build_deps")"
+fi
+if [[ -z $arch ]]; then
+    if command -v dpkg >/dev/null; then arch="$(dpkg --print-architecture)"; else arch=amd64; fi
+fi
+case "$arch" in amd64|i386) ;; *) fail 'Specify --arch amd64 or --arch i386' ;; esac
+[[ $(uname -m) == x86_64 ]] || fail 'amd64 and i386 clean builds currently require an x86-64 kernel'
+((EUID != 0)) || fail 'Run as a regular user without sudo'
+[[ -r /etc/ssl/certs/ca-certificates.crt ]] || fail 'Install ca-certificates on your build machine'
+command -v mmdebstrap >/dev/null || fail 'Install mmdebstrap, uidmap and arch-test on your Debian build machine'
+
+recipe_tmp=/tmp
+if grep -Eq "^[[:blank:]]*clean_build_on_disk[[:blank:]]*=[[:blank:]]*(true|\"true\"|'true')[[:blank:]]*(#.*)?$" "$recipe"; then
+    recipe_tmp=/var/tmp
+fi
+chroot_tmp="${DEBSTALL_TMPDIR:-${TMPDIR:-$recipe_tmp}}"
+[[ -d $chroot_tmp && -w $chroot_tmp && -x $chroot_tmp ]] || fail "Chroot temporary directory is not writable: $chroot_tmp"
+chroot_tmp="$(realpath -e -- "$chroot_tmp")"
+
+if ! $check; then mkdir -p -- "$output"; fi
+output="$(realpath -m -- "$output")"
+work="$(mktemp -d -- "$chroot_tmp/makedebpkg.XXXXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir -p "$work/debstall-input/recipe" "$work/debstall-input/scripts"
+cp -- "$builder_lib/recipe-worker.sh" "$work/debstall-input/"
+cp -- "$scripts/"*.sh "$work/debstall-input/scripts/"
+if [[ -n $build_deps ]]; then
+    mkdir -p "$work/debstall-input/build-deps"
+    for package in "$build_deps/"*.deb; do
+        [[ -f $package && ! -L $package ]] || fail "No regular .deb file at $package"
+        cp -- "$package" "$work/debstall-input/build-deps/"
+    done
+fi
+# Copy the recipe before the build. Do not mount the checkout into the chroot.
+# Exclude VCS data and the destination if it is under the recipe directory.
+for entry in "${recipe%/*}/"* "${recipe%/*}/".[!.]* "${recipe%/*}/"..?*; do
+    [[ -e $entry || -L $entry ]] || continue
+    [[ ${entry##*/} != .git ]] || continue
+    if [[ -d $entry && ! -L $entry ]]; then
+        entry_path="$(realpath -- "$entry")"
+        if [[ $output/ == "$entry_path/"* || $work/ == "$entry_path/"* || $build_deps/ == "$entry_path/"* ]]; then continue; fi
+    fi
+    cp -a -- "$entry" "$work/debstall-input/recipe/"
+done
+cp -- "$builder_lib/chroot.sh" "$work/debstall-input/run"
+printf '%s\n' "$source_base" > "$work/debstall-input/source-base"
+
+deps='sudo,wget,unzip,git,zstd,iputils-ping,aptitude,jq,distro-info-data,gettext,curl,ca-certificates,procps'
+if [[ $mode == debian-source ]]; then
+    deps='ca-certificates,curl,dpkg-dev,patch'
+fi
+build_cores="${DEBSTALL_BUILD_CORES:-}"
+if [[ $build_cores && ! $build_cores =~ ^[1-9][0-9]*$ ]]; then
+    fail 'DEBSTALL_BUILD_CORES must be a positive integer'
+fi
+runner=/bin/bash
+if [[ $arch == i386 ]]; then runner='/usr/bin/linux32 /bin/bash'; fi
+# mmdebstrap parses its special hook arguments as shell words.
+hook_work="${work//\\/\\\\}"
+hook_work="${hook_work//\"/\\\"}"
+export_hook=()
+if ! $check; then
+    export_hook=("--customize-hook=copy-out /tmp/debstall-output \"$hook_work\"")
+fi
+TMPDIR="$chroot_tmp" mmdebstrap --mode=unshare --variant=buildd --architectures="$arch" --include="$deps" \
+    --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
+    --essential-hook="mkdir -p \"\$1/etc/ssl/certs\"" \
+    --essential-hook='upload /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt' \
+    --customize-hook="copy-in \"$hook_work/debstall-input\" /tmp" \
+    --customize-hook="chroot \"\$1\" /usr/bin/env -i DEBSTALL_BUILD_CORES=$build_cores $runner /tmp/debstall-input/run $arch $name $mode $check $suite" \
+    "${export_hook[@]}" \
+    "$suite" /dev/null 'https://deb.debian.org/debian'
+
+if $check; then exit 0; fi
+shopt -s nullglob
+packages=("$work/debstall-output/"*.deb)
+((${#packages[@]})) || fail 'No packages were exported from the build'
+publish_artifacts "$output" "$format" "${packages[@]}" >&3

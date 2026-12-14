@@ -26,7 +26,7 @@
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
-# shellcheck source=./misc/scripts/manage-repo.sh
+# shellcheck source=./apps/debstall/scripts/manage-repo.sh
 source "${SCRIPTDIR}/scripts/manage-repo.sh" || {
     fancy_message error $"Could not find manage-repo.sh"
     { ignore_stack=true; return 1; }

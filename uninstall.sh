@@ -96,10 +96,12 @@ while true; do
         fi
         fancy_message info "Removing Debstall"
         sudo rm -v /usr/bin/debstall
+        sudo rm -f /usr/bin/makedebpkg
 
         # Remove scripts and repos
         fancy_message info "Removing scripts and repositories"
         sudo rm -rfv /usr/share/debstall/
+        sudo rm -rfv /usr/share/makedebpkg/
         # Remove translations and man pages
         sudo find /usr/share/locale -path '*/LC_MESSAGES/debstall.mo' -delete
         fancy_message info "Removing man pages"

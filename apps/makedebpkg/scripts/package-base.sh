@@ -24,29 +24,21 @@
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
-# shellcheck source=./misc/scripts/checks.sh
+# shellcheck source=./apps/makedebpkg/scripts/checks.sh
 source "${SCRIPTDIR}/scripts/checks.sh" || {
     fancy_message error $"Could not find checks.sh"
     { ignore_stack=true; return 1; }
 }
 
-# shellcheck source=./misc/scripts/fetch-sources.sh
+# shellcheck source=./apps/makedebpkg/scripts/fetch-sources.sh
 source "${SCRIPTDIR}/scripts/fetch-sources.sh" || {
     fancy_message error $"Could not find fetch-sources.sh"
     { ignore_stack=true; return 1; }
 }
 
 function trap_ctrlc() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    echo -e "\n"
-    fancy_message warn $"Interrupted, cleaning up"
-    # shellcheck disable=SC2031
-    if is_apt_package_installed "${pacname}"; then
-        # shellcheck disable=SC2031
-        sudo apt-get purge "${gives:-$pacname}" -y > /dev/null
-    fi
     cleanup
-    exit 1
+    exit 130
 }
 
 function package_override() {
@@ -120,7 +112,7 @@ function package_pkg() {
                 # tab over the next line
                 echo -ne "\t"
                 select_options "Select packages to be built" "${#pkgname[@]}" "pkgbase"
-                read -ra choices < "${PACDIR}-selectopts-pkgbase-${pkgbase}"
+                read -ra choices < "${PACDIR}-selectopts-pkgbase-${pkgbase}" || return 1
                 local choice_inc=0
                 for i in "${choices[@]}"; do
                     # have we gone over the maximum number in choices[@]?
@@ -162,7 +154,7 @@ function package_pkg() {
                         package_override
                         # shellcheck disable=SC2031
                         fancy_message info $"Packaging %b" "${GREEN}${pacname}${NC}"
-                        # shellcheck source=./misc/scripts/package.sh
+                        # shellcheck source=./apps/makedebpkg/scripts/package.sh
                         if ! source "$SCRIPTDIR/scripts/package.sh"; then
                             # shellcheck disable=SC2031
                             fancy_message error $"Failed to install %b" "${GREEN}${pacname}${NC}"
@@ -177,8 +169,8 @@ function package_pkg() {
             fi
             fancy_message info $"Cleaning up"
             rm -rf "${PACDIR}-no-download-${pkgbase}"
-            if is_apt_package_installed "${PACKAGE}-dummy-builddeps"; then
-                sudo apt-get purge "${PACKAGE}-dummy-builddeps" -y > /dev/null
+            if is_apt_package_installed "${BUILD_DEP_PACKAGE}"; then
+                sudo apt-get purge "${BUILD_DEP_PACKAGE}" -y > /dev/null
             fi
             cleanup
             return 0
@@ -186,7 +178,7 @@ function package_pkg() {
     else
         pacname="${pkgname}"
         rm -rf "${PACDIR}-no-download-${pkgbase}"
-        # shellcheck source=./misc/scripts/package.sh
+        # shellcheck source=./apps/makedebpkg/scripts/package.sh
         if ! source "$SCRIPTDIR/scripts/package.sh"; then
             # shellcheck disable=SC2031
             fancy_message error $"Failed to install %b" "${GREEN}${pacname}${NC}"
@@ -197,8 +189,8 @@ function package_pkg() {
             exit 1
         fi
         fancy_message info $"Cleaning up"
-        if is_apt_package_installed "${PACKAGE}-dummy-builddeps"; then
-            sudo apt-get purge "${PACKAGE}-dummy-builddeps" -y > /dev/null
+        if is_apt_package_installed "${BUILD_DEP_PACKAGE}"; then
+            sudo apt-get purge "${BUILD_DEP_PACKAGE}" -y > /dev/null
         fi
         cleanup
         return 0
@@ -220,27 +212,9 @@ else
 fi
 export NCPU
 
-ask $"(%b) Do you want to view/edit the pacscript?" "${BPurple}$PACKAGE${NC}" N
-if ((answer == 1)); then
-    (
-        if [[ -n $DEBSTALL_EDITOR ]]; then
-            $DEBSTALL_EDITOR "$PACKAGE".pacscript
-        elif [[ -n $EDITOR ]]; then
-            $EDITOR "$PACKAGE".pacscript
-        elif [[ -n $VISUAL ]]; then
-            $VISUAL "$PACKAGE".pacscript
-        else
-            sensible-editor "$PACKAGE".pacscript
-        fi
-    ) || {
-        fancy_message warn $"Editor not found, falling back to '%s'" "sensible-editor"
-        sensible-editor "$PACKAGE".pacscript
-    }
-fi
-
 fancy_message info $"Sourcing pacscript"
 DIR="$PWD"
-homedir="$(eval echo ~"$DEBSTALL_USER")"
+homedir="$(getent passwd "$DEBSTALL_USER" | cut -d: -f6)"
 export homedir
 
 if ! [[ -f "${PACDIR}/${PACKAGE}.pacscript" ]]; then
@@ -265,16 +239,22 @@ KVER="$(uname -r)"
 export CARCH AARCH CDISTRO CDNUM DISTRO DNUM KVER
 
 # Running source on an isolated env
-safe_source "${pacfile}"
-if ! source "${safeenv}"; then
+if ! safe_source "${pacfile}" || ! source "${safeenv}"; then
     fancy_message error $"Could not source pacscript"
     error_log 12 "install $PACKAGE"
     clean_fail_down
 fi
-srcinfo.print_out > "${PACDIR}/${PACKAGE}.SRCINFO"
+srcinfo.print_out > "${PACDIR}/${PACKAGE}.SRCINFO" || return 1
 srcinfile="$(readlink -f "${PACDIR}/${PACKAGE}.SRCINFO")"
 export srcinfile
 
+if [[ ${RECIPE_WORKER_MODE:-} == inspect ]]; then
+    cat -- "$srcinfile" >&3
+    return
+fi
+if [[ ${RECIPE_REPORT:-} ]]; then
+    install -m644 -- "$srcinfile" "$RECIPE_REPORT" || return 1
+fi
 package_pkg
 
 # vim:set ft=sh ts=4 sw=4 et:

@@ -3,11 +3,11 @@ set -eo pipefail
 stacktrace() { :; }
 fancy_message() { :; }
 dpkg() { [[ $1 == --print-architecture ]] && printf "amd64\n"; }
-scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts" && pwd)"
+scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../apps/makedebpkg/scripts" && pwd)"
 source "$scripts/version-constraints.sh"
 eval "$(sed -n '/^function check_apt_dep() {$/,/^}$/p' "$scripts/build.sh")"
-eval "$(sed -n '/^function array.contains() {$/,/^}$/p' "$scripts/../../debstall")"
-source "$scripts/source-install.sh"
+source "$scripts/runtime.sh"
+source "$scripts/../../debstall/scripts/source-install.sh"
 work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT
 PACDIR="$work_test/package"

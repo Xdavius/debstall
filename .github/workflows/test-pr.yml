@@ -24,6 +24,7 @@ jobs:
           echo upstream-source > /usr/share/pacstall/repo/pacstallrepo
           echo upstream-record > /var/lib/pacstall/metadata/upstream
           SUDO_USER=builder bash ./install.sh </dev/null
+          diff -u <(makedebpkg --help) <(debstall --clean-build --help)
           echo 'builder ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/debstall-test
           runuser -u builder -- debstall -V | grep -F 'Xdavius/debstall:main'
           runuser -u builder -- debstall -S mesa | grep -F mesa
@@ -57,6 +58,7 @@ jobs:
         run: |
           printf '2\n' | bash ./uninstall.sh
           test ! -e /usr/bin/debstall
+          test ! -e /usr/bin/makedebpkg
           /usr/bin/pacstall
           grep -Fx upstream-source /usr/share/pacstall/repo/pacstallrepo
           grep -Fx upstream-record /var/lib/pacstall/metadata/upstream

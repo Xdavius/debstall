@@ -1,117 +1,5 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-
-set -euo pipefail
-
-usage() {
-    printf '%s\n' 'Usage: debstall --clean-build [--suite SUITE] [--arch ARCH] [--output DIRECTORY] RECIPE.pacscript' \
-        'Build a trusted local pacscript in a fresh Debian chroot. Requires mmdebstrap, uidmap, arch-test, Debian archive keys and unprivileged user namespaces.' \
-        'Supported architectures: amd64, i386. The recipe and its sibling files are copied into the chroot.' \
-        'Recipes declaring debian_source automatically build the specified local .dsc.' \
-        'Use --with-debs DIRECTORY to install local build prerequisites inside that chroot.' \
-        'Use --check on a Debian source recipe to resolve build dependencies without compiling it.'
-}
-
-fail() {
-    printf 'clean-build: %s\n' "$*" >&2
-    exit 1
-}
-
-client="$1"
-shift
-suite=''
-arch=''
-output="$PWD"
-recipe=''
-mode=pacscript
-check=false
-build_deps=''
-while (($#)); do
-    case "$1" in
-        --suite|--arch|--output|--with-debs)
-            (($# >= 2)) && [[ -n $2 && $2 != -* ]] || fail "Missing value for $1"
-            case "$1" in
-                --suite) suite="$2" ;;
-                --arch) arch="$2" ;;
-                --output) output="$2" ;;
-                --with-debs) build_deps="$2" ;;
-            esac
-            shift 2
-            ;;
-        --debian-source) mode=debian-source; shift ;;
-        --check) check=true; shift ;;
-        -h|--help) usage; exit 0 ;;
-        -*) fail "Unknown option: $1" ;;
-        *)
-            [[ -z $recipe ]] || fail 'Specify exactly one local pacscript'
-            recipe="$1"
-            shift
-            ;;
-    esac
-done
-[[ -f $recipe ]] || fail 'Specify a readable local .pacscript'
-recipe="$(realpath -- "$recipe")"
-name="${recipe##*/}"
-[[ $name =~ ^[a-z0-9][a-z0-9.+-]*\.pacscript$ ]] || fail 'The recipe filename must be a package name ending in .pacscript'
-if grep -Eq '^[[:blank:]]*debian_source=' "$recipe"; then mode=debian-source; fi
-if [[ -z $suite ]]; then
-    suite="$(awk -F= '$1 == "ID" {id=$2} $1 == "VERSION_CODENAME" {codename=$2}
-        END {gsub(/"/, "", id); gsub(/"/, "", codename); print (id == "debian" && codename != "" ? codename : "trixie")}' /etc/os-release)"
-fi
-[[ $suite =~ ^[a-z][a-z0-9-]*$ ]] || fail 'Specify a Debian suite such as trixie'
-if $check && [[ $mode != debian-source ]]; then
-    fail '--check requires a recipe declaring debian_source'
-fi
-if [[ -n $build_deps ]]; then
-    [[ $mode == debian-source ]] || fail '--with-debs requires a recipe declaring debian_source'
-    [[ -d $build_deps ]] || fail '--with-debs requires a directory of local .deb files'
-    build_deps="$(realpath -- "$build_deps")"
-fi
-if [[ -z $arch ]]; then
-    if command -v dpkg >/dev/null; then arch="$(dpkg --print-architecture)"; else arch=amd64; fi
-fi
-case "$arch" in amd64|i386) ;; *) fail 'Specify --arch amd64 or --arch i386' ;; esac
-[[ $(uname -m) == x86_64 ]] || fail 'amd64 and i386 clean builds currently require an x86-64 kernel'
-((EUID != 0)) || fail 'Run as a regular user without sudo'
-[[ -r /etc/ssl/certs/ca-certificates.crt ]] || fail 'Install ca-certificates on your build machine'
-command -v mmdebstrap >/dev/null || fail 'Install mmdebstrap, uidmap and arch-test on your Debian build machine'
-
-recipe_tmp=/tmp
-if grep -Eq "^[[:blank:]]*clean_build_on_disk[[:blank:]]*=[[:blank:]]*(true|\"true\"|'true')[[:blank:]]*(#.*)?$" "$recipe"; then
-    recipe_tmp=/var/tmp
-fi
-chroot_tmp="${DEBSTALL_TMPDIR:-${TMPDIR:-$recipe_tmp}}"
-[[ -d $chroot_tmp && -w $chroot_tmp && -x $chroot_tmp ]] || fail "Chroot temporary directory is not writable: $chroot_tmp"
-chroot_tmp="$(realpath -e -- "$chroot_tmp")"
-
-if ! $check; then mkdir -p -- "$output"; fi
-output="$(realpath -m -- "$output")"
-work="$(mktemp -d -- "$chroot_tmp/debstall-build.XXXXXXXX")"
-trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/debstall-input/recipe" "$work/debstall-input/scripts"
-scripts="$(dirname -- "${BASH_SOURCE[0]}")"
-cp -- "$client" "$work/debstall-input/debstall"
-cp -- "$scripts/"*.sh "$work/debstall-input/scripts/"
-if [[ -n $build_deps ]]; then
-    mkdir -p "$work/debstall-input/build-deps"
-    for package in "$build_deps/"*.deb; do
-        [[ -f $package && ! -L $package ]] || fail "No regular .deb file at $package"
-        cp -- "$package" "$work/debstall-input/build-deps/"
-    done
-fi
-# Copy the recipe before the build. Do not mount the checkout into the chroot.
-# Exclude VCS data and the destination if it is under the recipe directory.
-for entry in "${recipe%/*}/"* "${recipe%/*}/".[!.]* "${recipe%/*}/"..?*; do
-    [[ -e $entry || -L $entry ]] || continue
-    [[ ${entry##*/} != .git ]] || continue
-    if [[ -d $entry && ! -L $entry ]]; then
-        entry_path="$(realpath -- "$entry")"
-        if [[ $output/ == "$entry_path/"* || $work/ == "$entry_path/"* || $build_deps/ == "$entry_path/"* ]]; then continue; fi
-    fi
-    cp -a -- "$entry" "$work/debstall-input/recipe/"
-done
-cat > "$work/debstall-input/run" <<'RUN'
-#!/bin/bash
 set -euo pipefail
 export HOME=/root LOGNAME=root USER=root
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
@@ -336,51 +224,15 @@ else
         printf '%s  %s\n' 'e6693968d990377cd8ed2cda870937e9f952ee7c56e4f577c9c8ad6ba5914548' /tmp/spdx-licenses.deb | sha256sum --check
         dpkg -i /tmp/spdx-licenses.deb
     fi
-    install -Dm755 /tmp/debstall-input/debstall /usr/bin/debstall
-    install -Dm755 -t /usr/share/debstall/scripts /tmp/debstall-input/scripts/*.sh
-    install -d /usr/share/debstall/repo /usr/src/debstall /var/lib/debstall/metadata /var/log/debstall/error_log /tmp/debstall-output
-    printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > /usr/share/debstall/repo/debstallrepo
+    install -Dm755 /tmp/debstall-input/recipe-worker.sh /usr/share/makedebpkg/recipe-worker.sh
+    install -Dm755 -t /usr/share/makedebpkg/scripts /tmp/debstall-input/scripts/*.sh
+    install -d /tmp/debstall-output
     cd /tmp/debstall-output
     cp /var/lib/dpkg/status /tmp/debstall-apt-status
-    # The entire client already runs in the isolated rootfs.
-    DEBSTALL_IN_CLEAN_BUILD=1 debstall -P -B -Ns -I "/tmp/debstall-input/recipe/$2" </dev/null
+    read -r source_base < /tmp/debstall-input/source-base
+    DEBSTALL_IN_CLEAN_BUILD=1 bash /usr/share/makedebpkg/recipe-worker.sh /usr/share/makedebpkg \
+        /tmp/makedebpkg build "/tmp/debstall-input/recipe/$2" '' '' '' "$source_base" </dev/null
+    mv /tmp/makedebpkg/output/*.deb .
     get_binaries
     apt-get -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
 fi
-RUN
-
-deps='sudo,wget,unzip,git,zstd,iputils-ping,aptitude,jq,distro-info-data,gettext,curl,ca-certificates,procps'
-if [[ $mode == debian-source ]]; then
-    deps='ca-certificates,curl,dpkg-dev,patch'
-fi
-runner=/bin/bash
-if [[ $arch == i386 ]]; then runner='/usr/bin/linux32 /bin/bash'; fi
-# mmdebstrap parses its special hook arguments as shell words.
-hook_work="${work//\\/\\\\}"
-hook_work="${hook_work//\"/\\\"}"
-export_hook=()
-if ! $check; then
-    export_hook=("--customize-hook=copy-out /tmp/debstall-output \"$hook_work\"")
-fi
-TMPDIR="$chroot_tmp" mmdebstrap --mode=unshare --variant=buildd --architectures="$arch" --include="$deps" \
-    --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
-    --essential-hook="mkdir -p \"\$1/etc/ssl/certs\"" \
-    --essential-hook='upload /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt' \
-    --customize-hook="copy-in \"$hook_work/debstall-input\" /tmp" \
-    --customize-hook="chroot \"\$1\" /usr/bin/env -i $runner /tmp/debstall-input/run $arch $name $mode $check $suite" \
-    "${export_hook[@]}" \
-    "$suite" /dev/null 'https://deb.debian.org/debian'
-
-if $check; then exit 0; fi
-shopt -s nullglob
-packages=("$work/debstall-output/"*.deb)
-((${#packages[@]})) || fail 'No packages were exported from the build'
-for package in "${packages[@]}"; do
-    [[ -f $package && ! -L $package ]] || fail "Invalid artifact: ${package##*/}"
-    [[ ! -e $output/${package##*/} && ! -L $output/${package##*/} ]] || fail "Output already exists: $output/${package##*/}"
-done
-for package in "${packages[@]}"; do
-    destination="$output/${package##*/}"
-    (set -o noclobber; cat -- "$package" > "$destination")
-    printf 'Built %s\n' "$destination"
-done

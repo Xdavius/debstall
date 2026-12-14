@@ -59,8 +59,7 @@ function dep_tree.load_traits() {
     pkg="${1:?No pkg given to dep_tree.load_traits}"
     out_arr="${2:?No arr given to dep_tree.load_traits}"
     unset _pacstall_depends _pacdeps _name _version _install_date _date _homepage _gives _remoterepo _remotebranch _mask _upgrade 2> /dev/null
-    # shellcheck disable=SC1090
-    source "${METADIR}/${pkg}"
+    package_group_load "$pkg" || return 1
 
     if ! ${_upgrade}; then
         out_arr['upgrade']=false
@@ -159,8 +158,7 @@ function dep_tree.trim_pacdeps() {
     local i z
     for i in "${merged_array[@]}"; do
         unset _pacstall_depends _pacdeps _name _version _install_date _date _homepage _gives _remoterepo _remotebranch _mask _upgrade 2> /dev/null
-        # shellcheck disable=SC1090
-        source "${METADIR}/${i}"
+        package_group_load "$i" || continue
         if [[ -n ${_pacdeps[*]} ]]; then
             for z in "${_pacdeps[@]}"; do
                 if array.contains merged_array "${z}"; then

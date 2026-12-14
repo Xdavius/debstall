@@ -27,7 +27,8 @@
 function safe_source() {
     # shellcheck disable=SC2034
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local input="${1}"
+    local input="${1}" quoted_input
+    printf -v quoted_input %q "$input"
     mkdir -p "${PACDIR}" 2> /dev/null
     tmpfile="$(sudo mktemp -p "${PACDIR}")"
     local allvar_str pacfunc_str debfunc_str recipe_funcs=("prepare" "build" "check" "package") \
@@ -55,7 +56,7 @@ mapfile -t __OLD_ENV < <(compgen -A variable | sort)
 readonly __OLD_ENV
 $(declare -pf def_colors) && def_colors
 $(for i in {ask,fancy_message,parse_source_entry,calc_git_pkgver}; do declare -pf "${i}"; done)
-source "${input}"
+source ${quoted_input}
 mapfile -t NEW_ENV < <(
     comm -13 --nocheck-order \
     <(printf '%s\n' "\${__OLD_ENV[@]}" | sort) \
@@ -157,7 +158,7 @@ EOF
         sudo bwrap --unshare-all ${share_net} --die-with-parent --new-session \
             --ro-bind / / --proc /proc --dev /dev --tmpfs "$PACTMP" --tmpfs /run ${dns_resolve} \
             --dev-bind /dev/null /dev/null --tmpfs /root --tmpfs /home --setenv safeenv "$safeenv" \
-            --bind "$STAGEDIR" "$STAGEDIR" --bind "$PACDIR" "$PACDIR" --setenv LOGDIR "$LOGDIR" \
+            --bind "$STAGEDIR" "$STAGEDIR" --bind "$PACDIR" "$PACDIR" --bind "$LOGDIR" "$LOGDIR" --setenv LOGDIR "$LOGDIR" \
             --setenv SCRIPTDIR "$SCRIPTDIR" --setenv STAGEDIR "$STAGEDIR" --setenv pkgdir "$pkgdir" \
             --setenv srcdir "$srcdir" --setenv git_pkgver "$git_pkgver" --setenv pacname "$pacname" --setenv pkgbase "${pkgbase:-${pacname}}" \
             --setenv homedir "$homedir" --setenv CARCH "$CARCH" --setenv AARCH "$AARCH" \

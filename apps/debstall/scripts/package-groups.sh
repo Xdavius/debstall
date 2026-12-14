@@ -29,52 +29,67 @@ function package_group_metadata() {
     done
 }
 
-# Match the version recorded by Debstall against dpkg. A Debian replacement
-# can still have stale Debstall metadata. Do not list or remove it as ours.
+# Join native tracking fields and repository selections with actual dpkg state.
+# Old records only participate if dpkg has no current Debstall owner for them.
 function package_group_members() {
-    local base id binary version architecture status spec installed_rows repo_arch
-    local -A installed=() apt_versions=() apt_specs=()
-    installed_rows="$(dpkg-query -W -f='${Package}\t${Architecture}\t${Version}\t${db:Status-Status}\n')" || return 1
-    while IFS=$'\t' read -r binary architecture version status; do
-        [[ $status == installed ]] || continue
+    local base id binary version architecture status spec installed_rows repo_arch kind selected native_arch
+    local package_pattern='^[a-z0-9][a-z0-9+.-]*$'
+    local -A installed=() installed_names=() apt_versions=() apt_specs=() owned=() selected_by=() repositories=()
+    native_arch="$(dpkg --print-architecture)" || return 1
+    installed_rows="$(dpkg-query -W -f='${Package}|${Architecture}|${Version}|${db:Status-Status}|${X-Debstall-Recipe}|${X-Debstall-Package}|${X-Debstall-Kind}|${X-Debstall-Selected-Packages}\n')" || return 1
+    while IFS='|' read -r binary architecture version status base id kind selected; do
+        [[ $status == installed && $binary =~ $package_pattern && $architecture =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
         spec="$binary"
         [[ $architecture == all ]] || spec+=":$architecture"
         installed["$binary|$version"]+="$spec "
-        apt_versions["$binary:$architecture"]="$version"
+        installed_names["$binary"]=1
+        apt_versions["$spec"]="$version"
         apt_specs["$binary:$architecture"]="$spec"
+        if [[ $base =~ $package_pattern && $id =~ $package_pattern ]]; then
+            owned["$spec"]="$base"
+            if [[ $kind == repository ]]; then
+                repositories["$base"]=1
+                selected_by["$base"]="$selected"
+            fi
+            printf '%s\t%s\t%s\t%s\n' "$base" "$id" "$spec" "$version"
+        fi
     done <<< "$installed_rows"
+    for base in "${!selected_by[@]}"; do
+        for spec in ${selected_by[$base]}; do
+            [[ $spec =~ ^[a-z0-9][a-z0-9+.-]*(:[a-z0-9][a-z0-9-]*)?$ ]] || continue
+            if [[ ! ${apt_versions[$spec]:-} ]]; then
+                if [[ $spec != *:* ]]; then
+                    spec+=":$native_arch"
+                elif [[ $spec == *:"$native_arch" ]]; then
+                    spec="${spec%%:*}"
+                fi
+            fi
+            [[ ${apt_versions[$spec]:-} && ! ${owned[$spec]:-} ]] || continue
+            owned["$spec"]="$base"
+            printf '%s\t%s\t%s\t%s\n' "$base" "${spec%%:*}" "$spec" "${apt_versions[$spec]}"
+        done
+    done
     while IFS=$'\t' read -r base id binary version repo_arch; do
-        if [[ -n $repo_arch ]]; then
+        if [[ $repo_arch ]]; then
+            [[ ${installed_names[$base]:-} && ! ${repositories[$base]:-} ]] || continue
             spec="${apt_specs[$binary:$repo_arch]:-}"
-            [[ -z $spec ]] || printf '%s\t%s\t%s\t%s\n' "$base" "$id" "$spec" "${apt_versions[$binary:$repo_arch]}"
+            [[ $spec && ! ${owned[$spec]:-} ]] || continue
+            printf '%s\t%s\t%s\t%s\n' "$base" "$id" "$spec" "${apt_versions[$spec]}"
             continue
         fi
         for spec in ${installed["$binary|$version"]:-}; do
+            [[ ! ${owned[$spec]:-} ]] || continue
             printf '%s\t%s\t%s\t%s\n' "$base" "$id" "$spec" "$version"
         done
     done < <(package_group_metadata)
 }
 
 function package_group_flat() {
-    local file members base id spec version queried=false found=false
-    local -A active=()
-    [[ -d $METADIR ]] || return 1
-    for file in "$METADIR"/*; do
-        [[ -e $file || -L $file ]] || continue
-        if [[ -f $file && ! -L $file ]] && grep -q '^_apt_repo_arch=' "$file"; then
-            if ! $queried; then
-                members="$(package_group_members)" || return 1
-                while IFS=$'\t' read -r base id spec version; do
-                    [[ -n $id ]] && active[$id]=1
-                done <<< "$members"
-                queried=true
-            fi
-            [[ ${active[${file##*/}]+yes} ]] || continue
-        fi
-        printf '%s\n' "${file##*/}"
-        found=true
-    done
-    $found
+    local members names
+    members="$(package_group_members)" || return 1
+    [[ $members ]] || return 1
+    names="$(cut -f2 <<< "$members")" || return 1
+    LC_ALL=C sort -u <<< "$names"
 }
 
 function package_group_list() {
@@ -90,6 +105,48 @@ function package_group_list() {
         printf '  %s  %s\n' "$package" "$version"
     done <<< "$members"
     [[ -n $previous ]]
+}
+
+function package_group_resolve() {
+    local requested="$1" rows base id spec version
+    if [[ -v package_group_snapshot ]]; then
+        rows="$package_group_snapshot"
+    else
+        rows="$(package_group_members)" || return 1
+    fi
+    while IFS=$'\t' read -r base id spec version; do
+        [[ $id && ( $id == "$requested" || $spec == "$requested" ) ]] || continue
+        printf '%s\t%s\t%s\t%s\n' "$base" "$id" "$spec" "$version"
+    done <<< "$rows"
+}
+
+# Fill the fields used by the information and dependency views. Prioritize a
+# live package record and fall back to the old file only for a matching version.
+function package_group_load() {
+    local requested="$1" row spec kind fields want deps masks legacy
+    unset _pacstall_depends _pacdeps _name _pkgbase _version _install_date _date _homepage _gives \
+        _remoterepo _remotebranch _mask _upgrade _install_size _apt_repo_uri _apt_repo_arch _debian_source_group
+    row="$(package_group_resolve "$requested")" || return 1
+    [[ $row ]] || return 1
+    IFS=$'\t' read -r _pkgbase _name spec _version <<< "$row"
+    fields="$(dpkg-query -W -f='${X-Debstall-Kind}|${X-Debstall-Catalog}|${X-Debstall-Recipe-Depends}|${X-Debstall-Masks}|${db:Status-Want}|${Installed-Size}|${Homepage}' -- "$spec")" || return 1
+    IFS='|' read -r kind _remoterepo deps masks want _install_size _homepage <<< "$fields"
+    _gives="$spec"
+    _upgrade=true
+    legacy="$METADIR/$_name"
+    if [[ ! $kind && -f $legacy && ! -L $legacy ]]; then
+        source "$legacy" || return 1
+        _gives="$spec"
+    else
+        read -ra _pacdeps <<< "$deps"
+        read -ra _mask <<< "$masks"
+        if [[ $(apt-mark showauto "$spec" 2>/dev/null) ]]; then _pacstall_depends=true; fi
+    fi
+    if [[ $want == hold ]]; then _upgrade=false; fi
+    if [[ $_pkgbase == *-repo && $_name != "$_pkgbase" && ! ${_apt_repo_uri:-} ]]; then
+        local manifest="$SCRIPTDIR/apt-repositories/$_pkgbase.list"
+        if [[ -f $manifest ]]; then read -r _apt_repo_uri < "$manifest" || :; fi
+    fi
 }
 
 function package_group_distro_versions() {

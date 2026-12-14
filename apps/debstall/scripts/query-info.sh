@@ -29,12 +29,11 @@ if [[ -z $PACKAGE ]]; then
     exit 1
 fi
 
-if [[ ! -f "$METADIR/$PACKAGE" ]]; then
+if ! package_group_load "$PACKAGE"; then
     fancy_message error $"Package is not installed"
     exit 1
 fi
 
-source "$METADIR/$PACKAGE"
 
 function get_field() {
     # shellcheck disable=SC2034
@@ -121,7 +120,9 @@ if [[ -v size ]]; then
     echo -e "${BGreen}size${NC}: ${size}"
 fi
 echo -e "${BGreen}description${NC}: ${description}"
-echo -e "${BGreen}date installed${NC}: ${date_installed}"
+if [[ $date_installed ]]; then
+    echo -e "${BGreen}date installed${NC}: ${date_installed}"
+fi
 
 if [[ -v apt_repository ]]; then
     printf '%bAPT repository at registration%b: %s\n' "$BGreen" "$NC" "$apt_repository"

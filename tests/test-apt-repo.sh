@@ -1,9 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-scripts="$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts"
+scripts="$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall/scripts"
 source "$scripts/apt-repo.sh"
 source "$scripts/package-groups.sh"
+source "$scripts/../../makedebpkg/scripts/package-repository.sh"
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -41,19 +42,24 @@ trap 'rm -rf -- "$work"' EXIT
 )
 SCRIPTDIR="$work/share"
 METADIR="$work/metadata"
-mkdir -p "$SCRIPTDIR/apt-repositories" "$METADIR"
-printf '%s\n' https://example.invalid/debian/ > "$SCRIPTDIR/apt-repositories/test-repo.list"
-printf 'demo\tDevelopment tools\nmissing\tUnavailable\n' >> "$SCRIPTDIR/apt-repositories/test-repo.list"
-printf '_name="test-repo"\n_pkgbase="test-repo"\n_version="1.0-1"\n' > "$METADIR/test-repo"
+mkdir -p "$SCRIPTDIR/apt-repositories" "$METADIR" "$work/downloads"
+repo_manifest="$SCRIPTDIR/apt-repositories/test-repo.list"
+repo_apt_config="$work/apt.conf"
+printf '%s\ndemo\tDevelopment tools\n' https://example.invalid/debian/ > "$repo_manifest"
 DISABLE_PROMPTS=yes
 
+dpkg() { [[ $1 == --print-architecture ]] && printf 'amd64\n'; }
 dpkg-query() {
-    case ${*: -1} in
-        test-repo) printf 'installed\n' ;;
-        demo:amd64) printf 'installed\t1.0-1\tamd64\n' ;;
+    case "$*" in
+        *'X-Debstall-Kind}|'*test-repo)
+            printf 'installed|repository|'
+            if [[ -s $work/selected ]]; then cat "$work/selected"; fi
+            ;;
         *)
-            printf 'test-repo\tall\t1.0-1\tinstalled\n'
-            [[ ! -s $work/installed ]] || printf 'demo\tamd64\t%s\tinstalled\n' "$(< "$work/installed")"
+            printf 'test-repo|all|1.0-1|installed|test-repo|test-repo|repository|'
+            if [[ -s $work/selected ]]; then cat "$work/selected"; fi
+            printf '\n'
+            if [[ -s $work/installed ]]; then printf 'demo|amd64|%s|installed||||\n' "$(< "$work/installed")"; fi
             ;;
     esac
 }
@@ -61,57 +67,41 @@ dpkg-query() {
 apt_repo_candidates() {
     [[ $1 == https://example.invalid/debian/ ]] || return 1
     if [[ $2 == demo ]]; then
-        printf 'demo\t1.0-1\tamd64\n'
+        printf 'demo\t1.0-1\tamd64'
+        if [[ ${repo_download_dir:-} ]]; then
+            touch "$repo_download_dir/demo.deb"
+            printf '\t%s' "$repo_download_dir/demo.deb"
+        fi
+        printf '\n'
     fi
 }
 
-apt-get() {
-    printf '%s\n' "$*" >> "$work/apt"
-    if [[ $1 == -y ]]; then
-        [[ ! -e $work/fail ]] || return 1
-        printf '1.0-1\n' > "$work/installed"
-    fi
+dpkg-deb() {
+    case "$3" in
+        Package) printf demo ;;
+        Version) printf '1.0-1' ;;
+        Architecture) printf amd64 ;;
+        *) return 1 ;;
+    esac
 }
 
-apt_repo_select_packages test-repo </dev/null | grep -F 'Select packages later' >/dev/null
+apt-get() { printf '%s\n' "$*" >> "$work/apt"; }
+
+declare -a repo_selection=() repo_archives=() replacements=()
+declare -A targets=()
+apt_repo_plan_selection test-repo "$work" select </dev/null | grep -F 'Select packages later' >/dev/null
 [[ ! -e $work/apt ]]
-# Explicit names can select another package from the same APT repository.
-printf '%s\n' https://example.invalid/debian/ missing > "$SCRIPTDIR/apt-repositories/test-repo.list"
-if apt_repo_select_packages test-repo missing 2>/dev/null; then exit 1; fi
+if apt_repo_plan_selection test-repo "$work" select missing 2>/dev/null; then exit 1; fi
 [[ ! -e $METADIR/missing ]]
-touch "$work/fail"
-if apt_repo_select_packages test-repo demo; then exit 1; fi
-[[ ! -e $METADIR/demo ]]
-rm -- "$work/fail"
-apt_repo_select_packages test-repo demo
-grep -Fxq -- '-s --no-remove --reinstall install demo:amd64=1.0-1' "$work/apt"
-grep -Fxq '_apt_repo_uri="https://example.invalid/debian/"' "$METADIR/demo"
-grep -Fxq '_pkgbase="test-repo"' "$METADIR/demo"
-
+apt_repo_plan_selection test-repo "$work" select demo
+[[ ${repo_selection[*]} == demo:amd64 && ${targets[demo:amd64]} == 1.0-1 && ${repo_archives[0]} == "$work/downloads/demo.deb" ]]
+printf '%s' "${repo_selection[*]}" > "$work/selected"
 printf '1.1-1\n' > "$work/installed"
 package_group_list | grep -F 'demo:amd64  1.1-1' >/dev/null
 package_group_flat | grep -Fx demo >/dev/null
 : > "$work/installed"
 [[ $(package_group_flat) == test-repo ]]
-(
-    apt-get() { printf '%s\n' 'Remv test-repo:amd64 [1.0-1]' 'Inst replacement-repo (1.0-1 local-deb)'; }
-    apt_repo_check_replacement /test/replacement-repo.deb test-repo
-    apt-get() { printf '%s\n' 'Purg test-repo [1.0-1]' 'Remv selected-driver:amd64 [1.0-1]'; }
-    if apt_repo_check_replacement /test/replacement-repo.deb test-repo 2>"$work/refusal"; then exit 1; fi
-    grep -Fq 'APT would remove selected-driver' "$work/refusal"
-)
-printf '1.1-1\n' > "$work/installed"
-apt_repo_reassign_members replacement-repo test-repo
-grep -Fxq '_pkgbase="test-repo"' "$METADIR/demo"
-
-# The old repository no longer exists after APT replaces it.
-dpkg-query() {
-    if [[ ${*: -1} == test-repo ]]; then return 1; fi
-    printf 'demo\tamd64\t1.1-1\tinstalled\n'
-}
-rm -- "$METADIR/test-repo"
-apt_repo_reassign_members replacement-repo test-repo
-grep -Fxq '_pkgbase="replacement-repo"' "$METADIR/demo"
-grep -Fxq '_apt_repo_uri="https://example.invalid/debian/"' "$METADIR/demo"
-package_group_list | grep -Fx 'replacement-repo' >/dev/null
-printf '%s\n' 'PASS: optional selection, APT failure, live list and repository replacement'
+apt_repo_check_plan $'Remv test-repo:amd64 [1.0-1]\nInst replacement-repo (1.0-1 local-deb)' test-repo
+if apt_repo_check_plan $'Purg test-repo [1.0-1]\nRemv selected-driver:amd64 [1.0-1]' test-repo 2>"$work/refusal"; then exit 1; fi
+grep -Fq 'APT would remove selected-driver' "$work/refusal"
+printf '%s\n' 'PASS: selection from temporary indexes, live dpkg groups and replacement safety'

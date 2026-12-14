@@ -101,19 +101,6 @@ if ! checks; then
     clean_fail_down
 fi
 
-# Running `-B` on a deb package doesn't make sense, so let's download instead
-if ((DEBSTALL_INSTALL == 0)) && [[ ${pacname} == *-deb ]]; then
-    parse_source_entry "${source[0]}"
-    if ! download "${source[0]}" "${dest}"; then
-        fancy_message error $"Failed to download '%s'" "${source[0]}"
-        { ignore_stack=true; return 1; }
-    else
-        fancy_message info $"Moving %b to %b" "${BGreen}${PACDIR}/${dest}${NC}" "${BGreen}${PACDEB_DIR}/${dest}${NC}"
-        sudo mv ./"${dest}" "${PACDEB_DIR}"
-    fi
-    return 0
-fi
-
 # If priority exists and is required, and also that this package has not been installed before (first time)
 if [[ -n ${priority} && ${priority} == 'essential' ]] && ! is_package_installed "${pacname}"; then
     ask $"This package has '%s', meaning once this is installed, it should be assumed to be unremovable. Do you want to continue?" "priority=essential" Y
@@ -134,75 +121,13 @@ else
     full_version="$(recipe_debian_version "$pacname" "$pkgver" "$pkgrel" "$epoch")"
 fi
 
-if ((DEBSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(debstall -Ci "${pacname}" pacversion)" ]]; then
+if ((DEBSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(recipe_installed_version "${pacname}")" ]]; then
     fancy_message warn $"Reinstalling '%s'" "${pacname}"
 fi
 
-# Trap Crtl+C just before the point cleanup is first needed
-trap "trap_ctrlc" 2
+trap trap_ctrlc INT
 
-if ! is_package_installed "${pacname}"; then
-    if [[ -n ${replaces[*]} && -z ${apt_repo_url:-} ]]; then
-        # Repository replacements are checked by the APT simulation before install.
-        # Ask user if they want to replace the program
-        for pkg in "${replaces[@]}"; do
-            if is_apt_package_installed "${pkg}"; then
-                ask $"This script replaces %s. Do you want to proceed?" "${pkg}" Y
-                if ((answer == 0)); then
-                    clean_fail_down
-                fi
-            fi
-        done
-    fi
-    # shellcheck disable=SC2031
-    if [[ -n ${conflicts[*]} || -n ${makeconflicts[*]} || -n ${checkconflicts[*]} ]]; then
-        # shellcheck disable=SC2031
-        for pkg in "${conflicts[@]}" "${makeconflicts[@]}" "${checkconflicts[@]}"; do
-            if ! array.contains replaces "${pkg}"; then
-                # Do we have an apt package installed (but not Debstall)?
-                if is_apt_package_installed "${pkg}" && ! is_package_installed "${pkg}"; then
-                    # Check if anything in conflicts variable is installed already
-                    # shellcheck disable=SC2031
-                    fancy_message error $"%b conflicts with %s, which is currently installed by apt" "${RED}$pacname${NC}" "$pkg"
-                    suggested_solution $"Remove the apt package by running '%b'" "${UCyan}sudo apt purge $pkg${NC}"
-                    error_log 13 "install ${pacname}"
-                    clean_fail_down
-                fi
-                if [[ ${pkg} != "${pacname}" ]] && is_package_installed "${pkg}"; then
-                    # Same thing, but check if anything is installed with Debstall
-                    # shellcheck disable=SC2031
-                    fancy_message error $"%b conflicts with %s, which is currently installed by Debstall" "${RED}$pacname${NC}" "$pkg"
-                    suggested_solution $"Remove the Debstall package by running '%b'" "${UCyan}debstall -R $pkg${NC}"
-                    error_log 13 "install ${pacname}"
-                    clean_fail_down
-                fi
-            fi
-        done
-    fi
-    if [[ -n ${breaks[*]} ]]; then
-        for pkg in "${breaks[@]}"; do
-            if ! array.contains replaces "${pkg}"; then
-                # Do we have an apt package installed (but not Debstall)?
-                if is_apt_package_installed "${pkg}" && ! is_package_installed "${pkg}"; then
-                    # Check if anything in breaks variable is installed already
-                    fancy_message error $"%b breaks %s, which is currently installed by apt" "${RED}$pacname${NC}" "$pkg"
-                    suggested_solution $"Remove the apt package by running '%b'" "${UCyan}sudo apt purge $pkg${NC}"
-                    error_log 13 "install ${pacname}"
-                    clean_fail_down
-                fi
-                if [[ ${pkg} != "${pacname}" ]] && is_package_installed "${pkg}"; then
-                    # Same thing, but check if anything is installed with Debstall
-                    fancy_message error $"%b breaks %s, which is currently installed by Debstall" "${RED}$pacname${NC}" "$pkg"
-                    suggested_solution $"Remove the Debstall package by running '%b'" "${UCyan}debstall -R $pkg${NC}"
-                    error_log 13 "install ${pacname}"
-                    clean_fail_down
-                fi
-            fi
-        done
-    fi
-fi
-
-if [[ -n ${pacdeps[*]} ]]; then
+if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 && -n ${pacdeps[*]} ]]; then
     fancy_message info $"Checking Debstall dependencies"
     for pdep in "${pacdeps[@]}"; do
         unset precmd
@@ -216,14 +141,14 @@ if [[ -n ${pacdeps[*]} ]]; then
         [[ $NOSANDBOX ]] && cmd+="Ns"
         ${DEBSTALL_VERBOSE} || cmd+="Q"
 
-        if [[ -n ${REPO} ]] && debstall -S "${pdep}@${REPO}" &> /dev/null; then
+        if [[ -n ${REPO} ]] && recipe_dependency_exists "${pdep}@${REPO}" &> /dev/null; then
             repo="@${REPO}"
         fi
         if is_package_installed "${pdep}"; then
             pacdep_status="$(compare_remote_version "$pdep")"
             if [[ $pacdep_status == "update" ]]; then
                 fancy_message sub $"%b [update]" "${PURPLE}${pdep}${NC} ${GREEN}↑${YELLOW}↓${NC}"
-                if ! debstall ${precmd} "$cmd" "${pdep}${repo}"; then
+                if ! install_recipe_dependency ${precmd} "$cmd" "${pdep}${repo}"; then
                     fancy_message error $"Failed to install dependency (%s from %s)" "${pdep}" "${PACKAGE}"
                     error_log 8 "install ${pacname}"
                     clean_fail_down
@@ -234,7 +159,7 @@ if [[ -n ${pacdeps[*]} ]]; then
                     echo '_pacstall_depends="true"' | sudo tee -a "${METADIR}/${pdep}" > /dev/null
                 fi
             fi
-        elif fancy_message sub $"%b [required]" "${PURPLE}${pdep}${NC} ${RED}✗${NC}" && ! debstall "$cmd" "${pdep}${repo}"; then
+        elif fancy_message sub $"%b [required]" "${PURPLE}${pdep}${NC} ${RED}✗${NC}" && ! install_recipe_dependency "$cmd" "${pdep}${repo}"; then
             fancy_message error $"Failed to install dependency (%s from %s)" "${pdep}" "${PACKAGE}"
             error_log 8 "install ${pacname}"
             clean_fail_down
@@ -304,11 +229,11 @@ if ! [[ -f "${PACDIR}-no-download-${pkgbase}" ]]; then
             if [[ -f "${PKGPATH}/${dest}" ]]; then
                 source_url="file://${PKGPATH}/${dest}"
             else
-                if [[ -z ${REPO} ]]; then
-                    REPO="$(head -n1 "${SCRIPTDIR}/repo/debstallrepo")"
+                if [[ ! ${RECIPE_SOURCE_BASE:-} ]]; then
+                    fancy_message error $"Source file %s was not found beside its recipe" "$dest"
+                    return 1
                 fi
-                # shellcheck disable=SC2031
-                source_url="${REPO}/packages/${pacname}/${source_url}"
+                source_url="${RECIPE_SOURCE_BASE}/${source_url}"
             fi
         fi
         case "${source_url,,}" in
@@ -325,7 +250,8 @@ if ! [[ -f "${PACDIR}-no-download-${pkgbase}" ]]; then
                 ;;
             *.deb)
                 net_down
-                deb_down && return 0
+                deb_down || return 1
+                return 0
                 ;;
             *.zip | *.tar.gz | *.tgz | *.tar.bz2 | *.tbz2 | *.tar.bz | *.tbz | *.tar.xz | *.txz | *.tar.zst | *.tzst | *.gz | *.bz2 | *.xz | *.lz | *.lzma | *.zst | *.7z | *.rar | *.lz4 | *.tar)
                 net_down
@@ -336,7 +262,8 @@ if ! [[ -f "${PACDIR}-no-download-${pkgbase}" ]]; then
                 case "${dest,,}" in
                     *.deb)
                         net_down
-                        deb_down && return 0
+                        deb_down || return 1
+                        return 0
                         ;;
                     *.zip | *.tar.gz | *.tgz | *.tar.bz2 | *.tbz2 | *.tar.bz | *.tbz | *.tar.xz | *.txz | *.tar.zst | *.tzst | *.gz | *.bz2 | *.xz | *.lz | *.lzma | *.zst | *.7z | *.rar | *.lz4 | *.tar)
                         net_down
@@ -410,8 +337,8 @@ if [[ -v apt_repo_url || -v apt_repo_key || -v apt_repo_suite ||
         fancy_message error $"An APT repository recipe must use the same recipe and Debian package name"
         return 1
     fi
-    # shellcheck source=./misc/scripts/apt-repo.sh
-    source "$SCRIPTDIR/scripts/apt-repo.sh" || return 1
+    # shellcheck source=./apps/makedebpkg/scripts/package-repository.sh
+    source "$SCRIPTDIR/scripts/package-repository.sh" || return 1
     repo_arch="$CARCH"
     if array.contains arch all; then
         repo_arch=all
@@ -425,30 +352,9 @@ fi
 update_runtime_depends || { ignore_stack=true; return 1; }
 makedeb || return 1
 
-# Metadata writing
 if ((DEBSTALL_INSTALL != 0)); then
     meta_log
-    if [[ -n ${apt_repo_url:-} && -n ${replaces[*]:-} ]]; then
-        apt_repo_reassign_members "$pacname" "${replaces[@]}" || return 1
-    fi
 fi
-
-fancy_message info $"Performing post install operations"
-fancy_message sub $"Storing pacscript"
-sudo mkdir -p "/var/cache/debstall/${pacname}/${full_version}"
-if ! cd "$DIR" 2> /dev/null; then
-    error_log 1 "install ${pacname}"
-    fancy_message error $"Could not enter into %s" "${DIR}"
-    sudo dpkg -r "${gives:-$pacname}" 2> /dev/null
-    clean_fail_down
-fi
-
-sudo cp -r "${pacfile}" "/var/cache/debstall/${pacname}/${full_version}"
-sudo chmod o+r "/var/cache/debstall/${pacname}/${full_version}/${PACKAGE}.pacscript"
-sudo cp -r "${srcinfile}" "/var/cache/debstall/${pacname}/${full_version}/.SRCINFO"
-sudo chmod o+r "/var/cache/debstall/${pacname}/${full_version}/.SRCINFO"
-
-fancy_message info $"Done installing %b" "${BPurple}${pacname}${NC}"
 return 0
 
 # vim:set ft=sh ts=4 sw=4 et:

@@ -4,7 +4,7 @@ Consolider le moteur Bash du client, puis l’utiliser pour rechercher, prépare
 
 ## 1. Cartographier et stabiliser le moteur actuel
 
-- [x] Suivre les parcours `-S`, `-I`, `-IB`, `-L`, `-R` et de mise à jour des paquets depuis `debstall`. Repérer où le code lit l’état installé, résout une version, compile et appelle APT. Distinguer la mise à jour du client dans `misc/scripts/update.sh` de la mise à jour des paquets.
+- [x] Suivre les parcours `-S`, `-I`, `-IB`, `-L`, `-R` et de mise à jour des paquets depuis `debstall`. Repérer où le code lit l’état installé, résout une version, compile et appelle APT. Distinguer la mise à jour du client dans `apps/debstall/scripts/update.sh` de la mise à jour des paquets.
 - [x] Relever les écarts utiles avec Pacstall et identifier les fonctions à réutiliser. Partir de `srcinfo.sh` pour les métadonnées, `upgrade.sh` pour la détection existante, `package-groups.sh` pour les groupes et la simulation, et `clean-build.sh` / `source-install.sh` pour les constructions.
 - [x] Rejouer les tests existants. Les huit scripts passent, dont le test du verrou exécuté avec UID 0 dans un espace utilisateur isolé.
 - [x] Construire, installer, lister puis retirer `tests/fixtures/zlib-probe/` sur Debian 13. Le scénario Trixie amd64 a validé la compilation en chroot, l’installation de `1.0-pacstall1`, le binaire, les deux modes de listage et le retrait précédé d’une simulation.
@@ -16,11 +16,11 @@ Consolider le moteur Bash du client, puis l’utiliser pour rechercher, prépare
 
 | Parcours | Code à réutiliser et écart constaté |
 |---|---|
-| `-S` | [search.sh](misc/scripts/search.sh) interroge les listes des dépôts de recettes. La recherche APT reste à intégrer. |
-| `-I` et `-IB` | [source-install.sh](misc/scripts/source-install.sh) route les recettes vers [clean-build.sh](misc/scripts/clean-build.sh) par défaut. Les recettes qui désactivent le chroot passent par [package-base.sh](misc/scripts/package-base.sh). Le mode `-B` exporte les binaires. Le mode installation les donne à APT, puis vérifie l’état dpkg. |
-| `-L` et `-R` | `-L` redirigé lit les noms de métadonnées. [package-groups.sh](misc/scripts/package-groups.sh) rapproche les groupes enregistrés de l’état dpkg, simule la suppression ou la restauration via APT et préserve les métadonnées tant que la transaction n’a pas réussi. |
-| `-Lu` et `-Up` | [upgrade.sh](misc/scripts/upgrade.sh) compare les versions installées aux `.SRCINFO` distants avec [srcinfo.sh](misc/scripts/srcinfo.sh) et les règles de dpkg. Le parcours actuel requiert le réseau, dépend du terminal et exclut les groupes marqués `_debian_source_group`. |
-| `-U` | Met à jour le client via [update.sh](misc/scripts/update.sh) et [install.sh](install.sh). Un client installé par paquet se met à jour via APT. |
+| `-S` | [search.sh](apps/debstall/scripts/search.sh) interroge les listes des dépôts de recettes. La recherche APT reste à intégrer. |
+| `-I` et `-IB` | [source-install.sh](apps/debstall/scripts/source-install.sh) route les recettes vers [makedebpkg](apps/makedebpkg/bin/makedebpkg). Les recettes qui désactivent le chroot utilisent son mode `--host`. Le mode `-B` exporte les binaires. Le mode installation les donne à APT, puis vérifie l’état dpkg. |
+| `-L` et `-R` | `-L` redirigé lit les noms de métadonnées. [package-groups.sh](apps/debstall/scripts/package-groups.sh) rapproche les groupes enregistrés de l’état dpkg, simule la suppression ou la restauration via APT et préserve les métadonnées tant que la transaction n’a pas réussi. |
+| `-Lu` et `-Up` | [upgrade.sh](apps/debstall/scripts/upgrade.sh) lit les versions dans les `.SRCINFO` distants et compare les candidats à dpkg. Le constructeur indique la compatibilité des recettes avec la cible. |
+| `-U` | Met à jour le client via [update.sh](apps/debstall/scripts/update.sh) et [install.sh](install.sh). Un client installé par paquet se met à jour via APT. |
 
 Le relevé s’appuie sur la base historique Pacstall 7.0.0 du dépôt (`96eec21`). Debstall isole son installation et ses métadonnées, construit par défaut en chroot Debian, prend en charge les sources `.dsc` et le multiarch, et gère le retrait des groupes avec simulation APT. Pour les reprises amont, comparer d’abord le changement à cette base et conserver les adaptations Debian dans les points d’entrée ci-dessus. La détection des mises à jour pourra reprendre le parseur `.SRCINFO` et la comparaison des versions en isolant les appels réseau et les sorties interactives.
 

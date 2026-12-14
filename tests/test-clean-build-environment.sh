@@ -2,7 +2,7 @@
 set -eo pipefail
 stacktrace() { :; }
 fancy_message() { :; }
-source "$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts/bwrap.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/../apps/makedebpkg/scripts/bwrap.sh"
 work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT
 # Mimic sudo's environment reset without requiring root in this regression test.

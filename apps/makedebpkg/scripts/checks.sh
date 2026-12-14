@@ -625,11 +625,12 @@ function lint_priority() {
 function lint_license() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     # shellcheck disable=SC2034
-    local ret=0 linlicense idx=0 license_list=()
-    license_list=(/usr/share/spdx-licenses/xml/*.xml /usr/share/spdx-licenses/*.txt)
-    license_list=("${license_list[@]##*/}")
-    license_list=("${license_list[@]%.xml}")
-    license_list=("${license_list[@]%.txt}")
+    local ret=0 linlicense entry idx=0 license_list=()
+    for entry in /usr/share/spdx-licenses/xml/*.xml /usr/share/spdx-licenses/*.txt; do
+        [[ -f $entry ]] || continue
+        entry="${entry##*/}"
+        license_list+=("${entry%.*}")
+    done
     if [[ -n ${license[*]} ]]; then
         for linlicense in "${license[@]}"; do
             if [[ -z ${linlicense} ]]; then
@@ -637,7 +638,7 @@ function lint_license() {
                 ret=1
             fi
             { ignore_stack=true; ((idx++)); }
-            if ! array.contains license_list "${linlicense}"; then
+            if (("${#license_list[@]}")) && ! array.contains license_list "${linlicense}"; then
                 if [[ ${linlicense} != "custom:"* ]]; then
                     fancy_message error $"'%s' is not a valid license" "${linlicense}"
                     ret=1

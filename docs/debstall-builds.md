@@ -4,7 +4,7 @@
 
 By default, `debstall -I` and `debstall -IB` build ordinary recipes in a
 fresh Debian chroot. The chroot uses Debian package sources for the target
-suite. Use `debstall --clean-build` for an explicit local build with a
+suite. Use `makedebpkg` for an explicit local build with a
 chosen suite, architecture and output directory. The explicit command
 supports `amd64` and `i386` on x86-64.
 [Prepare a build host](../README.md#clean-builds)
@@ -90,6 +90,13 @@ fetched from the Debian pool and Debian Snapshot.
   Required `.dsc` filename beside the pacscript, such as
   `"mesa_${pkgver}-1.dsc"`.
 
+- `debian_version`
+  Exact version of the Debian binaries produced after applying the recipe's
+  patches. Include it at the `pkgbase` level in `.SRCINFO` so Debstall can
+  plan an upgrade. Set `debian_source_package` at the same level when the
+  Debian source name differs from the recipe name. Debstall compares the
+  version of binaries from that source.
+
 - `debian_source_patches`
   Patch files relative to the recipe directory. They are applied in order
   before build dependency resolution, with strip level 1.
@@ -141,7 +148,7 @@ dependencies without compiling Mesa itself. Prerequisite recipes declared by
 Mesa may still be built in the chroot.
 
 ```sh
-./debstall --clean-build --suite trixie --arch amd64 --check \
+./makedebpkg --suite trixie --arch amd64 --check \
   ../recipes/packages/mesa/mesa.pacscript
 ```
 
