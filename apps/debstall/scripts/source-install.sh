@@ -11,6 +11,65 @@ function recipe_allows_multiarch() {
     ! grep -Eq "^[[:blank:]]*multiarch=(false|\"false\"|'false')[[:blank:]]*(#.*)?$" "$1"
 }
 
+function recipe_uses_backports() {
+    grep -Eq "^[[:blank:]]*debian_backports[[:blank:]]*=[[:blank:]]*(true|\"true\"|'true')[[:blank:]]*(#.*)?$" "$1"
+}
+
+function host_debian_codename() (
+    source /etc/os-release || return 1
+    [[ $ID == debian && ${VERSION_CODENAME:-} =~ ^[a-z][a-z0-9-]*$ ]] || return 1
+    printf '%s\n' "$VERSION_CODENAME"
+)
+
+function host_has_backports() {
+    local suites
+    suites="$(apt-get indextargets --no-release-info --format '$(RELEASE)' 'Created-By: Packages')" || return 2
+    grep -Fxq -- "$1" <<< "$suites"
+}
+
+function prepare_host_backports() {
+    ((DEBSTALL_INSTALL)) && recipe_uses_backports "$1" || return 0
+    local codename status=0 reply
+    codename="$(host_debian_codename)" || {
+        printf 'Debian backports require a Debian host with a release codename.\n' >&2
+        return 1
+    }
+    host_backports_suite="$codename-backports"
+    host_has_backports "$host_backports_suite" || status=$?
+    case "$status" in
+        0) ;;
+        1)
+            printf 'This recipe enables %s, which is not enabled on the host.\n' "$host_backports_suite" >&2
+            if [[ ${DISABLE_PROMPTS:-no} == yes ]]; then
+                printf 'Enable it first with: debstall -I debian-backports-repo\n' >&2
+                return 1
+            fi
+            printf 'Install debian-backports-repo to enable %s? [y/N] ' "$host_backports_suite" >&2
+            read -r reply || return 1
+            [[ $reply == [Yy] || $reply == [Yy][Ee][Ss] ]] || return 1
+            debstall -IP debian-backports-repo || return 1
+            host_has_backports "$host_backports_suite" || {
+                printf 'The repository did not enable %s.\n' "$host_backports_suite" >&2
+                return 1
+            }
+            ;;
+        *) return 1 ;;
+    esac
+    apt-get -o APT::Update::Error-Mode=any update || return 1
+}
+
+function install_source_packages() {
+    local backports="$1"
+    shift
+    local -a options=()
+    if ! apt-get -s "$@"; then
+        [[ $backports ]] || return 1
+        options=(-t "$backports")
+        apt-get -s "${options[@]}" "$@" || return 1
+    fi
+    apt-get "${options[@]}" "$@"
+}
+
 function srcinfo_value() {
     local info="$1" package="$2" field="$3" arch="${4:-}"
     awk -v package="$package" -v field="$field" -v arch="$arch" '
@@ -89,7 +148,7 @@ function install_debian_source_recipe() (
     local recipe="$1" base="$2" repo="$3" output="$4" catalog="$3"
     local expected_package="${5:-}" expected_version="${6:-}" required_arches=",${7:-},"
     local builder work file arch artifact binary version installed preferences choice status manifest spec staged artifact_arch
-    local host=false source_base='' recipe_info='' id cache_file deps masks
+    local host=false source_base='' recipe_info='' id cache_file deps masks host_backports_suite=''
     local -a build_flags=() transaction_flags=(--no-remove)
     local architecture_action="build"
     local DISABLE_PROMPTS="${DISABLE_PROMPTS:-no}"
@@ -146,6 +205,7 @@ function install_debian_source_recipe() (
         recipe="$work/recipe/$base.pacscript"
     fi
 
+    prepare_host_backports "$recipe" || return 1
     arch="$(dpkg --print-architecture)" || return 1
     architectures=("$arch")
     [[ ! $source_base ]] || build_flags+=(--source-base "$source_base")
@@ -287,8 +347,8 @@ function install_debian_source_recipe() (
         transaction_flags=()
         confirmation+=(--allow-downgrades)
     fi
-    apt-get -s "${confirmation[@]}" "${transaction_flags[@]}" --reinstall install "${staged_artifacts[@]}" || return 1
-    apt-get "${confirmation[@]}" "${transaction_flags[@]}" --reinstall install "${staged_artifacts[@]}" || return 1
+    install_source_packages "$host_backports_suite" "${confirmation[@]}" "${transaction_flags[@]}" \
+        --reinstall install "${staged_artifacts[@]}" || return 1
     for spec in "${!targets[@]}"; do
         installed="$(dpkg-query -W -f='${db:Status-Status}\t${Version}\n' -- "$spec")" || return 1
         if ! grep -Fxq $'installed\t'"${targets[$spec]}" <<< "$installed"; then

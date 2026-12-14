@@ -280,7 +280,13 @@ fetched from the Debian pool and Debian Snapshot.
 
 - `debian_backports`
   Set `true` to make the target release's backports available for dependency
-  resolution.
+  resolution. When installing the resulting packages, Debstall also checks
+  whether the host enables its own release's backports. If missing, it asks
+  to install `debian-backports-repo` before compilation. Declining stops the
+  installation; with prompts disabled, install the repository recipe first.
+  Export-only builds leave host sources unchanged. The final APT transaction
+  tries the host's normal priorities first and uses `-t <release>-backports`
+  only if that simulation fails and the recipe explicitly enables backports.
 
 - `pacbuilddeps`
   Local prerequisite pacscripts built and installed in the same chroot for
