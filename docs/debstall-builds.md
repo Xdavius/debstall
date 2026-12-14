@@ -263,7 +263,7 @@ fetched from the Debian pool and Debian Snapshot.
 
 - `debian_source`
   Required `.dsc` filename beside the pacscript, such as
-  `"mesa_${pkgver}-1.dsc"`.
+  `"libdrm_${pkgver}-${pkgrel}.dsc"`.
 
 - Version of the generated packages
   Generate `.SRCINFO` with `makedebpkg --srcinfo RECIPE.pacscript`.
@@ -271,7 +271,7 @@ fetched from the Debian pool and Debian Snapshot.
   after applying the recipe patches. Debstall uses those generated values
   to plan upgrades. This runs as a regular user and stops before installing
   build dependencies or compiling binaries. In the recipe repository,
-  `scripts/srcinfo.sh write packages/mesa/mesa.pacscript` calls the builder
+  `scripts/srcinfo.sh write RECIPE.pacscript` calls the builder
   automatically for a Debian source recipe.
 
 - `debian_source_patches`
@@ -297,26 +297,29 @@ fetched from the Debian pool and Debian Snapshot.
 Prerequisite recipe paths are relative to the declaring recipe and must stay
 within the copied recipe tree. Publish the `.dsc`, patches, and prerequisite
 recipe files through
-[`.debstall-files`](maintaining-recipes.md#lay-out-the-recipe). Mesa
-combines these declarations to rebuild for Debian 13 with a patched
-toolchain and a selected set of runtime binaries.
-[mesa.pacscript](https://github.com/Xdavius/debstall-recipes/blob/main/packages/mesa/mesa.pacscript)
+[`.debstall-files`](maintaining-recipes.md#lay-out-the-recipe) for Pacscript
+recipes. Mesa now uses a
+[mesa.debscript](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/mesa/mesa.debscript)
+to rebuild the Debian Sid source for Debian 13 with a patched toolchain and
+a selected set of runtime binaries. Its patches and prerequisite recipes
+remain alongside the debscript.
 
 This excerpt shows how the Mesa recipe distinguishes a build-only protocol
 dependency from the runtime `libdrm` prerequisite.
 
-```bash
-pkgver=26.3.1
-compatible=('debian:trixie')
-debian_source="mesa_${pkgver}-1.dsc"
-debian_backports=true
-clean_build_on_disk=true
-debian_source_patches=('trixie-toolchain.patch')
-pacbuilddeps=(
-    'venus-protocol/venus-protocol-backport.pacscript'
-    'wayland-protocols/wayland-protocols-backport.pacscript'
-)
-pacdeps=('libdrm/libdrm-backport.pacscript')
+```toml
+pkgbase = "mesa"
+source = "mesa"
+from = "sid"
+target = "trixie"
+debian_backports = true
+clean_build_on_disk = true
+patches = ["trixie-toolchain.patch"]
+pacbuilddeps = [
+    "venus-protocol/venus-protocol-backport.pacscript",
+    "wayland-protocols/wayland-protocols-backport.pacscript",
+]
+pacdeps = ["libdrm/libdrm-backport.pacscript"]
 ```
 
 From the client checkout with the adjacent recipes repository, use `--check`
@@ -326,7 +329,7 @@ Mesa may still be built in the chroot.
 
 ```sh
 ./makedebpkg --suite trixie --arch amd64 --check \
-  ../recipes/packages/mesa/mesa.pacscript
+  ../recipes/packages/mesa/mesa.debscript
 ```
 
 Add `--with-debs DIRECTORY` to install trusted local `.deb` prerequisites
