@@ -10,7 +10,7 @@ function decl_scriptvars() {
         breaks replaces gives pkgdesc hash optdepends arch maintainer pacdeps NOBUILDDEP provides incompatible
         compatible srcdir url backup pkgrel mask pac_functions pac_func_arr repo priority noextract nosubmodules license
         bwrapenv safeenv external_connection enhances recommends suggests custom_fields makeconflicts checkconflicts bugs limit_kver
-        apt_repo_url apt_repo_key apt_repo_suite apt_repo_components apt_repo_packages debian_version debian_source_package)
+        apt_repo_url apt_repo_key apt_repo_suite apt_repo_components apt_repo_packages)
     mapfile -t distros < <(awk -F ',' -v current_date="$(date +'%Y-%m-%d')" '
       BEGIN {
         is_first = 1

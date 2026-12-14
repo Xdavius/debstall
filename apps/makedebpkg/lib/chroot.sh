@@ -52,10 +52,25 @@ check_debian_runtime() {
     return 1
 }
 
+write_debian_srcinfo() (
+    set +u
+    local changelog="$1" destination="$2" scripts=/tmp/debstall-input/scripts
+    debian_source_package="$(dpkg-parsechangelog -l "$changelog" -S Source)" || exit 1
+    debian_version="$(dpkg-parsechangelog -l "$changelog" -S Version)" || exit 1
+    dpkg --validate-version "$debian_version" || exit 1
+    source "$scripts/report.sh" || exit 1
+    source "$scripts/runtime.sh" || exit 1
+    def_colors
+    decl_scriptvars
+    source "$scripts/srcinfo.sh" || exit 1
+    install -d "$destination"
+    srcinfo.print_out > "$destination/.SRCINFO"
+)
+
 build_debian_recipe() (
     recipe_file=$1
     destination=$2
-    check_only=$3
+    build_action=$3
     shift 3
     for ancestor in "$@"; do
         if [[ $recipe_file == "$ancestor" ]]; then
@@ -97,7 +112,7 @@ build_debian_recipe() (
         fi
     fi
 
-    if [[ ${debian_backports:-false} == true ]]; then
+    if [[ $build_action != metadata && ${debian_backports:-false} == true ]]; then
         backports="$VERSION_CODENAME-backports"
         printf 'deb https://deb.debian.org/debian %s main\n' "$backports" \
             > "$backports_sources"
@@ -141,6 +156,10 @@ build_debian_recipe() (
         fi
         runuser -u nobody -- patch --directory=source --strip=1 --batch --forward --fuzz=0 < "$patch_path"
     done
+    if [[ $build_action == metadata ]]; then
+        write_debian_srcinfo source/debian/changelog "$destination"
+        exit
+    fi
     if [[ $destination == /tmp/debstall-output ]]; then
         if [[ -d /tmp/debstall-input/build-deps ]]; then
             apt-get "${apt_options[@]}" -y --no-install-recommends install /tmp/debstall-input/build-deps/*.deb
@@ -163,9 +182,9 @@ build_debian_recipe() (
         chmod 755 "$dependency_output"
         printf 'Building %s prerequisite %s for %s\n' "$kind" "$dependency" "$target_arch"
         if [[ $kind == pacdeps ]]; then
-            build_debian_recipe "$dependency_path" "$dependency_output" false "$@" "$recipe_file"
+            build_debian_recipe "$dependency_path" "$dependency_output" build "$@" "$recipe_file"
         else
-            (runtime_output=''; build_debian_recipe "$dependency_path" "$dependency_output" false "$@" "$recipe_file")
+            (runtime_output=''; build_debian_recipe "$dependency_path" "$dependency_output" build "$@" "$recipe_file")
         fi
         apt-get "${apt_options[@]}" -y --no-install-recommends install "$dependency_output/"*.deb
       done
@@ -173,7 +192,7 @@ build_debian_recipe() (
     done
     printf 'Checking %s for %s in %s (%s)\n' "$debian_source" "$target_arch" "$target_suite" "$VERSION_CODENAME"
     apt-get "${apt_options[@]}" --simulate build-dep ./source
-    if [[ $check_only == true ]]; then exit 0; fi
+    if [[ $build_action == check ]]; then exit 0; fi
 
     apt-get "${apt_options[@]}" -y build-dep ./source
     (cd source && runuser -u nobody -- env HOME="$PWD" dpkg-buildpackage -b -us -uc)

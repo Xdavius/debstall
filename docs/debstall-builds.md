@@ -90,12 +90,14 @@ fetched from the Debian pool and Debian Snapshot.
   Required `.dsc` filename beside the pacscript, such as
   `"mesa_${pkgver}-1.dsc"`.
 
-- `debian_version`
-  Exact version of the Debian binaries produced after applying the recipe's
-  patches. Include it at the `pkgbase` level in `.SRCINFO` so Debstall can
-  plan an upgrade. Set `debian_source_package` at the same level when the
-  Debian source name differs from the recipe name. Debstall compares the
-  version of binaries from that source.
+- Version of the generated packages
+  Generate `.SRCINFO` with `makedebpkg --srcinfo RECIPE.pacscript`.
+  The builder reads the source name and version from `debian/changelog`
+  after applying the recipe patches. Debstall uses those generated values
+  to plan upgrades. This runs as a regular user and stops before installing
+  build dependencies or compiling binaries. In the recipe repository,
+  `scripts/srcinfo.sh write packages/mesa/mesa.pacscript` calls the builder
+  automatically for a Debian source recipe.
 
 - `debian_source_patches`
   Patch files relative to the recipe directory. They are applied in order

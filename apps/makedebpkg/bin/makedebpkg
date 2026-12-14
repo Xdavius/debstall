@@ -11,7 +11,7 @@ usage() {
         'Use --with-debs DIRECTORY to install local build prerequisites inside that chroot.' \
         'Use --check on a Debian source recipe to resolve build dependencies without compiling it.' \
         'Use --host to build a clean_build=false recipe on the current system (requires root).' \
-        'Use --srcinfo to emit metadata for a local pacscript without building it.' \
+        'Use --srcinfo to emit metadata for a local recipe without building its binaries.' \
         'Use --print0 for absolute NUL-separated paths to the packages produced. Build logs go to stderr.'
 }
 
@@ -68,7 +68,7 @@ while (($#)); do
             shift 2
             ;;
         --host) host=true; shift ;;
-        --srcinfo) host=true; inspect=true; shift ;;
+        --srcinfo) inspect=true; shift ;;
         --debian-source) mode=debian-source; shift ;;
         --check) check=true; shift ;;
         --print0) format=print0; shift ;;
@@ -92,6 +92,14 @@ recipe="$(realpath -- "$recipe")"
 name="${recipe##*/}"
 [[ $name =~ ^[a-z0-9][a-z0-9.+-]*\.pacscript$ ]] || fail 'The recipe filename must be a package name ending in .pacscript'
 if grep -Eq '^[[:blank:]]*debian_source=' "$recipe"; then mode=debian-source; fi
+if $inspect; then
+    ! $check && [[ ! $build_deps ]] || fail '--srcinfo cannot be combined with --check or --with-debs'
+    if [[ $mode == debian-source ]]; then
+        ! $host || fail 'Inspect a Debian source recipe without --host'
+    else
+        host=true
+    fi
+fi
 if [[ $source_base && ! $source_base =~ ^(https?://|file:/)[-a-zA-Z0-9._:/~+%]+$ ]]; then
     fail 'Invalid recipe source directory URL'
 fi
@@ -177,7 +185,7 @@ chroot_tmp="${DEBSTALL_TMPDIR:-${TMPDIR:-$recipe_tmp}}"
 [[ -d $chroot_tmp && -w $chroot_tmp && -x $chroot_tmp ]] || fail "Chroot temporary directory is not writable: $chroot_tmp"
 chroot_tmp="$(realpath -e -- "$chroot_tmp")"
 
-if ! $check; then mkdir -p -- "$output"; fi
+if ! $check && ! $inspect; then mkdir -p -- "$output"; fi
 output="$(realpath -m -- "$output")"
 work="$(mktemp -d -- "$chroot_tmp/makedebpkg.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
@@ -210,6 +218,14 @@ printf '%s\n' "$source_base" > "$work/debstall-input/source-base"
 deps='sudo,wget,unzip,git,zstd,iputils-ping,aptitude,jq,distro-info-data,gettext,curl,ca-certificates,procps'
 if [[ $mode == debian-source ]]; then
     deps='ca-certificates,curl,dpkg-dev,patch'
+    if $inspect; then deps+=',distro-info-data'; fi
+fi
+build_action=build
+variant=buildd
+if $check; then build_action=check; fi
+if $inspect; then
+    build_action=metadata
+    variant=minbase
 fi
 build_cores="${DEBSTALL_BUILD_CORES:-}"
 if [[ $build_cores && ! $build_cores =~ ^[1-9][0-9]*$ ]]; then
@@ -224,16 +240,20 @@ export_hook=()
 if ! $check; then
     export_hook=("--customize-hook=copy-out /tmp/debstall-output \"$hook_work\"")
 fi
-TMPDIR="$chroot_tmp" mmdebstrap --mode=unshare --variant=buildd --architectures="$arch" --include="$deps" \
+TMPDIR="$chroot_tmp" mmdebstrap --mode=unshare --variant="$variant" --architectures="$arch" --include="$deps" \
     --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
     --essential-hook="mkdir -p \"\$1/etc/ssl/certs\"" \
     --essential-hook='upload /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt' \
     --customize-hook="copy-in \"$hook_work/debstall-input\" /tmp" \
-    --customize-hook="chroot \"\$1\" /usr/bin/env -i DEBSTALL_BUILD_CORES=$build_cores $runner /tmp/debstall-input/run $arch $name $mode $check $suite" \
+    --customize-hook="chroot \"\$1\" /usr/bin/env -i DEBSTALL_BUILD_CORES=$build_cores $runner /tmp/debstall-input/run $arch $name $mode $build_action $suite" \
     "${export_hook[@]}" \
     "$suite" /dev/null 'https://deb.debian.org/debian'
 
 if $check; then exit 0; fi
+if $inspect; then
+    cat -- "$work/debstall-output/.SRCINFO" >&3
+    exit
+fi
 shopt -s nullglob
 packages=("$work/debstall-output/"*.deb)
 ((${#packages[@]})) || fail 'No packages were exported from the build'
