@@ -1,0 +1,5 @@
+bin/debstall-engine usr/bin
+libdebstall/*.py usr/share/debstall/libdebstall
+misc/scripts/*.sh usr/share/debstall/scripts
+debian/debstallrepo usr/share/debstall/repo
+debian/tmp/usr/share/locale usr/share

@@ -4,7 +4,7 @@ stacktrace() { :; }
 scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts" && pwd)"
 source "$scripts/srcinfo.sh"
 eval "$(sed -n '/^function package_override() {$/,/^}$/p' "$scripts/package-base.sh")"
-eval "$(sed -n '/^function array.contains() {$/,/^}$/p' "$scripts/../../debstall")"
+eval "$(sed -n '/^function array.contains() {$/,/^}$/p' "$scripts/runtime.sh")"
 sudo() { command "$@"; }
 work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT

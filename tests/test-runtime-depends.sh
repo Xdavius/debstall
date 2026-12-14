@@ -11,7 +11,7 @@ scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../misc/scripts" && pwd)"
 source "$scripts/version-constraints.sh"
 eval "$(sed -n '/^function update_runtime_depends() {$/,/^}$/p' "$scripts/build.sh")"
 eval "$(sed -n '/^function deblog() {$/,/^}$/p' "$scripts/build.sh")"
-eval "$(sed -n '/^function array.contains() {$/,/^}$/p' "$scripts/../../debstall")"
+eval "$(sed -n '/^function array.contains() {$/,/^}$/p' "$scripts/runtime.sh")"
 sudo() { command "$@"; }
 work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT

@@ -43,7 +43,7 @@ debstall -L --groups
 
 | Command                      | Use                         |
 | ---------------------------- | --------------------------- |
-| `debstall -S NAME`           | Search recipe catalogs      |
+| `debstall -S NAME`           | Search APT and recipes       |
 | `debstall -Si RECIPE`        | Inspect an available recipe |
 | `debstall -Ci NAME`          | Inspect installed metadata  |
 | `debstall -L`                | List tracked packages       |
@@ -61,14 +61,26 @@ debstall -L --groups
 - `debstall -L --groups`
   Show groups even when output is redirected.
 
-The argument to `-I` can also be the path to a local `.pacscript`. See
+Use `debstall -I NAME` to install an APT package or a recipe. If both
+sources offer the name, choose one in the terminal or use `apt:NAME`
+or `recipe:NAME`, including in scripts. The same prefixes restrict
+search and removal. The argument to `-I` can also be the path to a
+local `.pacscript`. See
 [Writing pacscripts](pacscripts.md#build-and-test-locally) for a sample that
 ships with the client.
+
+After a package is built and installed, Debstall publishes its binary
+in a signed, local APT archive. APT can reinstall the published version
+without rebuilding its recipe. The archive has a lower default priority
+than distribution sources. All tracked packages are checked against
+dpkg, including after direct `apt remove` and `apt install` operations.
 
 ## Update the client and installed recipes
 
 - `debstall -U` updates the client from its configured branch and reports the previous and installed versions. From a client checkout, `debstall -U .` applies that local revision.
-- `debstall -Lu` checks for new versions of tracked recipes. `debstall -Up` applies recipe upgrades, starting with APT repository recipes.
+- `debstall -Lu` lists APT and recipe updates. `debstall -Up` updates
+  repository recipes first, refreshes the APT indexes, then processes
+  regular recipes and the remaining APT upgrades.
 - APT handles upgrades of the packages selected from an APT repository recipe. Debstall shows their installed versions in `-L`.
 
 ## Manage recipe catalogs

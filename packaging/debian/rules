@@ -1,0 +1,13 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_install:
+	set -e; while read -r language; do \
+		dir="debian/tmp/usr/share/locale/$$language/LC_MESSAGES"; \
+		install -d "$$dir"; \
+		msgfmt -o "$$dir/debstall.mo" "misc/po/$$language.po"; \
+	done < misc/po/LINGUAS
+	install -Dm644 misc/completion/bash debian/tmp/usr/share/bash-completion/completions/debstall
+	install -Dm644 misc/completion/fish debian/tmp/usr/share/fish/vendor_completions.d/debstall.fish

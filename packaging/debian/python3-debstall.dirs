@@ -1,0 +1,3 @@
+var/lib/debstall/metadata
+var/log/debstall/error_log
+usr/src/debstall

@@ -116,7 +116,8 @@ fi
 
 # If priority exists and is required, and also that this package has not been installed before (first time)
 if [[ -n ${priority} && ${priority} == 'essential' ]] && ! is_package_installed "${pacname}"; then
-    ask $"This package has '%s', meaning once this is installed, it should be assumed to be unremovable. Do you want to continue?" "priority=essential" Y
+    host_recipe_confirm "essential:$pacname" Y \
+        $"This package has '%s', meaning once this is installed, it should be assumed to be unremovable. Do you want to continue?" "priority=essential" || return 1
     if ((answer == 0)); then
         cleanup
         exit 1
@@ -134,7 +135,7 @@ else
     full_version="$(recipe_debian_version "$pacname" "$pkgver" "$pkgrel" "$epoch")"
 fi
 
-if ((DEBSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(debstall -Ci "${pacname}" pacversion)" ]]; then
+if ((DEBSTALL_INSTALL)) && is_package_installed "${pacname}" && [[ ${full_version} == "$(recipe_installed_version "${pacname}")" ]]; then
     fancy_message warn $"Reinstalling '%s'" "${pacname}"
 fi
 
@@ -147,7 +148,7 @@ if ! is_package_installed "${pacname}"; then
         # Ask user if they want to replace the program
         for pkg in "${replaces[@]}"; do
             if is_apt_package_installed "${pkg}"; then
-                ask $"This script replaces %s. Do you want to proceed?" "${pkg}" Y
+                host_recipe_confirm "replace:$pkg" Y $"This script replaces %s. Do you want to proceed?" "$pkg" || return 1
                 if ((answer == 0)); then
                     clean_fail_down
                 fi
@@ -216,14 +217,14 @@ if [[ -n ${pacdeps[*]} ]]; then
         [[ $NOSANDBOX ]] && cmd+="Ns"
         ${DEBSTALL_VERBOSE} || cmd+="Q"
 
-        if [[ -n ${REPO} ]] && debstall -S "${pdep}@${REPO}" &> /dev/null; then
+        if [[ -n ${REPO} ]] && recipe_dependency_exists "${pdep}@${REPO}" &> /dev/null; then
             repo="@${REPO}"
         fi
         if is_package_installed "${pdep}"; then
             pacdep_status="$(compare_remote_version "$pdep")"
             if [[ $pacdep_status == "update" ]]; then
                 fancy_message sub $"%b [update]" "${PURPLE}${pdep}${NC} ${GREEN}↑${YELLOW}↓${NC}"
-                if ! debstall ${precmd} "$cmd" "${pdep}${repo}"; then
+                if ! install_recipe_dependency ${precmd} "$cmd" "${pdep}${repo}"; then
                     fancy_message error $"Failed to install dependency (%s from %s)" "${pdep}" "${PACKAGE}"
                     error_log 8 "install ${pacname}"
                     clean_fail_down
@@ -234,7 +235,7 @@ if [[ -n ${pacdeps[*]} ]]; then
                     echo '_pacstall_depends="true"' | sudo tee -a "${METADIR}/${pdep}" > /dev/null
                 fi
             fi
-        elif fancy_message sub $"%b [required]" "${PURPLE}${pdep}${NC} ${RED}✗${NC}" && ! debstall "$cmd" "${pdep}${repo}"; then
+        elif fancy_message sub $"%b [required]" "${PURPLE}${pdep}${NC} ${RED}✗${NC}" && ! install_recipe_dependency "$cmd" "${pdep}${repo}"; then
             fancy_message error $"Failed to install dependency (%s from %s)" "${pdep}" "${PACKAGE}"
             error_log 8 "install ${pacname}"
             clean_fail_down
@@ -423,11 +424,13 @@ if [[ ${autodepends:-false} == true ]]; then
     auto_runtime_depends="$(collect_auto_depends)" || { ignore_stack=true; return 1; }
 fi
 update_runtime_depends || { ignore_stack=true; return 1; }
+installed_artifact=""
+installed_artifact_file=""
 makedeb || return 1
 
 # Metadata writing
 if ((DEBSTALL_INSTALL != 0)); then
-    meta_log
+    meta_log || return 1
     if [[ -n ${apt_repo_url:-} && -n ${replaces[*]:-} ]]; then
         apt_repo_reassign_members "$pacname" "${replaces[@]}" || return 1
     fi
@@ -439,7 +442,6 @@ sudo mkdir -p "/var/cache/debstall/${pacname}/${full_version}"
 if ! cd "$DIR" 2> /dev/null; then
     error_log 1 "install ${pacname}"
     fancy_message error $"Could not enter into %s" "${DIR}"
-    sudo dpkg -r "${gives:-$pacname}" 2> /dev/null
     clean_fail_down
 fi
 

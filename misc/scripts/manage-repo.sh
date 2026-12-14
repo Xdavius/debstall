@@ -169,7 +169,7 @@ function repo.get_where() {
             *) fancy_message error $"'%s' valid types are: '%s', '%s'" "repo.get_where" "alias" "metalink"; { ignore_stack=true; return 1; } ;;
         esac
         unset get_where
-    done < "${SCRIPTDIR}/repo/debstallrepo"
+    done < "${DEBSTALL_CATALOG_FILE:-$SCRIPTDIR/repo/debstallrepo}"
 }
 
 function repo.get_all_type() {
@@ -185,7 +185,7 @@ function repo.get_all_type() {
             *) fancy_message error $"'%s' valid types are: '%s', '%s', '%s'" "repo.get_all_type" "url" "alias" "metalink"; { ignore_stack=true; return 1; } ;;
         esac
         unset get_all_type
-    done < "${SCRIPTDIR}/repo/debstallrepo"
+    done < "${DEBSTALL_CATALOG_FILE:-$SCRIPTDIR/repo/debstallrepo}"
 }
 
 function repo.get_path() {

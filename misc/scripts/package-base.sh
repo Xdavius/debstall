@@ -24,6 +24,9 @@
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
+# shellcheck source=./misc/scripts/host-build.sh
+source "$SCRIPTDIR/scripts/host-build.sh" || return 1
+
 # shellcheck source=./misc/scripts/checks.sh
 source "${SCRIPTDIR}/scripts/checks.sh" || {
     fancy_message error $"Could not find checks.sh"
@@ -40,11 +43,6 @@ function trap_ctrlc() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     echo -e "\n"
     fancy_message warn $"Interrupted, cleaning up"
-    # shellcheck disable=SC2031
-    if is_apt_package_installed "${pacname}"; then
-        # shellcheck disable=SC2031
-        sudo apt-get purge "${gives:-$pacname}" -y > /dev/null
-    fi
     cleanup
     exit 1
 }
@@ -107,78 +105,44 @@ function package_pkg() {
         # shellcheck disable=SC2031
         fancy_message info $"Found pkgbase: %b" "${PURPLE}${pkgbase}${NC}"
         if ((${#pkgname[@]} > 1)); then
-            if [[ -z ${CHILD} || ${CHILD} == "pkgbase" ]]; then
-                # We do this so that arrays 'start at' 1 to the user
-                z=1
-                echo -e "\t\t[${BIRed}0${NC}] Exit"
-                for i in "${pkgname[@]}"; do
-                    # print optdepends with bold package name
-                    echo -e "\t\t[${BICyan}$z${NC}] ${BOLD}${i%%:\ *}${NC}"
-                    { ignore_stack=true; ((z++)); }
-                done
-                unset z
-                # tab over the next line
-                echo -ne "\t"
-                select_options "Select packages to be built" "${#pkgname[@]}" "pkgbase"
-                read -ra choices < "${PACDIR}-selectopts-pkgbase-${pkgbase}"
-                local choice_inc=0
-                for i in "${choices[@]}"; do
-                    # have we gone over the maximum number in choices[@]?
-                    if [[ $i != "n" && $i != "y" ]] && ((i > ${#pkgname[@]})); then
-                        local skip_pkg+=("$i")
-                        unset 'choices[$choice_inc]'
-                    fi
-                    { ignore_stack=true; ((choice_inc++)); }
-                done
-                if [[ -n ${skip_pkg[*]} ]]; then
-                    fancy_message warn $"%b has exceeded the maximum number of packages to build. Skipping" "${BGreen}${skip_pkg[*]}${NC}"
+            local -a pacnames=()
+            if [[ -n ${CHILD:-} && $CHILD != pkgbase ]]; then
+                if ! array.contains pkgname "$CHILD"; then
+                    fancy_message error $"%s does not exist" "${PKGPATH:+${PKGPATH}/}${PACKAGE}${PKGPATH:+.pacscript}:$CHILD"
+                    cleanup
+                    return 1
                 fi
+                pacnames=("$CHILD")
+            else
+                host_recipe_pick pkgbase "$pkgbase" pkgname pacnames || return 1
             fi
-            # Did we get actual answers?
-            if [[ ${choices[0]} != "n" && ${choices[0]} != "0" ]] || [[ -n ${CHILD} ]]; then
-                local pacnames
-                if [[ -n ${CHILD} && ${CHILD} != "pkgbase" ]]; then
-                    if array.contains pkgname "${CHILD}"; then
-                        pacnames=("${CHILD}")
+            if (("${#pacnames[@]}")); then
+                fancy_message info $"Selecting packages %b" "${BCyan}${pacnames[*]%%:\ *}${NC}"
+                for pacname in "${pacnames[@]}"; do
+                    if [[ ${pacname} == "${pacnames[0]}" ]]; then
+                        rm -rf "${PACDIR}-no-download-${pkgbase}"
                     else
-                        fancy_message error $"%s does not exist" "${PKGPATH:+${PKGPATH}/}${PACKAGE}${PKGPATH:+.pacscript}:${CHILD}"
-                        cleanup
+                        touch "${PACDIR}-no-download-${pkgbase}"
+                    fi
+                    package_override
+                    # shellcheck disable=SC2031
+                    fancy_message info $"Packaging %b" "${GREEN}${pacname}${NC}"
+                    # shellcheck source=./misc/scripts/package.sh
+                    if ! source "$SCRIPTDIR/scripts/package.sh"; then
+                        # shellcheck disable=SC2031
+                        fancy_message error $"Failed to install %b" "${GREEN}${pacname}${NC}"
+                        # shellcheck disable=SC2031
+                        if ! [[ -f "${PACDIR}-pacdeps-${pacname}" ]]; then
+                            sudo rm -rf "${PACDIR:?}"
+                        fi
                         exit 1
                     fi
-                else
-                    for i in "${choices[@]}"; do
-                        # Set our user array that started at 1 down to 0 based
-                        pacnames+=("${pkgname[$((i - 1))]}")
-                    done
-                fi
-                if [[ -n ${pacnames[*]} ]]; then
-                    fancy_message info $"Selecting packages %b" "${BCyan}${pacnames[*]%%:\ *}${NC}"
-                    for pacname in "${pacnames[@]}"; do
-                        if [[ ${pacname} == "${pacnames[0]}" ]]; then
-                            rm -rf "${PACDIR}-no-download-${pkgbase}"
-                        else
-                            touch "${PACDIR}-no-download-${pkgbase}"
-                        fi
-                        package_override
-                        # shellcheck disable=SC2031
-                        fancy_message info $"Packaging %b" "${GREEN}${pacname}${NC}"
-                        # shellcheck source=./misc/scripts/package.sh
-                        if ! source "$SCRIPTDIR/scripts/package.sh"; then
-                            # shellcheck disable=SC2031
-                            fancy_message error $"Failed to install %b" "${GREEN}${pacname}${NC}"
-                            # shellcheck disable=SC2031
-                            if ! [[ -f "${PACDIR}-pacdeps-${pacname}" ]]; then
-                                sudo rm -rf "${PACDIR:?}"
-                            fi
-                            exit 1
-                        fi
-                    done
-                fi
+                done
             fi
             fancy_message info $"Cleaning up"
             rm -rf "${PACDIR}-no-download-${pkgbase}"
             if is_apt_package_installed "${PACKAGE}-dummy-builddeps"; then
-                sudo apt-get purge "${PACKAGE}-dummy-builddeps" -y > /dev/null
+                apt_maintenance_remove purge "${PACKAGE}-dummy-builddeps" > /dev/null
             fi
             cleanup
             return 0
@@ -198,7 +162,7 @@ function package_pkg() {
         fi
         fancy_message info $"Cleaning up"
         if is_apt_package_installed "${PACKAGE}-dummy-builddeps"; then
-            sudo apt-get purge "${PACKAGE}-dummy-builddeps" -y > /dev/null
+            apt_maintenance_remove purge "${PACKAGE}-dummy-builddeps" > /dev/null
         fi
         cleanup
         return 0
@@ -220,7 +184,7 @@ else
 fi
 export NCPU
 
-ask $"(%b) Do you want to view/edit the pacscript?" "${BPurple}$PACKAGE${NC}" N
+host_recipe_confirm "edit:$PACKAGE" N $"(%b) Do you want to view/edit the pacscript?" "${BPurple}$PACKAGE${NC}" || return 1
 if ((answer == 1)); then
     (
         if [[ -n $DEBSTALL_EDITOR ]]; then

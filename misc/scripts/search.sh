@@ -45,148 +45,26 @@ if [[ -z ${INFOQUERY} ]]; then
     unset SEARCHINFO
 fi
 
-# Usage: see srclist.parse
-function srclist.search() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local -n FILE="${1}"
-    printf "%s\n" "${FILE[@]}" | awk -v kw="${2}" '
-    BEGIN {
-        FS = "[[:space:]]*=[[:space:]]*"
-        OFS = " - "
-        found = 0
-        kw = tolower(kw)
-    }
-    function print_pkgbase_and_pkgname() {
-        if (pkgbase != "") {
-            print pkgbase, pkgbase_desc
-            for (i in pkgnames) {
-                desc = (pkgname_descs[i] != "" ? pkgname_descs[i] : pkgbase_desc)
-                print pkgbase ":" pkgnames[i], desc
-            }
-        }
-    }
-    /^---$/ {
-        if (pkgbase != "") {
-            if (pkgbase ~ kw || tolower(pkgbase_desc) ~ kw || kw == "") {
-                print_pkgbase_and_pkgname()
-                found = 1
-            } else {
-                for (i in pkgnames) {
-                    desc = (pkgname_descs[i] != "" ? pkgname_descs[i] : pkgbase_desc)
-                    if (pkgnames[i] ~ kw || tolower(desc) ~ kw) {
-                        print pkgbase ":" pkgnames[i], desc
-                        found = 1
-                    }
-                }
-            }
-        }
-        pkgbase = ""; pkgbase_desc = ""; delete pkgnames; delete pkgname_descs
-        next
-    }
-    /^[[:space:]]*pkgbase[[:space:]]*=/ {
-        pkgbase = $2
-        pkgbase_desc = ""
-    }
-    /^[[:space:]]*pkgname[[:space:]]*=/ {
-        pkgnames[length(pkgnames) + 1] = $2
-        pkgname_descs[length(pkgnames)] = ""
-    }
-    /^[[:space:]]*pkgdesc[[:space:]]*=/ {
-        if (length(pkgnames) == 0) {
-          pkgbase_desc = $2
-        } else {
-          pkgname_descs[length(pkgnames)] = $2
-        }
-      }
-    END {
-        if (pkgbase != "") {
-            print_pkgbase_and_pkgname()
-        }
-        if (!found) {
-            print "No matching packages found"
-        }
-    }
-    '
+function catalog_search() {
+    local catalog="$1" pattern="$2" mode=name
+    local -a masked=()
+    getMasks masked
+    [[ ! ${DESCON} ]] || mode=description
+    python3 -IB "$SCRIPTDIR/libdebstall/catalog_adapter.py" "$mode" "$catalog" "$pattern" "${masked[@]}"
 }
 
-# Usage: eval "$(srclist.parse SRCLIST PACKAGELIST desc_array <pkgname | pkgbase:pkgname | keyword | "spaced keyword" | "'Case Sensitive Keyword'">)"
-function srclist.parse() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local SRCFILE="${1}" DESCARR="${3}" KWD="${4}" SEARCH CHILD searchlist foundname founddesc exact=false
-    # shellcheck disable=SC2034
-    local -n PKGFILE="${2}" LOCARR="${DESCARR}"
-    # shellcheck disable=SC2034
-    declare -A LOCARR=()
-    SEARCH="${KWD%% *}"
-    if [[ ${KWD} == \'*\' ]]; then
-        exact=true
-        KWD="${KWD%*\'}"
-        KWD="${KWD#\'*}"
-    elif [[ ${KWD} == \"*\" ]]; then
-        exact=true
-        KWD="${KWD%*\"}"
-        KWD="${KWD#\"*}"
+function catalog_search_line() {
+    local row="$1" origin="$2" identifier="${1%%$'\t'*}"
+    if [[ ${DESCON} ]]; then
+        printf '%b%s %b-%b %s %b@ %b%b %b\n' \
+            "$GREEN" "$identifier" "$BLUE" "$NC" "${row#*$'\t'}" "$PURPLE" "$CYAN" "$origin" "$NC"
     else
-        KWD="${KWD,,}"
+        printf '%b%s %b@ %b%b %b\n' "$GREEN" "$identifier" "$PURPLE" "$CYAN" "$origin" "$NC"
     fi
-    if [[ ${SEARCH} == *':'* && ${SEARCH} == "${KWD##* }" ]]; then
-        CHILD="${SEARCH#*:}" KWD="${SEARCH%:*}"
-    fi
-    mapfile -t searchlist < <(srclist.search "${SRCFILE}" "${KWD}")
-    for i in "${searchlist[@]}"; do
-        foundname="${i%% -*}"
-        founddesc="${i#* - }"
-        if [[ -n ${CHILD} && ${CHILD} != "pkgbase" && ${foundname} != "${KWD}:${CHILD}" ]] \
-            || [[ ${CHILD} == "pkgbase" && ${foundname} =~ ':' && ${foundname} != *":${CHILD}" ]] \
-            || [[ ${exact} == true && ${i} != *"${KWD}"* ]] \
-            || [[ ${exact} == false && -n ${KWD} && ${i,,} != *"${KWD}"* ]]; then
-            continue
-        fi
-        if array.contains PKGFILE "${foundname}"; then
-            # shellcheck disable=SC2034
-            LOCARR["${foundname}"]="${founddesc}"
-        elif array.contains PKGFILE "${foundname}:pkgbase"; then
-            # shellcheck disable=SC2034
-            LOCARR["${foundname}:pkgbase"]="${founddesc}"
-        fi
-    done
-    declare -p "${DESCARR}"
 }
 
-# Usage: srclist.info SRCLIST <pkgname | pkgbase:pkgname>
-function srclist.info() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local SEARCH="${2}" NAME FIELD
-    local -n FILE="${1}"
-    NAME="${SEARCH#*:}" PARENT="${SEARCH%:*}"
-    if [[ ${SEARCH} != *':'* || ${NAME} == "pkgbase" ]]; then
-        FIELD="pkgbase"
-    else
-        FIELD="pkgname"
-    fi
-    [[ ${NAME} == "pkgbase" ]] && NAME="${PARENT}"
-    printf "%s\n" "${FILE[@]}" | awk -v pkg="${NAME}" -v field="${FIELD}" '
-    BEGIN { print_pkg = 0 }
-    /^[[:space:]]*$/ || /^---$/ {
-        if (print_pkg && field == "pkgname") {
-            exit
-        }
-    }
-    /^---$/ {
-        print_pkg = 0
-    }
-    {
-        if ($1 == "pkgbase" && $3 != pkg && field == "pkgname") {
-            print_pkg = 0
-        }
-        if ($1 == field && $3 == pkg) {
-            print_pkg = 1
-        }
-        if (print_pkg) {
-            print
-        }
-    }
-    '
+function catalog_details() {
+    python3 -IB "$SCRIPTDIR/libdebstall/catalog_adapter.py" details "$1" "$2"
 }
 
 # Repo specific search
@@ -213,31 +91,29 @@ if [[ $SEARCH == *@* ]] || [[ $PACKAGE == *@* ]]; then
         URL="$(repo.format "${URL}")"
         repo.specify "$URL"
         if [[ $URLNAME == "$REPONAME" ]]; then
-            mapfile -t PACKAGELIST < <(curl -s -- "$URL"/packagelist)
-            if [[ ${DESCON} || ${SEARCHINFO} ]]; then
-                # shellcheck disable=SC2034
-                mapfile -t SRCLIST < <(curl -s -- "$URL"/srclist)
-            fi
-            any_masks=()
-            getMasks any_masks
-            if ((${#any_masks[@]} != 0)); then
-                mask_itr=0
-                for pkg in "${PACKAGELIST[@]}"; do
-                    if array.contains any_masks "${pkg}"; then
-                        unset "PACKAGELIST[$mask_itr]"
-                    fi
-                    { ignore_stack=true; ((mask_itr++)); }
-                done
-                PACKAGELIST=("${PACKAGELIST[@]}")
-                unset mask_itr
+            if [[ -n $SEARCH ]]; then
+                mapfile -t PACKAGELIST < <(catalog_search "$URL" "$SEARCH")
+            else
+                mapfile -t PACKAGELIST < <(curl -s -- "$URL"/packagelist)
+                any_masks=()
+                getMasks any_masks
+                if ((${#any_masks[@]} != 0)); then
+                    mask_itr=0
+                    for pkg in "${PACKAGELIST[@]}"; do
+                        if array.contains any_masks "${pkg}"; then
+                            unset "PACKAGELIST[$mask_itr]"
+                        fi
+                        { ignore_stack=true; ((mask_itr++)); }
+                    done
+                    PACKAGELIST=("${PACKAGELIST[@]}")
+                    unset mask_itr
+                fi
             fi
             if [[ -n $SEARCH ]]; then
-                if [[ ${DESCON} ]]; then
-                    eval "$(srclist.parse SRCLIST PACKAGELIST SEARCHDESC "${SEARCH}")"
-                    IDXSEARCH="${!SEARCHDESC[*]}"
-                else
-                    IDXSEARCH=$(printf "%s\n" "${PACKAGELIST[@]}" | awk "\$1 ~ /${SEARCH}/ {print NR-1}")
-                fi
+                IDXSEARCH="${!PACKAGELIST[*]}"
+            elif [[ ${SEARCHINFO} && -n ${CHILD} ]]; then
+                IDXSEARCH=$(printf '%s\n' "${PACKAGELIST[@]}" |
+                    awk -v name="${INFOQUERY%%@*}" '$1 == name {print NR-1}')
             else
                 if [[ -n ${CHILD} ]]; then
                     IDXSEARCH=$(printf "%s\n" "${PACKAGELIST[@]}" | awk "\$1 ~ /^${PACKAGE:CHILD}$/ {print NR-1}")
@@ -266,17 +142,13 @@ if [[ $SEARCH == *@* ]] || [[ $PACKAGE == *@* ]]; then
                     searchedrepo="${searchedrepo%%#*}${YELLOW}#${searchedrepo##*#}${NC}"
                 fi
                 for ids in "${_LEN[@]}"; do
-                    if [[ ${DESCON} ]]; then
-                        echo -e "$GREEN${ids} ${BLUE}-${NC} ${SEARCHDESC[$ids]} $PURPLE@ $CYAN${searchedrepo} $NC"
-                    else
-                        echo -e "$GREEN${PACKAGELIST[$ids]} $PURPLE@ $CYAN${searchedrepo} $NC"
-                    fi
+                    catalog_search_line "${PACKAGELIST[$ids]}" "$searchedrepo"
                 done
                 unset searchedrepo
             elif [[ ${SEARCHINFO} ]]; then
                 INFORESULTS=()
                 # shellcheck disable=SC2034
-                mapfile -t PARTRESULTS < <(srclist.info SRCLIST "${INFOQUERY%%@*}")
+                mapfile -t PARTRESULTS < <(catalog_details "$URL" "${INFOQUERY%%@*}")
                 if [[ -n ${PARTRESULTS[*]} ]]; then
                     searchedrepo="$(repo.parse "${URL}")"
                     if [[ ${searchedrepo} =~ "#" ]]; then
@@ -301,7 +173,7 @@ if [[ $SEARCH == *@* ]] || [[ $PACKAGE == *@* ]]; then
             fi
             return 0
         fi
-    done < "$SCRIPTDIR/repo/debstallrepo"
+    done < "${DEBSTALL_CATALOG_FILE:-$SCRIPTDIR/repo/debstallrepo}"
 
     fancy_message warn $"%b is not on your repo list or does not exist" "$IRed$REPONAME$NC"
     error_log 3 "search $PACKAGE@$REPONAME"
@@ -312,30 +184,9 @@ if [[ -n ${SEARCH} ]]; then
     searchout=()
     while IFS= read -r URL; do
         URL="$(repo.format "${URL}")"
-        mapfile -t PACKAGELIST < <(curl -s -- "$URL"/packagelist)
-        if [[ ${DESCON} ]]; then
-            # shellcheck disable=SC2034
-            mapfile -t SRCLIST < <(curl -s -- "$URL"/srclist)
-        fi
-        any_masks=()
-        getMasks any_masks
-        if ((${#any_masks[@]} != 0)); then
-            mask_itr=0
-            for pkg in "${PACKAGELIST[@]}"; do
-                if array.contains any_masks "${pkg}"; then
-                    unset "PACKAGELIST[$mask_itr]"
-                fi
-                { ignore_stack=true; ((mask_itr++)); }
-            done
-            PACKAGELIST=("${PACKAGELIST[@]}")
-            unset mask_itr
-        fi
-        if [[ ${DESCON} ]]; then
-            eval "$(srclist.parse SRCLIST PACKAGELIST SEARCHDESC "${SEARCH}")"
-            IDXSEARCH="${!SEARCHDESC[*]}"
-        else
-            IDXSEARCH=$(printf "%s\n" "${PACKAGELIST[@]}" | awk "\$1 ~ /${SEARCH}/ {print NR-1}")
-        fi
+        [[ -n $URL ]] || continue
+        mapfile -t PACKAGELIST < <(catalog_search "$URL" "$SEARCH")
+        IDXSEARCH="${!PACKAGELIST[*]}"
         _LEN=($IDXSEARCH)
         mapfile -t _LEN < <(printf "%s\n" "${_LEN[@]}" | sort -V)
         LEN=${#_LEN[@]}
@@ -347,22 +198,19 @@ if [[ -n ${SEARCH} ]]; then
             searchedrepo="${searchedrepo%%#*}${YELLOW}#${searchedrepo##*#}${NC}"
         fi
         for ids in "${_LEN[@]}"; do
-            if [[ ${DESCON} ]]; then
-                searchout+=("$GREEN${ids} ${BLUE}-${NC} ${SEARCHDESC[$ids]} $PURPLE@ $CYAN${searchedrepo} $NC")
-            else
-                searchout+=("$GREEN${PACKAGELIST[$ids]} $PURPLE@ $CYAN${searchedrepo} $NC")
-            fi
+            searchout+=("$(catalog_search_line "${PACKAGELIST[$ids]}" "$searchedrepo")")
         done
         unset searchedrepo
-    done < "$SCRIPTDIR/repo/debstallrepo"
+    done < "${DEBSTALL_CATALOG_FILE:-$SCRIPTDIR/repo/debstallrepo}"
     mapfile -t searchout < <(printf "%s\n" "${searchout[@]}" | sort -V)
     LEN=${#searchout[@]}
     if ((LEN == 0)) || [[ -z ${searchout[*]} ]]; then
+        [[ ${DEBSTALL_ALLOW_EMPTY_SEARCH:-} != yes ]] || return 0
         fancy_message warn $"There is no package with the name %b" "$IRed${SEARCH%%@*}$NC"
         exit 1
     fi
     for s in "${searchout[@]}"; do
-        echo -e "${s}"
+        printf '%s\n' "$s"
     done
     unset searchout
     return 0
@@ -375,12 +223,8 @@ URLLIST=()
 while IFS= read -r URL; do
     URL="$(repo.format "${URL}")"
     if [[ ${URL} == "/"* ]] || [[ ${URL} == "~"* ]] || [[ ${URL} == "."* ]]; then
-        sed -i "s#${URL}#file://$(readlink -f ${URL})#g" "$SCRIPTDIR/repo/debstallrepo" 2> /dev/null \
-            || fancy_message warn $"Add %s to the local repo absolute path on %b" "\"file://\"" "\e]8;;file://$SCRIPTDIR/repo/debstallrepo\a$CYAN$SCRIPTDIR/repo/debstallrepo$NC\e]8;;\a"
-        URL="file://$(readlink -f ${URL})"
+        URL="file://$(readlink -f -- "$URL")"
     elif [[ ${URL} == "file://"* && ${URL} == *"/~/"* ]]; then
-        sed -i "s#${URL}#${URL/'~'/$HOME}#g" "$SCRIPTDIR/repo/debstallrepo" 2> /dev/null \
-            || fancy_message warn $"Replace '~' with the full home path on %b" "\e]8;;file://$SCRIPTDIR/repo/debstallrepo\a$CYAN$SCRIPTDIR/repo/debstallrepo$NC\e]8;;\a"
         URL="${URL/'~'/$HOME}"
     fi
     URL="$(repo.format "${URL}")"
@@ -401,7 +245,7 @@ while IFS= read -r URL; do
     URLLIST+=("${PARTIALLIST[@]/*/$URL}")
     PACKAGELIST+=("${PARTIALLIST[@]}")
     unset PARTIALLIST
-done < "$SCRIPTDIR/repo/debstallrepo"
+done < "${DEBSTALL_CATALOG_FILE:-$SCRIPTDIR/repo/debstallrepo}"
 
 if ((REPOMSG==1)); then
     exit 1
@@ -425,9 +269,11 @@ if ((${#any_masks[@]} != 0)); then
 fi
 
 # Gets index of packages that the search returns
-# Complete name if download, upgrade or install
-# Partial word if search
-if [[ -n ${CHILD} ]]; then
+# Complete name if downloading, upgrading, installing or reading metadata.
+if [[ ${SEARCHINFO} && -n ${CHILD} ]]; then
+    IDXSEARCH=$(printf '%s\n' "${PACKAGELIST[@]}" |
+        awk -v name="$INFOQUERY" '$1 == name {print NR-1}')
+elif [[ -n ${CHILD} ]]; then
     IDXSEARCH=$(printf "%s\n" "${PACKAGELIST[@]}" | awk "\$1 ~ /^${PACKAGE:CHILD}$/ {print NR-1}")
 else
     IDXSEARCH=$(printf "%s\n" "${PACKAGELIST[@]}" | awk "\$1 ~ /^${PACKAGE}$/ {print NR-1}")
@@ -458,9 +304,8 @@ elif [[ ${SEARCHINFO} ]]; then
     INFORESULTS=()
     while IFS= read -r URL; do
         URL="$(repo.format "${URL}")"
-        # shellcheck disable=SC2034
-        mapfile -t SRCLIST < <(curl -s -- "$URL"/srclist)
-        mapfile -t PARTRESULTS < <(srclist.info SRCLIST "${INFOQUERY}")
+        [[ -n $URL ]] || continue
+        mapfile -t PARTRESULTS < <(catalog_details "$URL" "$INFOQUERY")
         if [[ -n ${PARTRESULTS[*]} ]]; then
             searchedrepo="$(repo.parse "${URL}")"
             if [[ ${searchedrepo} =~ "#" ]]; then
@@ -470,7 +315,7 @@ elif [[ ${SEARCHINFO} ]]; then
             INFORESULTS+=("${PARTRESULTS[@]}")
             unset searchedrepo
         fi
-    done < "$SCRIPTDIR/repo/debstallrepo"
+    done < "${DEBSTALL_CATALOG_FILE:-$SCRIPTDIR/repo/debstallrepo}"
     if [[ -z ${INFORESULTS[*]} ]]; then
         fancy_message error $"There is no package with the name %b" "$IRed$INFOQUERY$NC"
         error_log 3 "search $INFOQUERY"

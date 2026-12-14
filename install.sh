@@ -130,8 +130,12 @@ function pre_check() {
         fancy_message warn "Reading input from pipe"
     fi
 
-    if ! command -v apt-get &> /dev/null; then
+    if ! command -v dpkg-query &> /dev/null; then
         fancy_message error 'Run the Debstall installer on Debian with APT available.'
+        return 1
+    fi
+    if { dpkg-query -W -f='${db:Status-Status}\n' python3-debstall debstall 2>/dev/null || :; } | grep -Fxq installed; then
+        fancy_message error 'Debstall is managed by APT. Use APT to update it.'
         return 1
     fi
 
@@ -155,13 +159,33 @@ function pre_check() {
     esac
 }
 
+function prepare_apt_driver() {
+    if ! /usr/bin/python3 -c 'import apt_pkg' 2>/dev/null; then
+        # A fresh Debian install may lack the Python bindings.
+        apt-get update || return 1
+        apt-get install -y --no-install-recommends python3-apt || return 1
+    fi
+    debstall_bootstrap_dir="$(mktemp -d)" || return 1
+    trap 'rm -rf -- "$debstall_bootstrap_dir"' EXIT
+    chmod 755 "$debstall_bootstrap_dir" || return 1
+    mkdir -p "$debstall_bootstrap_dir/libdebstall" || return 1
+    local helper
+    for helper in apt_backend.py apt_driver.py; do
+        fetch_client_file "libdebstall/$helper" "$debstall_bootstrap_dir/libdebstall/$helper" || return 1
+    done
+}
+
+function installer_apt() {
+    /usr/bin/python3 -IB "$debstall_bootstrap_dir/libdebstall/apt_driver.py" "$@"
+}
+
 function pre_update() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     local apt_lists
-    eval "$(apt-config shell apt_lists Dir::State::Lists/d)" || return 1
+    apt_lists="$(installer_apt lists-path)" || return 1
     if [[ -z $(find "${apt_lists:-/var/lib/apt/lists}" -maxdepth 1 -name '*_Packages*' -mtime -7 -print -quit) ]]; then
         fancy_message info "Updating APT indexes"
-        apt-get update || return 1
+        installer_apt update || return 1
     fi
 }
 
@@ -170,8 +194,8 @@ function install_deps() {
     fancy_message info "Installing packages"
     local reply pkg
     local -a to_install=() client_deps=(
-        sudo wget build-essential unzip git zstd iputils-ping aptitude bubblewrap
-        jq distro-info-data gettext curl ca-certificates python3-apt
+        sudo wget build-essential unzip git zstd iputils-ping bubblewrap
+        jq distro-info-data gettext curl ca-certificates python3-apt gpg gpg-agent
         mmdebstrap uidmap arch-test debian-archive-keyring
     )
     if ! $updating && [[ -t 0 ]]; then
@@ -183,13 +207,13 @@ function install_deps() {
 
     for pkg in "${client_deps[@]}" spdx-licenses; do
         if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null) != installed ]]; then
-            if [[ $pkg != spdx-licenses ]] || apt-cache show spdx-licenses >/dev/null 2>&1; then
+            if [[ $pkg != spdx-licenses ]] || installer_apt available spdx-licenses; then
                 to_install+=("$pkg")
             fi
         fi
     done
     if ((${#to_install[@]})); then
-        apt-get install -y "${to_install[@]}" || return 1
+        installer_apt install "${to_install[@]}" || return 1
     fi
     if [[ $(dpkg-query -W -f='${db:Status-Status}' spdx-licenses 2>/dev/null) != installed ]]; then
         install_spdx_licenses || return 1
@@ -203,7 +227,9 @@ function install_spdx_licenses() (
     chmod 755 "$staging" || return 1
     curl -fsSL -o "$staging/spdx-licenses.deb" \
         'https://ftp.debian.org/debian/pool/main/s/spdx-licenses/spdx-licenses_3.27.0+ds-1_all.deb' || return 1
-    apt-get install -y "$staging/spdx-licenses.deb"
+    printf '%s  %s\n' 'e6693968d990377cd8ed2cda870937e9f952ee7c56e4f577c9c8ad6ba5914548' "$staging/spdx-licenses.deb" |
+        sha256sum --check || return 1
+    installer_apt install "$staging/spdx-licenses.deb"
 )
 
 function fetch_client_file() {
@@ -254,16 +280,28 @@ function migrate_legacy_data() {
 function fetch_scripts() (
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
     fancy_message info "Preparing Debstall files"
-    local staging script lang pid failed=0
+    local staging script lang pid module failed=0
     local -a pids=() client_scripts=(
-        "error-log" "add-repo" "search" "dep-tree" "version-constraints"
+        "error-log" "report" "runtime" "host-build" "host-commands" "recipe-worker" "recipe-session" "add-repo" "search" "dep-tree" "version-constraints"
         "checks" "get-pacscript" "package" "package-base" "fetch-sources"
         "build" "upgrade" "remove" "update" "query-info" "quality-assurance"
-        "bwrap" "srcinfo" "manage-repo" "clean-build" "package-groups" "source-install" "apt-repo" "repo-upgrade"
+        "bwrap" "srcinfo" "manage-repo" "clean-build" "package-groups" "source-install" "install-recipes" "apt-repo" "repo-upgrade"
     )
     staging="$(mktemp -d)" || return 1
     trap 'rm -rf -- "$staging"' EXIT
-    mkdir -p "$staging/scripts" "$staging/po" || return 1
+    mkdir -p "$staging/scripts" "$staging/po" "$staging/cli" "$staging/libdebstall" || return 1
+    local -a backend_files=(
+        cli/commands.sh cli/protocol-client.py
+        libdebstall/inventory_adapter.py libdebstall/catalog_adapter.py libdebstall/planning_adapter.py
+        libdebstall/__init__.py libdebstall/__main__.py libdebstall/apt_backend.py libdebstall/apt_driver.py libdebstall/apt_packages.py
+        libdebstall/builds.py libdebstall/catalog.py libdebstall/dependencies.py
+        libdebstall/execution.py libdebstall/planning.py libdebstall/state.py libdebstall/updates.py
+        libdebstall/local_archive.py libdebstall/protocol.py libdebstall/transactions.py
+        libdebstall/recipe_decisions.py libdebstall/recipe_workflow.py libdebstall/inspection.py
+    )
+    for module in "${backend_files[@]}"; do
+        fetch_client_file "$module" "$staging/$module" & pids+=("$!")
+    done
     for script in "${client_scripts[@]}"; do
         fetch_client_file "misc/scripts/$script.sh" "$staging/scripts/$script.sh" &
         pids+=("$!")
@@ -273,6 +311,7 @@ function fetch_scripts() (
         pids+=("$!")
     done
     fetch_client_file debstall "$staging/debstall" & pids+=("$!")
+    fetch_client_file bin/debstall-engine "$staging/debstall-engine" & pids+=("$!")
     fetch_client_file misc/man/debstall.8 "$staging/debstall.8" & pids+=("$!")
     fetch_client_file misc/man/debstall.5 "$staging/debstall.5" & pids+=("$!")
     fetch_client_file misc/completion/bash "$staging/debstall-bash" & pids+=("$!")
@@ -281,6 +320,9 @@ function fetch_scripts() (
     ((failed == 0)) || return 1
     bash -n "$staging/debstall" || return 1
 
+    for module in "${backend_files[@]}"; do
+        install -Dm644 "$staging/$module" "$SCRIPTDIR/$module" || return 1
+    done
     install -m755 -t "$SCRIPTDIR/scripts" "$staging/scripts/"*.sh || return 1
     if ((${#linguas[@]})); then
         install -m644 -t "$PODIR" "$staging/po/"*.po || return 1
@@ -290,6 +332,7 @@ function fetch_scripts() (
     install -m644 "$staging/debstall-bash" "$BASH_COMPLETION_DIR/debstall" || return 1
     install -m644 "$staging/debstall.fish" "$FISH_COMPLETION_DIR/debstall.fish" || return 1
     install -m755 "$staging/debstall" /usr/bin/debstall || return 1
+    install -m755 "$staging/debstall-engine" /usr/bin/debstall-engine || return 1
 
     if [[ ! -e $SCRIPTDIR/repo/debstallrepo && -r $SCRIPTDIR/repo/pacstallrepo ]]; then
         cp -- "$SCRIPTDIR/repo/pacstallrepo" "$SCRIPTDIR/repo/debstallrepo" || return 1
@@ -338,6 +381,7 @@ function run_install() {
         previous_version="$(read_client_version)" || return 1
     fi
     echo -e "${PACYELLOW}┌────────────────────────┐\n│   ${PACCYAN}Debstall Installer${PACYELLOW}   │\n└────────────────────────┘${NC}\n"
+    prepare_apt_driver || return 1
     pre_update || return 1
     install_deps || return 1
     fetch_i18n || return 1

@@ -52,17 +52,6 @@ function parse_link() {
     fi
 }
 
-function cleanup_qa() {
-    # shellcheck disable=SC2034
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    if [[ -f "$SCRIPTDIR/repo/debstallrepo.debstall-qa.bak" ]]; then
-        fancy_message info $"Returning %b backup" "${CYAN}$SCRIPTDIR/repo/debstallrepo${NC}"
-        sudo rm -f "${SCRIPTDIR:?}/repo/debstallrepo"
-        sudo mv "$SCRIPTDIR/repo/debstallrepo.debstall-qa.bak" "$SCRIPTDIR/repo/debstallrepo"
-    fi
-}
-
-trap cleanup_qa EXIT INT
 metalink="${METAURL:-github:Xdavius/debstall-recipes}" number="$PRNUM" inst="$PACKAGE"
 if [[ -z $number || -z $inst ]]; then
     fancy_message error $"'%s' and '%s' cannot be empty!" "number" "package"
@@ -70,16 +59,12 @@ if [[ -z $number || -z $inst ]]; then
     exit 1
 fi
 read -r provider user repo pr <<< "$(parse_pr "$metalink" "$number")"
-read -r provider_url login <<< "$(parse_link "$provider" "$user" "$repo" "$pr")"
-fancy_message info $"Backing up %b" "${CYAN}$SCRIPTDIR/repo/debstallrepo${NC}"
-sudo mv "$SCRIPTDIR/repo/debstallrepo" "$SCRIPTDIR/repo/debstallrepo.debstall-qa.bak"
-echo "$provider_url" | sudo tee "$SCRIPTDIR/repo/debstallrepo" > /dev/null
+result="$(parse_link "$provider" "$user" "$repo" "$pr")" || return 1
+read -r provider_url login <<< "$result"
+[[ $provider_url =~ ^https://raw\.githubusercontent\.com/[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+/[a-fA-F0-9]{40}$ ]] || return 1
+export DEBSTALL_CATALOG_FILE="$PACDIR-qa-catalog"
+printf '%s\n' "$provider_url" > "$DEBSTALL_CATALOG_FILE" || return 1
 fancy_message info $"Installing %b" "${GREEN}$inst${NC}(${PURPLE}$login${NC}:${RED}$pr${NC})"
-unset precmd
-((DEBSTALL_DEBUG)) && precmd="-x"
-cmd="-I"
-[[ ${GITHUB_ACTIONS} == "true" ]] && cmd+="P"
-[[ $KEEP ]] && cmd+="K"
-((DEBSTALL_INSTALL == 0)) && cmd+="B"
-[[ $NOSANDBOX ]] && cmd+="Ns"
-debstall ${precmd} "$cmd" "$inst" || exit 1
+apt_update || return 1
+build_output="$PWD"
+install_recipe_request "$inst@$provider_url"

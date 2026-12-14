@@ -35,7 +35,7 @@ if ! dpkg -l "${_gives:-$_name}" &> /dev/null; then
     exit 1
 fi
 
-sudo apt-get remove "${_gives:-$_name}" -y || {
+apt_package_transaction apply remove "${_gives:-$_name}" || {
     error_log 1 "remove $PACKAGE"
     exit 1
 }

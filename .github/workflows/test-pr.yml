@@ -33,6 +33,25 @@ jobs:
           mv /usr/share/debstall/repo/{debstallrepo,pacstallrepo}
           runuser -u builder -- debstall -U . | grep -F "Debstall updated: 0.0.0 -> $installed_version"
           grep -F '@debian' /usr/share/debstall/repo/debstallrepo
+      - name: Compile and type-check the Python backend
+        shell: bash
+        run: |
+          apt-get install -y --no-install-recommends mypy python3-typeshed
+          python3 -m compileall -q libdebstall bin/debstall-engine
+          mypy --ignore-missing-imports --check-untyped-defs libdebstall bin/debstall-engine
+          test -f /usr/share/debstall/libdebstall/inventory_adapter.py
+          runuser -u builder -- env PYTHONPATH=/usr/share/debstall python3 -B -c 'from libdebstall import list_installed'
+      - name: Run the engine without the terminal frontend
+        shell: bash
+        run: |
+          frontend=$(mktemp -d)
+          mv /usr/bin/debstall "$frontend/debstall"
+          mv /usr/share/debstall/cli "$frontend/cli"
+          trap 'mv "$frontend/debstall" /usr/bin/debstall; mv "$frontend/cli" /usr/share/debstall/cli; rmdir "$frontend"' EXIT
+          printf '%s\n' '{"version":1,"id":"smoke","method":"protocol.info"}' |
+            runuser -u builder -- debstall-engine | jq -e '.id == "smoke" and .result.version == 1'
+          printf '%s\n' '{"version":1,"id":"groups","method":"groups.list"}' |
+            runuser -u builder -- debstall-engine | jq -e '.id == "groups" and (.result | type == "array")'
       - name: Build, install, list and remove the smoke recipe
         shell: bash
         run: |
@@ -41,8 +60,28 @@ jobs:
           runuser -u builder -- debstall -IP './smoke recipe/zlib-probe.pacscript'
           dpkg-query -W -f='${db:Status-Status}\n' zlib-probe | grep -Fx installed
           runuser -u builder -- debstall -L | grep -Fx zlib-probe
+          runuser -u builder -- debstall -L --groups | grep -F "  zlib-probe:$(dpkg --print-architecture)  "
+          printf '%s\n' '{"version":1,"id":"smoke","method":"groups.list"}' |
+            runuser -u builder -- debstall-engine |
+            jq -e --arg spec "zlib-probe:$(dpkg --print-architecture)" '
+              any(.result[]; .name == "zlib-probe" and any(.packages[]; .spec == $spec))
+            '
+          apt-cache policy zlib-probe | grep -F 'file:/var/lib/debstall/apt'
+          apt-get -y remove zlib-probe
+          if runuser -u builder -- debstall -L | grep -Fxq zlib-probe; then exit 1; fi
+          apt-get -y install zlib-probe
+          runuser -u builder -- debstall -L | grep -Fx zlib-probe
           runuser -u builder -- debstall -PR zlib-probe
           test ! -f /var/lib/debstall/metadata/zlib-probe
+          runuser -u builder -- bash -c 'printf "\nclean_build=false\n" >> "$1"' bash './smoke recipe/zlib-probe.pacscript'
+          runuser -u builder -- debstall -IP './smoke recipe/zlib-probe.pacscript'
+          dpkg-query -W -f='${db:Status-Status}\n' zlib-probe | grep -Fx installed
+          runuser -u builder -- debstall -L | grep -Fx zlib-probe
+          runuser -u builder -- debstall -PR zlib-probe
+          test ! -f /var/lib/debstall/metadata/zlib-probe
+          runuser -u builder -- debstall -IP apt:hello
+          dpkg-query -W -f='${db:Status-Status}\n' hello | grep -Fx installed
+          runuser -u builder -- debstall -PR apt:hello
       - name: Run regression tests
         shell: bash
         run: |
@@ -57,6 +96,8 @@ jobs:
         run: |
           printf '2\n' | bash ./uninstall.sh
           test ! -e /usr/bin/debstall
+          test ! -e /usr/bin/debstall-engine
+          test ! -e /usr/share/debstall/libdebstall/__init__.py
           /usr/bin/pacstall
           grep -Fx upstream-source /usr/share/pacstall/repo/pacstallrepo
           grep -Fx upstream-record /var/lib/pacstall/metadata/upstream

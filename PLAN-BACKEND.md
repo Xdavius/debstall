@@ -1,6 +1,13 @@
 # Plan du backend Debstall
 
-Consolider le moteur Bash du client, puis l’utiliser pour rechercher, préparer et appliquer les opérations sur les paquets APT et les recettes. APT résout les dépendances, dpkg installe les paquets, et l’administration directe avec APT reste possible. L’intégration graphique vient en dernier.
+`debstall` devient le wrapper commun pour les paquets APT et les recettes.
+`libdebstall` orchestre les recettes et leurs builds. APT résout les
+dépendances et applique les transactions. Dpkg fournit l’état installé,
+y compris après une opération APT directe. L’intégration graphique vient
+en dernier.
+
+La séparation du moteur et de la CLI suit le plan de migration
+[Debstall et libdebstall](PLAN-LIBDEBSTALL.md).
 
 ## 1. Cartographier et stabiliser le moteur actuel
 
@@ -18,7 +25,7 @@ Consolider le moteur Bash du client, puis l’utiliser pour rechercher, prépare
 |---|---|
 | `-S` | [search.sh](misc/scripts/search.sh) interroge les listes des dépôts de recettes. La recherche APT reste à intégrer. |
 | `-I` et `-IB` | [source-install.sh](misc/scripts/source-install.sh) route les recettes vers [clean-build.sh](misc/scripts/clean-build.sh) par défaut. Les recettes qui désactivent le chroot passent par [package-base.sh](misc/scripts/package-base.sh). Le mode `-B` exporte les binaires. Le mode installation les donne à APT, puis vérifie l’état dpkg. |
-| `-L` et `-R` | `-L` redirigé lit les noms de métadonnées. [package-groups.sh](misc/scripts/package-groups.sh) rapproche les groupes enregistrés de l’état dpkg, simule la suppression ou la restauration via APT et préserve les métadonnées tant que la transaction n’a pas réussi. |
+| `-L` et `-R` | `-L` rapproche le suivi Debstall de l’état dpkg en sortie plate et groupée. [package-groups.sh](misc/scripts/package-groups.sh) prépare la simulation APT et conserve le suivi tant que la transaction n’a pas réussi. |
 | `-Lu` et `-Up` | [upgrade.sh](misc/scripts/upgrade.sh) compare les versions installées aux `.SRCINFO` distants avec [srcinfo.sh](misc/scripts/srcinfo.sh) et les règles de dpkg. Le parcours actuel requiert le réseau, dépend du terminal et exclut les groupes marqués `_debian_source_group`. |
 | `-U` | Met à jour le client via [update.sh](misc/scripts/update.sh) et [install.sh](install.sh). Un client installé par paquet se met à jour via APT. |
 
@@ -43,19 +50,32 @@ Le relevé s’appuie sur la base historique Pacstall 7.0.0 du dépôt (`96eec21
 ## 4. Construire, publier et appliquer
 
 - [ ] Après accord, réutiliser la construction en chroot et vérifier les artefacts produits pour chaque architecture. Conserver les parcours historiques `-I` et `-IB`.
-- [ ] Publier les binaires dans le dépôt local signé et lisible par `_apt`. Séparer les privilèges de compilation et de publication, puis actualiser les index et simuler la transaction finale.
+- [x] Publier les binaires installés dans le dépôt local signé et lisible
+  par `_apt`. Séparer les privilèges de compilation et de publication,
+  puis actualiser l’index local pour les réinstallations APT.
 - [ ] Faire appliquer la transaction par APT et enregistrer les versions et la provenance après vérification de l’état dpkg. Traiter les échecs et les reprises sans inscrire un paquet absent comme installé.
 
-**Validation.** La version 2 de la recette témoin s’installe depuis les binaires publiés et peut être réinstallée sans recompilation. Un échec de construction ou de transaction laisse un état explicable et permet une nouvelle tentative.
+**Validation.** La version 2 de la recette témoin apparaît dans l’index APT
+du dépôt local et peut être réinstallée sans recompilation. Un retrait
+via APT se reflète dans l’inventaire Debstall. Un échec de construction
+ou de transaction laisse un état explicable et permet une nouvelle tentative.
 
-## 5. Étendre les fournisseurs et valider sur Mesa
+## 5. Étendre les fournisseurs et valider le multiarch
 
 - [ ] Ajouter Backports et Fast Forward par composant, avec des règles APT ciblées et vérifiables. Conserver les préférences si un dépôt manque temporairement ou après un changement de suite.
-- [ ] Tester Mesa en amd64 seul, puis avec i386. Couvrir les groupes de binaires, les mises à jour non interactives et le retour vers les paquets Debian. Pour les profils noyau, vérifier l’origine des en-têtes et la signature du noyau si elle est exigée.
+- [ ] Tester en amd64 seul, puis avec i386, à l’aide d’une recette témoin
+  ou de MangoHud. Couvrir les groupes de binaires, les mises à jour non
+  interactives et le retour vers les paquets Debian. Pour les profils
+  noyau, vérifier l’origine des en-têtes et la signature du noyau si elle
+  est exigée.
 
-**Validation.** Une mise à jour ou un changement de fournisseur conserve la cohérence du groupe Mesa et les bibliothèques 32 bits installées. APT reste utilisable quand une source demandée est indisponible.
+**Validation.** Une mise à jour ou un changement de fournisseur conserve
+la cohérence des groupes et les bibliothèques 32 bits installées.
+APT reste utilisable quand une source demandée est indisponible.
 
-## 6. Intégrer PackageKit
+## Chantier ultérieur — PackageKit
+
+Lancer ce chantier après la restructuration et la livraison de Debstall.
 
 - [ ] Brancher `RefreshCache` et `GetUpdates` sur la détection existante. En VM, vérifier qu’une mise à jour de la recette témoin apparaît dans Discover alors que son binaire n’a pas encore été produit.
 - [ ] Brancher la préparation puis l’installation sur les mêmes opérations que le terminal. Vérifier la progression, les refus, les annulations et les erreurs dans Discover et GNOME Software. Tester ensuite la préparation hors ligne et le retour au backend APT standard.

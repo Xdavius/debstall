@@ -365,10 +365,13 @@ function deb_down() {
             exit 1
         fi
     fi
-    if [[ -n ${pacdeps[*]} || ${depends[*]} || ${makedepends[*]} || ${checkdepends[*]} ]] && repack_deb "${dest}" || sudo apt install -y -f ./"${dest}" --allow-downgrades 2> /dev/null; then
-        meta_log
+    local installed_artifact installed_artifact_file=''
+    if [[ -n ${pacdeps[*]} || ${depends[*]} || ${makedepends[*]} || ${checkdepends[*]} ]] && repack_deb "${dest}" ||
+        { installed_artifact="$(dpkg-deb --showformat='${Package}:${Architecture}=${Version}' --show "./$dest")" &&
+            apt_host_artifact vendor "$PWD/$dest" 2> /dev/null; }; then
+        meta_log || return 1
         if [[ -f "${PACDIR}-pacdeps-$pacname" ]]; then
-            sudo apt-mark auto "${gives:-$pacname}" 2> /dev/null
+            sudo /usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" apt-mark-auto "${gives:-$pacname}" 2> /dev/null
         fi
         fancy_message info $"Performing post install operations"
         if is_function post_upgrade && ${upgrade}; then
@@ -403,7 +406,7 @@ function deb_down() {
     else
         fancy_message error $"Failed to install the package"
         error_log 14 "install ${pacname}"
-        sudo apt purge "${gives:-$pacname}" -y > /dev/null
+        apt_maintenance_remove purge "${gives:-$pacname}" > /dev/null
         clean_fail_down
     fi
 }
@@ -732,29 +735,29 @@ function is_compatible_arch() {
 
 function check_builddepends() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local build_dep="${1}" type="${2}" realbuild just_build just_arch
-    realbuild="${build_dep}"
-    if dep_const.is_pipe "${build_dep}"; then
-         build_dep="$(dep_const.get_pipe "${build_dep}")"
+    local build_dep="$1" type="$2" realbuild="$1" just_build status
+    if dep_const.is_pipe "$build_dep"; then
+        build_dep="$(dep_const.get_pipe "$build_dep")"
     fi
-    dep_const.split_name_and_version "${build_dep}" just_build
-    just_arch="$(dep_const.get_arch "${just_build[0]}")"
-    if ! check_gen_dep "${just_build[0]}" "${just_arch}" "${realbuild}" "${PACDIR}-missing-${type}-${pacname}"; then
-        fancy_message sub $"%b [required]" "${CYAN}${realbuild}${NC} ${RED}✗${NC}"
-        return 0
-    fi
-    if dep_const.apt_compare_to_constraints "${build_dep}"; then
-        if ! is_apt_package_installed "${build_dep}"; then
-            echo "${realbuild}" >> "${PACDIR}-needed-${type}-${pacname}"
-            just_arch="$(dep_const.get_arch "${just_build[0]}")"
-            fancy_message sub $"%b [remote]" "${CYAN}${just_build[0]}${NC} ${GREEN}↑${YELLOW}↓${NC}"
-        else
+    dep_const.split_name_and_version "$build_dep" just_build
+    status="$(dep_const.apt_status "$build_dep")"
+    case "$status" in
+        installed)
             fancy_message sub $"%b [installed]" "${CYAN}${just_build[0]}${NC} ${GREEN}✓${NC}"
-        fi
-    else
-        echo "${realbuild}" >> "${PACDIR}-unsatisfied-${type}-${pacname}"
-        fancy_message sub $"%b [required]" "${CYAN}${realbuild}${NC} ${RED}✗${NC}"
-    fi
+            ;;
+        available)
+            echo "$realbuild" >> "${PACDIR}-needed-${type}-${pacname}"
+            fancy_message sub $"%b [remote]" "${CYAN}${just_build[0]}${NC} ${GREEN}↑${YELLOW}↓${NC}"
+            ;;
+        missing)
+            echo "$realbuild" >> "${PACDIR}-missing-${type}-${pacname}"
+            fancy_message sub $"%b [required]" "${CYAN}${realbuild}${NC} ${RED}✗${NC}"
+            ;;
+        *)
+            echo "$realbuild" >> "${PACDIR}-unsatisfied-${type}-${pacname}"
+            fancy_message sub $"%b [required]" "${CYAN}${realbuild}${NC} ${RED}✗${NC}"
+            ;;
+    esac
 }
 
 function install_builddepends() {

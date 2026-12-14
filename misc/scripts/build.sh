@@ -56,32 +56,9 @@ function clean_stagedir() {
     sudo rm -f "${STAGEDIR:?}/${pacname}_"*".deb"
 }
 
-function check_gen_dep() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local onlyname="${1}" onlyarch="${2}" onlyreal="${3}" onlywhere="${4}"
-    if [[ ${onlyname} == *":${onlyarch}" ]]; then
-        if [[ -z "$(aptitude search --quiet --disable-columns "?exact-name(${onlyname%:*})?architecture(${onlyarch})" -F "%p")" \
-            && -z "$(aptitude search --quiet --disable-columns "?exact-name(${onlyname%:*})?architecture(all)" -F "%p")" \
-            && -z "$(aptitude search --quiet --disable-columns "?provides(^${onlyname%:*}$)?architecture(${onlyarch})" -F "%p")" \
-            && -z "$(aptitude search --quiet --disable-columns "?provides(^${onlyname%:*}$)?architecture(all)" -F "%p")" ]]; then
-            echo "${onlyreal}" >> "${onlywhere}"
-            return 1
-        fi
-    else
-        if [[ -z "$(apt-cache search --no-generate --names-only "^${onlyname}\$" 2> /dev/null || apt-cache search --names-only "^${onlyname}\$")" \
-            && -z "$(aptitude search --quiet --disable-columns "?exact-name(${onlyname})?architecture(${onlyarch})" -F "%p")" \
-            && -z "$(aptitude search --quiet --disable-columns "?exact-name(${onlyname})?architecture(all)" -F "%p")" \
-            && -z "$(aptitude search --quiet --disable-columns "?provides(^${onlyname}$)?architecture(${onlyarch})" -F "%p")" \
-            && -z "$(aptitude search --quiet --disable-columns "?provides(^${onlyname}$)?architecture(all)" -F "%p")" ]]; then
-            echo "${onlyreal}" >> "${onlywhere}"
-            return 1
-        fi
-    fi
-}
-
 function check_apt_dep() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local dep="${1}" just_name just_arch real_dep
+    local dep="${1}" just_name real_dep status
     real_dep="${dep}"
     # Firstly, check if this is an alt dep list
     if dep_const.is_pipe "${dep}"; then
@@ -89,7 +66,6 @@ function check_apt_dep() {
     fi
     # Let's get just the name
     dep_const.split_name_and_version "${dep}" just_name
-    just_arch="$(dep_const.get_arch "${just_name[0]}")"
     # Sibling versions are validated together against the completed .deb group.
     if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 && ${DEBSTALL_INSTALL:-1} == 0 && -n ${pkgbase:-} ]] &&
         array.contains pkgname "${just_name[0]%%:*}"; then
@@ -97,20 +73,23 @@ function check_apt_dep() {
         fancy_message sub $"%b [same recipe]" "$real_dep"
         return 0
     fi
-    # Check if package exists in the repos, and if not, go to the next program
-    if ! check_gen_dep "${just_name[0]}" "${just_arch}" "${real_dep}" "${PACDIR}-missing-deps-${pacname}"; then
-        fancy_message sub $"%b [required]" "${BLUE}${real_dep}${NC} ${RED}✗${NC}"
-        return 0
-    fi
-    # Next let's check if the version (if available) is in the repos
-    if ! dep_const.apt_compare_to_constraints "${dep}"; then
-        fancy_message sub $"%b [required]" "${BLUE}${real_dep}${NC} ${RED}✗${NC}"
-        echo "${real_dep}" >> "${PACDIR}-not-satisfied-deps-${pacname}"
-        return 0
-    fi
+    status="$(dep_const.apt_status "$dep")"
+    case "$status" in
+        missing)
+            echo "$real_dep" >> "${PACDIR}-missing-deps-${pacname}"
+            fancy_message sub $"%b [required]" "${BLUE}${real_dep}${NC} ${RED}✗${NC}"
+            return 0
+            ;;
+        installed|available) ;;
+        *)
+            echo "$real_dep" >> "${PACDIR}-not-satisfied-deps-${pacname}"
+            fancy_message sub $"%b [required]" "${BLUE}${real_dep}${NC} ${RED}✗${NC}"
+            return 0
+            ;;
+    esac
     # Add to the dependency list if already installed so it doesn't get autoremoved on upgrade
     echo "${real_dep}" >> "${PACDIR}-deps-${pacname}"
-    if ! is_apt_package_installed "${dep}"; then
+    if [[ $status == available ]]; then
         fancy_message sub $"%b [remote]" "${BLUE}${just_name[0]} ${GREEN}↑${YELLOW}↓${NC}"
     else
         fancy_message sub $"%b [installed]" "${BLUE}${just_name[0]} ${GREEN}✓${NC}"
@@ -119,7 +98,7 @@ function check_apt_dep() {
 
 function check_opt_dep() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local optdep="${1}" just_name just_arch realopt optdesc opt
+    local optdep="${1}" realopt optdesc opt status
     dep_const.extract_description "${optdep}" optdesc
     dep_const.strip_description "${optdep}" realopt
     # Firstly, check if this is an alt dep list
@@ -132,21 +111,21 @@ function check_opt_dep() {
     fi
     # Strip the description, `opt` is now the canonical optdep name
     dep_const.strip_description "${optdep}" opt
-    # Let's get just the name
-    dep_const.split_name_and_version "${opt}" just_name
-    just_arch="$(dep_const.get_arch "${just_name[0]}")"
-    # Check if package exists in the repos, and if not, go to the next program
-    if ! check_gen_dep "${just_name[0]}" "${just_arch}" "${realopt}" "${PACDIR}-missing-optdeps-${pacname}"; then
-        return 0
-    fi
-    # Next let's check if the version (if available) is in the repos
-    if ! dep_const.apt_compare_to_constraints "${opt}"; then
-        echo "${realopt}" >> "${PACDIR}-not-satisfied-optdeps-${pacname}"
-        return 0
-    fi
+    status="$(dep_const.apt_status "$opt")"
+    case "$status" in
+        missing)
+            echo "$realopt" >> "${PACDIR}-missing-optdeps-${pacname}"
+            return 0
+            ;;
+        installed|available) ;;
+        *)
+            echo "$realopt" >> "${PACDIR}-not-satisfied-optdeps-${pacname}"
+            return 0
+            ;;
+    esac
     # Add to the dependency list if already installed so it doesn't get autoremoved on upgrade
     # If the package is not installed already, add it to the list. It's much easier for a user to choose from a list of uninstalled packages than every single one regardless of it's status
-    if ((DEBSTALL_INSTALL == 0)) || ! is_apt_package_installed "${opt}"; then
+    if ((DEBSTALL_INSTALL == 0)) || [[ $status == available ]]; then
         echo "${realopt}: ${optdesc}" >> "${PACDIR}-suggested-optdeps-${pacname}"
     else
         echo "${realopt}" >> "${PACDIR}-already-installed-optdeps-${pacname}"
@@ -186,44 +165,10 @@ function prompt_optdepends() {
         echo -ne "\t"
         fancy_message warn $"%b version(s) cannot be satisfied" "${BLUE}$(printf "${BLUE}%s${NC}, " "${not_satisfied_optdeps[@]}" | sed 's/, $/\n/')${NC}"
     fi
-    if ((${#suggested_optdeps[@]} != 0)); then
-        if ((DEBSTALL_INSTALL != 0)); then
-            # We do this so that arrays 'start at' 1 to the user
-            z=1
-            echo -e "\t\t[${BIRed}0${NC}] Select none"
-            for i in "${suggested_optdeps[@]}"; do
-                # print optdepends with bold package name
-                echo -e "\t\t[${BICyan}$z${NC}] ${BOLD}${i%%:\ *}${NC}: ${i#*:\ }"
-                { ignore_stack=true; ((z++)); }
-            done
-            unset z
-            # tab over the next line
-            echo -ne "\t"
-            select_options "Select optional dependencies to install" "${#suggested_optdeps[@]}" "optdeps"
-            read -ra choices < "${PACDIR}-selectopts-optdeps-${pacname}"
-            local choice_inc=0
-            for i in "${choices[@]}"; do
-                # have we gone over the maximum number in choices[@]?
-                if [[ $i != "n" && $i != "y" ]] && ((i > ${#suggested_optdeps[@]})); then
-                    local skip_opt+=("$i")
-                    unset 'choices[$choice_inc]'
-                fi
-                { ignore_stack=true; ((choice_inc++)); }
-            done
-            if [[ -n ${skip_opt[*]} ]]; then
-                fancy_message warn $"%b has exceeded the maximum number of optional dependencies. Skipping" "${BGreen}${skip_opt[*]}${NC}"
-            fi
-
-            # Did we get actual answers?
-            if [[ ${choices[0]} != "n" && ${choices[0]} != "0" ]]; then
-                for i in "${choices[@]}"; do
-                    # Set our user array that started at 1 down to 0 based
-                    not_installed_yet_optdeps+=("${suggested_optdeps[$((i - 1))]}")
-                done
-                if [[ -n ${not_installed_yet_optdeps[*]} ]]; then
-                    fancy_message info $"Selecting packages %b" "${BCyan}${not_installed_yet_optdeps[*]%%:\ *}${NC}"
-                fi
-            fi
+    if ((${#suggested_optdeps[@]} != 0 && DEBSTALL_INSTALL != 0)); then
+        host_recipe_pick optdeps "${pkgbase:-$pacname}" suggested_optdeps not_installed_yet_optdeps || return 1
+        if [[ -n ${not_installed_yet_optdeps[*]} ]]; then
+            fancy_message info $"Selecting packages %b" "${BCyan}${not_installed_yet_optdeps[*]%%:\ *}${NC}"
         fi
     fi
 }
@@ -338,7 +283,7 @@ function prompt_depends() {
                 rm -rf "${PACDIR}-${i//_/-}-${pacname}"
             fi
         done
-        prompt_optdepends
+        prompt_optdepends || return 1
     fi
     if [[ -n ${pacdeps[*]} ]]; then
         for i in "${pacdeps[@]}"; do
@@ -645,7 +590,6 @@ function makedeb() {
         fi
     done
     unset pre_inst_upg post_inst_upg
-    printf 'sudo rm -f %s/%s\n' "${METADIR:?}" "$pacname" | sudo tee -a "$STAGEDIR/$pacname/DEBIAN/postrm" > /dev/null
     local postfile
     for postfile in {postrm,postinst,preinst,prerm}; do
         if [[ -f "$STAGEDIR/$pacname/DEBIAN/${postfile}" ]]; then
@@ -737,30 +681,53 @@ function makedeb() {
 
 function install_deb() {
     { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local debname="${1}_${2}_${3}"
+    local debname="${1}_${2}_${3}" installed_version='' candidate_version
+    local mode=rebuild
+    local -a allowed_replacements=()
     if ((DEBSTALL_INSTALL != 0)); then
+        installed_artifact_file="$STAGEDIR/$debname.deb"
+        installed_artifact="$(dpkg-deb --showformat='${Package}:${Architecture}=${Version}' --show "$installed_artifact_file")" || return 1
+        if [[ -n ${apt_repo_url:-} ]]; then
+            mode=reinstall
+            candidate_version="${installed_artifact#*=}"
+            installed_version="$(dpkg-query -W -f='${db:Status-Status}\t${Version}' -- "${1}" 2>/dev/null)" || installed_version=''
+            if [[ $installed_version == installed$'\t'* ]]; then
+                installed_version="${installed_version#*$'\t'}"
+            else
+                installed_version=''
+            fi
+            if [[ -n $installed_version ]] && dpkg --compare-versions "$candidate_version" lt "$installed_version"; then
+                if ! repo_version_migration "$installed_version" "$candidate_version"; then
+                    fancy_message error $"Refusing to downgrade %s from %s to %s" "${1}" "$installed_version" "$candidate_version"
+                    return 1
+                fi
+                mode=rebuild
+            fi
+        fi
         if [[ -n ${apt_repo_url:-} && -n ${replaces[*]:-} ]]; then
             apt_repo_check_replacement "$STAGEDIR/$debname.deb" "${replaces[@]}" || return 1
+            for pkg in "${replaces[@]}"; do
+                [[ $pkg != *-repo ]] || allowed_replacements+=("$pkg")
+            done
         elif [[ ${priority} == "essential" ]]; then
             # Ordinary nonessential packages use Conflicts and Replaces.
             for pkg in "${replaces[@]}"; do
                 if is_apt_package_installed "${pkg}"; then
-                    sudo apt-get remove -y "${pkg}" --allow-remove-essential
+                    apt_maintenance_remove essential "${pkg}" || return 1
                 fi
             done
         fi
-        # --allow-downgrades is to allow git packages to "downgrade", because the commits aren't necessarily a higher number than the last version
-        if ! sudo -E apt-get install --reinstall "$STAGEDIR/$debname.deb" -y --allow-downgrades; then
+        # Git package versions can go backwards when the selected commit changes.
+        if ! apt_host_artifact "$mode" "$STAGEDIR/$debname.deb" "${allowed_replacements[@]}"; then
             echo -ne "\t"
             fancy_message error $"Failed to install %s deb" "$pacname"
             error_log 8 "install $pacname"
-            sudo dpkg -r --force-all "${gives:-$pacname}" 2> /dev/null
             fancy_message info $"Cleaning up"
             cleanup
             exit 1
         fi
         if [[ -f "${PACDIR}-pacdeps-$pacname" ]]; then
-            sudo apt-mark auto "${gives:-$pacname}" 2> /dev/null
+            sudo /usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" apt-mark-auto "${gives:-$pacname}" 2> /dev/null
         fi
         sudo rm -rf "${STAGEDIR:?}/${pacname}"
         sudo rm -rf "${PACDIR:?}/${debname}.deb"
@@ -884,7 +851,9 @@ function write_meta() {
         echo "_pkgbase=\"$pkgbase\""
     fi
     echo "_version=\"${full_version}\""
-    [[ -z ${install_size} ]] && install_size="$(aptitude search ~i --display-format '%p %I' --sort installsize | awk -v pkg="${gives:-${pacname}}" '$0 ~ "^" pkg " " {print $2 " " $3}')"
+    if [[ -z ${install_size} ]]; then
+        install_size="$(/usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" installed-size "${gives:-$pacname}")" || return 1
+    fi
     echo "_install_size=\"${install_size}\""
     printf '_date=\"%(%a %b %_d %r %Z %Y)T\"\n'
     if [[ -n ${maintainer[*]} ]]; then
@@ -930,7 +899,16 @@ function meta_log() {
     fi
 
     # Metadata writing
-    write_meta | sudo tee "$METADIR/$pacname" > /dev/null
+    local metadata
+    metadata="$(write_meta)" || return 1
+    /usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" record-host \
+        "$METADIR" "$pacname" "$installed_artifact" <<< "$metadata" || return 1
+    if [[ -n ${installed_artifact_file:-} && ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 ]]; then
+        /usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" publish-artifacts "$installed_artifact_file" || {
+            fancy_message error $"Package %s was installed, but publishing it to the local APT archive failed" "$pacname"
+            return 1
+        }
+    fi
     unset pURL pBRANCH pISSUES pTYPE pREPO pOWNER
 }
 

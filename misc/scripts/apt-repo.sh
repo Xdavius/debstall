@@ -99,7 +99,7 @@ function apt_repo_check_replacement() {
             allowed[$previous]=1
         fi
     done
-    if ! plan="$(LC_ALL=C apt-get -s install --reinstall "$package_file" --allow-downgrades)"; then
+    if ! plan="$(apt_host_artifact preview "$package_file")"; then
         printf '%s\n' "$plan" >&2
         return 1
     fi
@@ -114,72 +114,17 @@ function apt_repo_check_replacement() {
 }
 
 function apt_repo_reassign_members() {
-    local recipe="$1" previous file temporary
-    shift
-    for previous in "$@"; do
-        [[ $previous =~ ^[a-z0-9][a-z0-9+.-]*-repo$ && $previous != "$recipe" ]] || continue
-        if [[ $(dpkg-query -W -f='${db:Status-Status}' "$previous" 2>/dev/null) == installed ]]; then
-            continue
-        fi
-        for file in "$METADIR"/*; do
-            [[ -f $file && ! -L $file ]] || continue
-            grep -q '^_apt_repo_uri=' "$file" || continue
-            grep -Fxq "_pkgbase=\"$previous\"" "$file" || continue
-            temporary="$(mktemp "$METADIR/.debstall.XXXXXXXX")" || return 1
-            if ! { sed "s/^_pkgbase=.*/_pkgbase=\"$recipe\"/" "$file" > "$temporary" &&
-                chmod --reference="$file" "$temporary" && mv -fT -- "$temporary" "$file"; }; then
-                rm -f -- "$temporary"
-                return 1
-            fi
-        done
-    done
+    /usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" reassign-repo-members "$METADIR" "$@"
 }
 
 function apt_repo_candidates() {
-    /usr/bin/python3 - "$@" <<'PY'
-import sys
-from posixpath import normpath
-from urllib.parse import unquote, urlsplit
-
-import apt
-import apt_pkg
-
-uri, *names = sys.argv[1:]
-source = urlsplit(uri)
-prefix = normpath(unquote(source.path or "/")).rstrip("/") + "/"
-
-def from_source(uri):
-    candidate = urlsplit(uri)
-    return (candidate.scheme == source.scheme and candidate.netloc == source.netloc
-            and normpath(unquote(candidate.path)).startswith(prefix))
-
-cache = apt.Cache()
-native_arch = apt_pkg.config.find("APT::Architecture")
-for name in names:
-    if name not in cache:
-        continue
-    package = cache[name]
-    candidates = []
-    for version in package.versions:
-        if version.policy_priority <= 0 or version.architecture not in (native_arch, "all"):
-            continue
-        if package.installed and apt_pkg.version_compare(version.version, package.installed.version) < 0:
-            continue
-        uris = version.uris
-        if (uris and all(from_source(uri) for uri in uris)
-                and any(origin.trusted and origin.site == (source.hostname or "")
-                        for origin in version.origins)):
-            candidates.append(version)
-    if candidates:
-        version = max(candidates, key=lambda version: version.policy_priority)
-        print(name, version.version, version.architecture, sep="\t")
-PY
+    /usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" repo-candidates "$@"
 }
 
 function apt_repo_select_packages() (
-    local recipe="$1" manifest uri name label row version arch spec selection status actual temporary
+    local recipe="$1" manifest uri name label row version arch spec interaction
     shift
-    local -a available=() selected=() targets=() confirmation=() requested=("$@")
+    local -a available=() targets=() verification=() requested=("$@")
     local -A offered=() versions=() architectures=() seen=()
     local package_pattern='^[a-z0-9][a-z0-9+.-]+$'
     local version_pattern='^[0-9][a-zA-Z0-9:.+~_-]*$' arch_pattern='^[a-z0-9][a-z0-9-]*$'
@@ -218,7 +163,7 @@ function apt_repo_select_packages() (
             fi
         done
         available=("${requested[@]}")
-    elif [[ ${DISABLE_PROMPTS:-no} == yes || ! -t 0 ]]; then
+    elif [[ ${DISABLE_PROMPTS:-no} == yes ]] || ! declare -F choose_apt_repo_packages >/dev/null; then
         printf $"Select packages later with debstall --repo-packages %s [package ...]."$'\n' "$recipe"
         if (("${#available[@]}" > 0)); then
             printf $"Packages offered by the recipe: %s"$'\n' "${available[*]}"
@@ -226,7 +171,7 @@ function apt_repo_select_packages() (
         return 0
     fi
 
-    apt-get -o APT::Update::Error-Mode=any update || return 1
+    refresh_apt_indexes || return 1
     row="$(apt_repo_candidates "$uri" "${available[@]}")" || return 1
     available=()
     while IFS=$'\t' read -r name version arch; do
@@ -240,38 +185,7 @@ function apt_repo_select_packages() (
         architectures[$name]="$arch"
     done <<< "$row"
     if (("${#requested[@]}" == 0)); then
-        if (("${#available[@]}" == 0)); then
-            printf $"No compatible packages available from %s."$'\n' "$recipe"
-            return 0
-        fi
-        local menu_bold='' menu_choice='' menu_default='' menu_reset=''
-        if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
-            menu_bold="${BOLD:-}" menu_choice="${BICyan:-}"
-            menu_default="${BIRed:-}" menu_reset="${NC:-}"
-        fi
-        printf -v label '%b%s%b' "$menu_bold" "$recipe" "$menu_reset"
-        printf $"Packages from %s"$'\n' "$label"
-        printf '  %b0%b  %s\n' "$menu_default" "$menu_reset" $"Keep only the APT repository"
-        for selection in "${!available[@]}"; do
-            name="${available[selection]}"
-            label="${offered[$name]}"
-            if [[ -n $label ]]; then
-                label="$(gettext -- "$label")"
-            fi
-            printf '  %b%d%b  %b%s%b (%s)%s\n' \
-                "$menu_choice" "$((selection + 1))" "$menu_reset" \
-                "$menu_bold" "$name" "$menu_reset" "${versions[$name]}" "${label:+ — $label}"
-        done
-        printf '%b%s%b' "$menu_bold" $"Choose package numbers separated by spaces [0]: " "$menu_reset"
-        read -ra selected || return 0
-        [[ ${selected[*]} != 0 ]] || return 0
-        for selection in "${selected[@]}"; do
-            if [[ ! $selection =~ ^[1-9][0-9]{0,5}$ ]] || ((selection > ${#available[@]})); then
-                printf $"Invalid package selection: %s"$'\n' "$selection" >&2
-                return 1
-            fi
-            requested+=("${available[selection - 1]}")
-        done
+        choose_apt_repo_packages "$recipe" available offered versions requested || return 1
     fi
     for name in "${requested[@]}"; do
         if [[ ! $name =~ $package_pattern || ! ${versions[$name]+yes} ]]; then
@@ -288,29 +202,17 @@ function apt_repo_select_packages() (
         spec="$name"
         [[ ${architectures[$name]} == all ]] || spec+=":${architectures[$name]}"
         targets+=("$spec=${versions[$name]}")
+        verification+=("$name:${architectures[$name]}=${versions[$name]}")
     done
     (("${#targets[@]}" > 0)) || return 0
 
-    [[ ${DISABLE_PROMPTS:-no} != yes ]] || confirmation=(-y)
-    apt-get -s --no-remove --reinstall install "${targets[@]}" || return 1
-    apt-get "${confirmation[@]}" --no-remove --reinstall install "${targets[@]}" || return 1
+    interaction=interactive
+    [[ ${DISABLE_PROMPTS:-no} != yes ]] || interaction=automatic
+    python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" apply "$interaction" strict -- \
+        --no-remove --reinstall install "${targets[@]}" || return 1
 
-    install -d "$METADIR" || return 1
-    for name in "${!seen[@]}"; do
-        spec="$name"
-        [[ ${architectures[$name]} == all ]] || spec+=":${architectures[$name]}"
-        row="$(dpkg-query -W -f='${db:Status-Status}\t${Version}\t${Architecture}\n' "$spec")" || return 1
-        IFS=$'\t' read -r status actual arch <<< "$row"
-        if [[ $status != installed || $actual != "${versions[$name]}" || $arch != "${architectures[$name]}" ]]; then
-            printf $"Could not confirm installation of %s=%s."$'\n' "$name" "${versions[$name]}" >&2
-            return 1
-        fi
-        temporary="$(mktemp "$METADIR/.debstall.XXXXXXXX")" || return 1
-        if ! { printf '_name="%s"\n_pkgbase="%s"\n_gives="%s"\n_version="%s"\n_apt_repo_arch="%s"\n_apt_repo_uri="%s"\n' \
-            "$name" "$recipe" "$name" "$actual" "$arch" "$uri" > "$temporary" &&
-            chmod 644 "$temporary" && mv -fT -- "$temporary" "$METADIR/$name"; }; then
-            rm -f -- "$temporary"
-            return 1
-        fi
-    done
+    local -a privilege=()
+    ((EUID == 0)) || privilege=(sudo)
+    "${privilege[@]}" /usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" record-group \
+        "$METADIR" repo "$recipe" "$uri" "${verification[@]}"
 )

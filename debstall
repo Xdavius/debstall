@@ -23,7 +23,7 @@
 # along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 # Debstall version
-version_number="7.3.2"
+version_number="7.4.0"
 version_name="Viridian"
 declare -A version_color=([r]="0" [g]="230" [b]="175")
 
@@ -37,35 +37,41 @@ for option in BUILD_CORES DOWNLOADER EDITOR PAYLOAD SUPPRESS_SOLUTIONS TMPDIR VE
 done
 unset option previous_option current_option
 
-# Configuration
-export METADIR="/var/lib/debstall/metadata"
-export LOGDIR="/var/log/debstall/error_log"
-printf -v LOGFILE "${LOGDIR}/%(%F_%T)T.log"
-export LOGFILE
-export PACTMP="${DEBSTALL_TMPDIR:-/tmp}"
-export PACDIR="${PACTMP}/debstall-work"
-export SCRIPTDIR="/usr/share/debstall"
+SCRIPTDIR=/usr/share/debstall
+
+if [[ ${1:-} == --json ]]; then
+    if (($# != 1)); then
+        printf 'Usage: debstall --json\n' >&2
+        exit 1
+    fi
+    client_path="$(realpath -- "${BASH_SOURCE[0]}")" || exit 1
+    engine=/usr/bin/debstall-engine
+    if [[ -r "${client_path%/*}/bin/debstall-engine" ]]; then
+        engine="${client_path%/*}/bin/debstall-engine"
+    fi
+    exec /usr/bin/python3 -IB "$engine"
+fi
 
 # Dispatch clean builds before the regular client checks the local APT state.
 if [[ ${1:-} == --clean-build ]]; then
-    shift
     client_path="$(realpath -- "${BASH_SOURCE[0]}")" || exit 1
-    clean_build_scripts="$SCRIPTDIR/scripts"
-    if [[ -f "${client_path%/*}/misc/scripts/clean-build.sh" ]]; then
-        clean_build_scripts="${client_path%/*}/misc/scripts"
+    engine=/usr/bin/debstall-engine
+    if [[ -r "${client_path%/*}/bin/debstall-engine" ]]; then
+        engine="${client_path%/*}/bin/debstall-engine"
     fi
-    exec bash "$clean_build_scripts/clean-build.sh" "$client_path" "$@"
+    exec /usr/bin/python3 -IB "$engine" "$@"
 fi
-export STAGEDIR="/usr/src/debstall"
-export TEXTDOMAIN="debstall"
-export TEXTDOMAINDIR="/usr/share/locale"
-
+export TEXTDOMAIN=debstall
+export TEXTDOMAINDIR=/usr/share/locale
 export DEBSTALL_USER=$(logname 2> /dev/null || echo "${SUDO_USER:-${USER:-$(whoami)}}")
 
 # (( )) doesn't like uninitialized vars
 export DEBSTALL_INSTALL=1
 
 DEBSTALL_DEBUG=0
+DEBSTALL_VERBOSE="${DEBSTALL_VERBOSE:-true}"
+DISABLE_PROMPTS="${DISABLE_PROMPTS:-no}"
+KEEP= NOCHECK= NOSANDBOX=
 if [[ "${1}" == "-x" || "${1}" == "--debug" ]]; then
     if [[ -n ${DEBSTALL_XTRACELOG} && -n ${DEBSTALL_XTRACEFD} ]]; then
         if ! [[ ${DEBSTALL_XTRACEFD} =~ ^[0-9]+$ ]]; then
@@ -97,84 +103,14 @@ export DEBSTALL_DEBUG
 # declare verbose debug output
 declare -gx PS4=$'\E[0;10m\E[1m\033[1;31m\033[1;37m[\033[1;35m${BASH_SOURCE[0]##*/}:\033[1;34m${FUNCNAME[0]:-NOFUNC}():\033[1;33m${LINENO}\033[1;37m] - \033[1;33mDEBUG: \E[0;10m'
 
-function def_colors() {
-    # Colors
-    export BOLD='\033[1m'
-    export NC='\033[0m'
-    # Courtesy of https://stackoverflow.com/a/28938235/13449010
-
-    if [[ -z $NO_COLOR ]]; then
-        # Regular Colors
-        export BLACK='\033[0;30m'  # Black
-        export RED='\033[0;31m'    # Red
-        export GREEN='\033[0;32m'  # Green
-        export YELLOW='\033[0;33m' # Yellow
-        export BLUE='\033[0;34m'   # Blue
-        export PURPLE='\033[0;35m' # Purple
-        export CYAN='\033[0;36m'   # Cyan
-        export WHITE='\033[0;37m'  # White
-
-        # Bold
-        export BBlack='\033[1;30m'  # Black
-        export BRed='\033[1;31m'    # Red
-        export BGreen='\033[1;32m'  # Green
-        export BYellow='\033[1;33m' # Yellow
-        export BBlue='\033[1;34m'   # Blue
-        export BPurple='\033[1;35m' # Purple
-        export BCyan='\033[1;36m'   # Cyan
-        export BWhite='\033[1;37m'  # White
-
-        # Underline
-        export UBlack='\033[4;30m'  # Black
-        export URed='\033[4;31m'    # Red
-        export UGreen='\033[4;32m'  # Green
-        export UYellow='\033[4;33m' # Yellow
-        export UBlue='\033[4;34m'   # Blue
-        export UPurple='\033[4;35m' # Purple
-        export UCyan='\033[4;36m'   # Cyan
-        export UWhite='\033[4;37m'  # White
-
-        # Background
-        export On_Black='\033[40m'  # Black
-        export On_Red='\033[41m'    # Red
-        export On_Green='\033[42m'  # Green
-        export On_Yellow='\033[43m' # Yellow
-        export On_Blue='\033[44m'   # Blue
-        export On_Purple='\033[45m' # Purple
-        export On_Cyan='\033[46m'   # Cyan
-        export On_White='\033[47m'  # White
-
-        # High Intensity
-        export IBlack='\033[0;90m'  # Black
-        export IRed='\033[0;91m'    # Red
-        export IGreen='\033[0;92m'  # Green
-        export IYellow='\033[0;93m' # Yellow
-        export IBlue='\033[0;94m'   # Blue
-        export IPurple='\033[0;95m' # Purple
-        export ICyan='\033[0;96m'   # Cyan
-        export IWhite='\033[0;97m'  # White
-
-        # Bold High Intensity
-        export BIBlack='\033[1;90m'  # Black
-        export BIRed='\033[1;91m'    # Red
-        export BIGreen='\033[1;92m'  # Green
-        export BIYellow='\033[1;93m' # Yellow
-        export BIBlue='\033[1;94m'   # Blue
-        export BIPurple='\033[1;95m' # Purple
-        export BICyan='\033[1;96m'   # Cyan
-        export BIWhite='\033[1;97m'  # White
-
-        # High Intensity backgrounds
-        export On_IBlack='\033[0;100m'  # Black
-        export On_IRed='\033[0;101m'    # Red
-        export On_IGreen='\033[0;102m'  # Green
-        export On_IYellow='\033[0;103m' # Yellow
-        export On_IBlue='\033[0;104m'   # Blue
-        export On_IPurple='\033[0;105m' # Purple
-        export On_ICyan='\033[0;106m'   # Cyan
-        export On_IWhite='\033[0;107m'  # White
-    fi
-}
+report_script="$SCRIPTDIR/scripts/report.sh"
+if [[ ! -r $report_script ]]; then
+    report_script="$(realpath -- "${BASH_SOURCE[0]}")" || exit 1
+    report_script="${report_script%/*}/misc/scripts/report.sh"
+fi
+# shellcheck source=./misc/scripts/report.sh
+source "$report_script" || exit 1
+unset report_script
 def_colors
 
 # Pac-roll
@@ -212,523 +148,6 @@ pac_body="
 ⠀⠈⠋⠛⠛⠛⢻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣻⣏⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡀⠀⠀⠀⠀⠀
 ⠀⠀⠀⠀⠀⠀⣾⣿⣿⣿⣿⣿⣿⣿⣿⡟⠉⠉⠉⠉⠉⢻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⡀"
 
-# fancy_message allows visually appealing output.
-# Source the code block and run:
-#
-# `fancy_message {info,warn,error,sub} "What you want to say"`
-function fancy_message() {
-    local MESSAGE_TYPE="${1}" MESSAGE="${2}" FANCYTEXT
-    shift 2
-    local PRINTARGS=("${@}")
-    case ${MESSAGE_TYPE} in
-        info) FANCYTEXT="[${BGreen}+${NC}] ${BOLD}INFO${NC}:" ;;
-        warn) FANCYTEXT="[${BYellow}*${NC}] ${BOLD}WARNING${NC}:" ;;
-        error) FANCYTEXT="[${BRed}!${NC}] ${BOLD}ERROR${NC}:" ;;
-        sub) FANCYTEXT="\t[${BBlue}>${NC}]" ;;
-        *) FANCYTEXT="[${BOLD}?${NC}] ${BOLD}UNKNOWN${NC}:" ;;
-    esac
-    case ${MESSAGE_TYPE} in
-        info|sub) printf "${FANCYTEXT} ${MESSAGE}\n" "${PRINTARGS[@]}" ;;
-        *) printf "${FANCYTEXT} ${MESSAGE}\n" "${PRINTARGS[@]}" >&2 ;;
-    esac
-}
-
-function decl_scriptvars() {
-    local _distros _vars _archs _sums distros \
-        vars="source depends makedepends optdepends pacdeps checkdepends provides conflicts breaks replaces enhances recommends suggests makeconflicts checkconflicts" \
-        archs="amd64 x86_64 arm64 aarch64 armel arm armhf armv7h i386 i686 ppc64el riscv64 s390x" \
-        sums="b2 sha512 sha384 sha256 sha224 sha1 md5"
-    recipe_vars=(pkgbase pkgname multiarch autodepends coinstallable private_libdirs repology pkgver git_pkgver epoch source_url source depends makedepends checkdepends conflicts
-        breaks replaces gives pkgdesc hash optdepends arch maintainer pacdeps NOBUILDDEP provides incompatible
-        compatible srcdir url backup pkgrel mask pac_functions pac_func_arr repo priority noextract nosubmodules license
-        bwrapenv safeenv external_connection enhances recommends suggests custom_fields makeconflicts checkconflicts bugs limit_kver
-        apt_repo_url apt_repo_key apt_repo_suite apt_repo_components apt_repo_packages)
-    mapfile -t distros < <(awk -F ',' -v current_date="$(date +'%Y-%m-%d')" '
-      BEGIN {
-        is_first = 1
-      }
-      $3 == "series" {
-        if (is_first) {
-          print "ubuntu"
-          is_first = 0
-        } else {
-          print "devel\ndebian"
-        }
-        next
-      }
-      NR > 1 && (($6 > current_date) || ($7 > current_date) || ($6 == "")) &&
-      ($4 <= current_date) && $3 != "experimental" && $3 != "rc-buggy" {
-        print $3
-      }' /usr/share/distro-info/{ubuntu,debian}.csv)
-    export DEBSTALL_KNOWN_DISTROS=("${distros[@]}")
-    eval "DEBSTALL_KNOWN_ARCH=(${archs}) DEBSTALL_KNOWN_SUMS=(${sums})"
-    distros="${distros[*]}"
-    _distros="{${distros// /,}}" _vars="{${vars// /,}}" _archs="{${archs// /,}}" _sums="{${sums// /,}}"
-    eval "recipe_vars+=(${_vars}_${_distros} ${_vars}_${_archs} ${_vars}_${_distros}_${_archs} ${_sums}sums ${_sums}sums_${_distros} ${_sums}sums_${_archs} ${_sums}sums_${_distros}_${_archs} gives_${_distros} gives_${_archs} gives_${_distros}_${_archs})"
-}
-decl_scriptvars
-
-function cleanup() {
-    if [[ -n ${PACDIR} ]]; then
-        sudo rm -f "${PACDIR}-srcinfo-access-"*
-        if [[ -n ${KEEP} && -n ${pacname} ]]; then
-            sudo rm -rf "${PACDIR}-keep/${pacname}"
-            mkdir -p "${PACDIR}-keep/${pacname}"
-            #shellcheck disable=SC2153
-            sudo mv "${PACDIR}/${PACKAGE}.pacscript" "${PACDIR}-keep/${pacname}"
-            sudo mv "${PACDIR}/${PACKAGE}.SRCINFO" "${PACDIR}-keep/${pacname}/.SRCINFO"
-            sudo mv "${PACDIR}/${pacname}~${pkgver}" "${PACDIR}-keep/${pacname}"
-        fi
-        if [[ -n ${pacname} ]]; then
-            if [[ -f "${PACDIR}-pacdeps-${pacname}" ]]; then
-                sudo rm -rf "${PACDIR}-pacdeps-${pacname}"
-            else
-                sudo rm -rf "${PACDIR}/"*
-            fi
-            sudo rm -rf "${STAGEDIR:-/usr/src/debstall}/${pacname}"
-            for i in "deps" "gives" "missing-deps" "not-satisfied-deps" "suggested-optdeps" "missing-optdeps" "not-satisfied-optdeps" "already-installed-optdeps" "selectopts-optdeps" "needed-builddepends" "missing-builddepends" "unsatisfied-builddepends" "needed-checkdepends" "missing-checkdepends" "unsatisfied-checkdepends"; do
-                if [[ -f "${PACDIR}-${i}-${pacname}" ]]; then
-                    sudo rm -rf "${PACDIR}-${i}-${pacname}"
-                fi
-            done
-        fi
-        [[ -n ${pkgbase} ]] && sudo rm -rf "${PACDIR}-selectopts-pkgbase-${pkgbase}" "${PACDIR}-no-download-${pkgbase}"
-        # shellcheck disable=SC2153
-        [[ -n ${STAGEDIR} && -n ${PACKAGE} ]] && sudo rm -rf "${STAGEDIR}/${pacname:-$PACKAGE}"*
-        [[ -n ${pacfile} ]] && sudo rm -f "${pacfile}"
-        [[ -n ${srcinfile} ]] && sudo rm -f "${srcinfile}"
-        [[ -n ${bwrapenv} ]] && sudo rm -f "${bwrapenv}"
-        [[ -n ${safeenv} ]] && sudo rm -f "${safeenv}"
-    fi
-    local compg
-    mapfile -t compg < <(compgen -v "srcinfo_")
-    unset "${recipe_vars[@]}" "${compg[@]}" srcinfo_access globase global 2> /dev/null
-    unset -f pre_install pre_upgrade pre_remove post_install post_upgrade post_remove prepare build check package 2> /dev/null
-}
-
-function stacktrace() {
-    local catch=$?
-    if ((catch!=0)) && ! ${ignore_stack}; then
-        local i stack_size=${#FUNCNAME[@]} func linen src trace stack_color color_idx \
-            colors=(196 197 198 199 200 201 165 129 93 57 21 27 33 39 45 51 50 49 48 47 46 82 118 154 190 226 220 214 208 202)
-        echo -e "[${BRed}!${NC}] ${BOLD}ERROR${NC}: Stacktrace (most recent call last)" >&2
-        for ((i = stack_size - 1; i >= 1; i--)); do
-            color_idx=$(( (stack_size - 1 - i) % ${#colors[@]} ))
-            stack_color="\033[38;5;${colors[color_idx]}m"
-            ((i != stack_size - 1)) && func="${FUNCNAME[i - 1]}"
-            [[ -z ${func} ]] && func='MAIN'
-            [[ ${func} == "stacktrace" ]] && { unset func; trace="${RED}TRACEBACK${NC}"; }
-            linen="${BASH_LINENO[i - 1]}"
-            src="${BASH_SOURCE[i]}"
-            [[ -z ${src} ]] && src=non_file_source
-            echo -e " ${stack_color}${func:+├}${trace:+╰}─➤${GREEN}${func}${NC}${trace}${NC}${func:+()}${trace:+:} ${src%/*}/${PURPLE}${src##*/}${NC}:${YELLOW}${linen}${NC}" >&2
-            # shellcheck disable=SC2027
-            echo -e " ${stack_color}${func:+│}${trace:+ }${NC}  ${CYAN}╰───➤${NC} \033[38;5;242m"$(tail -n +"${linen}" "${src}" | head -n1)"${NC}" >&2
-        done
-        fancy_message info $"Cleaning up"
-        cleanup
-        exit 1
-    else
-        export ignore_stack=false
-        return "${catch}"
-    fi
-}
-{ export ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-
-# This is the ask function. You can source this code block and then run something like:
-# ask "Do you like the color blue? " Y
-# if ((answer == 1)); then
-#   echo "You like blue"
-# else
-#   echo "You don't like blue"
-# fi
-#
-# Y=1 and N=0
-# You can specify {Y,N} or leave it out to prevent entering the default but this is not allowed in Debstall because of the -P flag which gives unattended install
-function ask() {
-    # stacktrace can't handle whatever sorcery happens with 'echo N | debstall'
-    local prompt default reply template="${1}"
-    shift 1
-    # shellcheck disable=SC2124
-    local yn="${@: -1}"
-    local rest=("${@:1:$(($# - 1))}")
-
-    if [[ ${yn} == 'Y' ]]; then
-        prompt="${BIGreen}Y${NC}/${RED}n${NC}"
-        default='Y'
-    elif [[ ${yn} == 'N' ]]; then
-        prompt="${GREEN}y${NC}/${BIRed}N${NC}"
-        default='N'
-    else
-        prompt="${GREEN}y${NC}/${RED}n${NC}"
-    fi
-
-    # Ask the question (not using "read -p" as it uses stderr not stdout)
-    printf "${template} [$prompt] " "${rest[@]}"
-
-    if [[ ${DISABLE_PROMPTS:-z} == "z" ]]; then
-        export DISABLE_PROMPTS="no"
-    fi
-
-    if [[ $DISABLE_PROMPTS == "no" ]]; then
-        read -r reply <&0
-        # Detect if script is running non-interactively
-        # Which implies that the input is being piped into the script
-        if [[ $NON_INTERACTIVE ]]; then
-            if [[ -z $reply ]]; then
-                echo -n "$default"
-            fi
-            echo "$reply"
-        fi
-    else
-        echo "$default"
-        reply=$default
-    fi
-
-    # Default?
-    if [[ -z $reply ]]; then
-        reply=$default
-    fi
-
-    while :; do
-        # Check if the reply is valid
-        case "$reply" in
-            Y* | y*)
-                export answer=1
-                break
-                ;;
-            N* | n*)
-                export answer=0
-                break
-                ;;
-            *)
-                printf "${template} [$prompt] " "${rest[@]}"
-                read -r reply < /dev/tty
-                ;;
-        esac
-    done
-}
-
-# Used for providing possible solutions to errors
-# The following color codes are used for specific scenarios
-#   UGreen: files/URLS
-#   UCyan: commands to run
-#   UPurple: text
-# Make sure to quote ('') commands and files/URLS
-function suggested_solution() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    if [[ -z $DEBSTALL_SUPPRESS_SOLUTIONS ]]; then
-        local inputs=("${@}") input text args first=true
-        printf "%b %s:\n" "[${BOLD}${BPurple}⠿${NC}]" $"Suggested solution(s)"
-        for input in "${inputs[@]}"; do
-            if [[ "${input}" == "--" ]]; then
-                if [[ -n "${text}" ]]; then
-                    printf "%b ${text}\n" "    ${BOLD}|${NC}" "${args[@]}"
-                fi
-                first=true
-                unset text args
-                continue
-            fi
-            if ${first}; then
-                text="${input}"
-                first=false
-            else
-                args+=("${input}")
-            fi
-        done
-        if [[ -n "${text}" ]]; then
-            printf "%b ${text}\n" "    ${BOLD}|${NC}" "${args[@]}"
-        fi
-    fi
-}
-
-function check_url() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    if [[ ${1} == "file://"* ]]; then
-        if ! [[ -f ${1/"file://"/} ]]; then
-            { ignore_stack=true; return 1; }
-        fi
-    else
-        local http_code="$(curl --location -o /dev/null -s --head --write-out '%{http_code}\n' -- "${1}")"
-        case "${http_code}" in
-            000)
-                if [[ ${1} == *"packagelist" ]]; then
-                    fancy_message error $"Packagelist not found"
-                    suggested_solution $"Confirm that '%b' exists" "${UGreen}$1${NC}"
-                else
-                    fancy_message error $"Failed to download file, check your connection"
-                fi
-                error_log 1 "get ${PACKAGE} pacscript"
-                { ignore_stack=true; return 1; }
-                ;;
-            404)
-                fancy_message error $"The URL cannot be found"
-                suggested_solution $"Confirm that '%b' exists" "${UGreen}$1${NC}"
-                { ignore_stack=true; return 1; }
-                ;;
-            200 | 301 | 302)
-                return 0
-                ;;
-            *)
-                fancy_message error $"Failed with http code %s" "${http_code}"
-                suggested_solution $"Confirm that '%b' is accessible" "${UGreen}$1${NC}"
-                { ignore_stack=true; return 1; }
-                ;;
-        esac
-    fi
-}
-
-# Checks if a command is available.
-# Plain "command -v" succeeds if the argument is in PATH, even if not executable.
-function has_command() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    if [[ -x $(command -v "$1" 2> /dev/null) ]]; then
-        return 0
-    else
-        { ignore_stack=true; return 1; }
-    fi
-}
-
-# use axel if available
-function download() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local src="$1" out="${2:-${src##*/}}"
-    if [[ $DEBSTALL_DOWNLOADER != "payload" ]]; then
-        sudo rm -f "${out:?}"
-    fi
-    if [[ -z $DEBSTALL_DOWNLOADER || -f "${PACDIR}-pacdeps-$PACKAGE" ]]; then
-        if has_command axel; then
-            DEBSTALL_DOWNLOADER=axel
-        elif has_command wget; then
-            DEBSTALL_DOWNLOADER=wget
-        else
-            DEBSTALL_DOWNLOADER=curl
-        fi
-    fi
-    ${DEBSTALL_VERBOSE} && [[ ${DEBSTALL_DOWNLOADER} != "verbose-"* ]] && DEBSTALL_DOWNLOADER="verbose-${DEBSTALL_DOWNLOADER}"
-
-    case "$DEBSTALL_DOWNLOADER" in
-        verbose-axel)
-            axel -ao "$out" "$src" || { ignore_stack=true; return 1; }
-            ;;
-        axel)
-            axel -a -q -o "$out" "$src" || { ignore_stack=true; return 1; }
-            ;;
-        verbose-curl)
-            curl -L -# -o "$out" "$src" || { ignore_stack=true; return 1; }
-            ;;
-        curl)
-            curl -sSL -o "$out" "$src" || { ignore_stack=true; return 1; }
-            ;;
-        verbose-wget)
-            wget -q --show-progress --progress=bar:force -O "$out" -- "$src" 2>&1 || { ignore_stack=true; return 1; }
-            ;;
-        payload) ;;
-        wget | *)
-            wget -q -O "$out" -- "$src" 2>&1 || { ignore_stack=true; return 1; }
-            ;;
-    esac
-}
-
-# source this code block and run like so:
-#   $ select_options "My message I want to send" "${#array[@]}" "message"
-# This will then output the options given by the user to ${PACDIR}-selectopts-${varname}-${pacname}, which you can then turn into another array
-function select_options() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local message="${1}" length="${2}" varname="${3}" optname="${pkgbase:-${pacname}}"
-    rm -f "${PACDIR}-selectopts-${varname}-${optname}"
-    if ((length >= 6)); then
-        echo -ne "${message} [${BOLD}1-$length${NC} or ${BIGreen}Y${NC}] "
-    else
-        echo -ne "${message} [${BOLD}$(seq -s ' ' 1 "$length")${NC} or ${BIGreen}Y${NC}] "
-    fi
-    if [[ $DISABLE_PROMPTS == "no" ]]; then
-        read -ra input <&0
-        if [[ $NON_INTERACTIVE ]]; then
-            if [[ -z $input ]]; then
-                echo "Y"
-            fi
-            echo "$input"
-        fi
-    else
-        echo "Y"
-        input="Y"
-    fi
-    if [[ -z $input ]] || [[ $input =~ ^[Yy]$ ]]; then
-        seq -s ' ' 1 "$length" | tee "${PACDIR}-selectopts-${varname}-${optname}" > /dev/null
-    elif ((input == 0)) || [[ $input =~ ^[Nn]$ ]]; then
-        echo "n" | tee "${PACDIR}-selectopts-${varname}-${optname}" > /dev/null
-    elif ! [[ $input =~ [a-zA-Z]+ ]] || [[ $input =~ ^[0-9]+$ ]]; then
-        for i in "${input[@]}"; do
-            unset split_arr
-            local out split_arr
-            if [[ $i =~ [0-9]+-[0-9]+ ]] || [[ $i =~ [0-9]+..[0-9]+ ]]; then
-                case "$i" in
-                    *-*)
-                        for line in ${i//-/ }; do
-                            split_arr+=("$line")
-                        done
-                        if ((${split_arr[0]} > ${split_arr[-1]} || ${split_arr[0]} == ${split_arr[-1]})); then select_options "$message" "$length" "$varname"; fi
-                        ;;
-                    *..*)
-                        for line in ${i//../ }; do
-                            split_arr+=("$line")
-                        done
-                        if ((${split_arr[0]} > ${split_arr[-1]} || ${split_arr[0]} == ${split_arr[-1]})); then select_options "$message" "$length" "$varname"; fi
-                        ;;
-                    *)
-                        select_options "$message" "$length" "$varname"
-                        ;;
-                esac
-                mapfile -t -O"${#out[@]}" out < <(seq "${split_arr[0]}" "${split_arr[1]}")
-                continue
-            else
-                out+=("$i")
-            fi
-        done
-        echo "${out[@]}" | tee "${PACDIR}-selectopts-${varname}-${optname}" > /dev/null
-    else
-        select_options "$message" "$length" "$varname"
-    fi
-}
-
-# Return 0 if exists, 1 if not
-function is_package_installed() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local input="${1}"
-    while read -r line; do
-        if [[ ${line} == "${input}" ]]; then
-            return 0
-        fi
-    done < <(debstall -L)
-    { ignore_stack=true; return 1; }
-}
-
-# Returns 0 if exists, 1 if not
-function is_apt_package_installed() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local precheck="${1}" status pkg_split
-    # break out into ([0]=name [1]=compare [2]=version) if constraints present
-    case "${precheck}" in
-        *"<="*) pkg_split=("${precheck%%<=*}" "le" "${precheck##*<=}") ;;
-        *">="*) pkg_split=("${precheck%%>=*}" "ge" "${precheck##*>=}") ;;
-        *"="*) pkg_split=("${precheck%%=*}" "eq" "${precheck##*=}") ;;
-        *"<"*) pkg_split=("${precheck%%<*}" "lt" "${precheck##*<}") ;;
-        *">"*) pkg_split=("${precheck%%>*}" "gt" "${precheck##*>}") ;;
-        *) pkg_split=("${precheck}") ;;
-    esac
-    # record ([0]=installed [1]=version) if present
-    mapfile -t status < <(dpkg-query -W --showformat='${db:Status-Status}\n${Version}' "${pkg_split[0]}" 2> /dev/null)
-    if [[ ${status[0]} == "installed" ]]; then
-        if [[ -n "${pkg_split[1]}" ]]; then
-            if ! dpkg --compare-versions "${status[1]}" "${pkg_split[1]}" "${pkg_split[2]}"; then
-                { ignore_stack=true; return 1; }
-            fi
-        fi
-        return 0
-    else
-        { ignore_stack=true; return 1; }
-    fi
-}
-
-function is_array() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    if [[ ${!1@a} == *a* ]]; then
-        return 0
-    else
-        { ignore_stack=true; return 1; }
-    fi
-}
-
-function is_function() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    if declare -F "${1}" &> /dev/null; then
-        return 0
-    else
-        { ignore_stack=true; return 1; }
-    fi
-}
-
-function array.contains() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local check
-    local -n arra="${1:?No array passed to array.contains}"
-    local input="${2:?No input given to array.contains}"
-    for check in "${arra[@]}"; do
-        if [[ ${check} == "${input}" ]]; then
-            return 0
-        fi
-    done
-    { ignore_stack=true; return 1; }
-}
-
-function getMasks() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local pkgs pkg
-    local -n masks="${1}"
-    mapfile -t pkgs < <(debstall -L 2> /dev/null)
-    if ((${#pkgs[@]} == 0)); then
-        return 0
-    fi
-    for pkg in "${pkgs[@]}"; do
-        source "${METADIR}/${pkg}"
-        if [[ -n ${_mask[*]} ]]; then
-            masks+=("${_mask[@]}")
-        fi
-        unset _pacstall_depends _pacdeps _name _version _install_date _date _homepage _gives _remoterepo _remotebranch _mask _upgrade 2> /dev/null
-    done
-}
-
-function getMasks_offending_pkg() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local the_name="${1}" pkgs
-    mapfile -t pkgs < <(debstall -L)
-    if ((${#pkgs[@]} == 0)); then
-        return 0
-    fi
-    for pkg in "${pkgs[@]}"; do
-        source "${METADIR}/${pkg}"
-        if [[ -n ${_mask[*]} ]]; then
-            if array.contains _mask "${the_name}"; then
-                echo "${pkg}"
-                return 0
-            fi
-        fi
-        unset _pacstall_depends _pacdeps _name _version _install_date _date _homepage _gives _remoterepo _remotebranch _mask _upgrade 2> /dev/null
-    done
-    { ignore_stack=true; return 1; }
-}
-
-function apt_update() {
-    # run sudo apt update if it's been more than a week
-    eval "$(apt-config shell State Dir::State)"
-    eval "$(apt-config shell List Dir::State::Lists)"
-    [[ -z "$(find -H "/${State}/${List}" -maxdepth 0 -mtime -7)" ]] && sudo apt-get update -qq --allow-releaseinfo-change
-    unset State List
-}
-
-# shellcheck source=./misc/scripts/error-log.sh
-source "$SCRIPTDIR/scripts/error-log.sh"
-# shellcheck source=./misc/scripts/bwrap.sh
-source "$SCRIPTDIR/scripts/bwrap.sh"
-
-if ! $(cd "${PACTMP}" 2> /dev/null); then
-    error_log 1 "init main"
-    fancy_message error $"Could not enter into %s" "${PACTMP}"
-    exit 1
-fi
-
-if [[ -f "${PACDIR}" ]]; then
-    rm -f "${PACDIR}"
-fi
-
-if [[ ! -t 0 ]]; then
-    NON_INTERACTIVE=true
-    if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 ]]; then
-        fancy_message warn $"Reading input from pipe"
-    fi
-fi
-
 # Separate grouped short options
 argument_list=()
 
@@ -738,7 +157,7 @@ for i in "${@}"; do
     # Just add argument if doesn't start with exactly one hyphen.
     if ! [[ ${i} =~ ^-[^-] ]]; then
         # if argument is '-B', '-P', '-K' or '-Nc', add to beginning of argument list.
-        if [[ ${i} == --@(build|disable-prompts|keep|nocheck|quiet|nosandbox) ]]; then
+        if [[ ${i} == --@(build|build-only|disable-prompts|keep|nocheck|quiet|nosandbox) ]]; then
             argument_list=("${i}" "${argument_list[@]}")
         else
             argument_list+=("${i}")
@@ -799,66 +218,13 @@ fi
 
 unset short_commands long_commands commands matches arguments_list unique_arguments_list hashed_arguments
 
-function lock() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    # Total number of options flags, increase when needed
-    local option_flags=5
-    local ignore_short="-S -D -A -Rr -V -L -T -Sd -Si -Ci -h"
-    local ignore_long="--search --download --add-repo --remove-repo --version --tree --search-description --search-info --cache-info --help"
-    local ignore="$ignore_short $ignore_long"
-
-    local valid
-    local -a instances
-
-    ((EUID != 0)) && { ignore_stack=true; return 1; }
-    # Each clean build has its own rootfs and APT state, but may share /proc.
-    [[ ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 ]] || { ignore_stack=true; return 1; }
-
-    for ((i = 1; i <= option_flags + 1; i++)); do
-        if [[ $ignore =~ (^|[[:space:]])"${!i}"($|[[:space:]]) ]]; then
-            { ignore_stack=true; return 1; }
-        fi
-        j=$((i + 1))
-        if [[ -f "${PACDIR}-pacdeps-${!j%%@*}" ]]; then
-            { ignore_stack=true; return 1; }
-        fi
-    done
-
-    if [[ -f "$SCRIPTDIR/repo/debstallrepo.debstall-qa.bak" ]] || [[ $DEBSTALL_ELEVATED ]]; then
-        valid=2
-        [[ -f "$SCRIPTDIR/repo/debstallrepo.debstall-qa.bak" ]] && [[ $DEBSTALL_ELEVATED ]] && valid=3
-        mapfile -t instances < <(pidof -o %PPID -x "$0" -d $'\n')
-        if (( ${#instances[@]} < valid )); then
-            { ignore_stack=true; return 1; }
-        fi
-        return 0
-    fi
-
-    pidof -q -o %PPID -x "$0" && return 0 || { ignore_stack=true; return 1; }
-}
-
-while lock $@; do
-    if [[ -z $first ]]; then
-        first=1
-        fancy_message warn $"Debstall is already running another instance"
-    fi
-    sleep 1
-done
-if [[ -n $first ]]; then
-    unset first
-    fancy_message info $"The other instance has finished running, unlocking"
-fi
-
-# don't allow nosandbox to be run with envars
-unset NOSANDBOX
-
 function elevate() {
     if ((EUID != 0)); then
         ((DEBSTALL_DEBUG == 0)) || debug="-x"
         [[ $KEEP ]] && keep="-K"
         ((DEBSTALL_INSTALL == 1)) || build="-B"
         [[ $NOCHECK ]] && nocheck="-Nc"
-        ${DEBSTALL_VERBOSE} || quiet="-Q"
+        [[ $DEBSTALL_VERBOSE != false ]] || quiet="-Q"
         [[ $NOSANDBOX ]] && nosandbox="-Ns"
 
         sudo DEBSTALL_SUPPRESS_SOLUTIONS="$DEBSTALL_SUPPRESS_SOLUTIONS" \
@@ -878,7 +244,7 @@ function elevate() {
     fi
 }
 
-while [[ $1 != "--" ]]; do
+while (($#)); do
     case "$1" in
         -P | --disable-prompts)
             [[ $DEBSTALL_ELEVATED || ${DEBSTALL_IN_CLEAN_BUILD:-} == 1 ]] || fancy_message warn $"Prompts are disabled"
@@ -886,7 +252,7 @@ while [[ $1 != "--" ]]; do
             export DEBIAN_FRONTEND=noninteractive
             ;;
 
-        -B | --build-only)
+        -B | --build | --build-only)
             export PACDEB_DIR="$PWD"
             [[ $DEBSTALL_ELEVATED ]] || fancy_message info $"Package will be built and not installed"
             export DEBSTALL_INSTALL=0
@@ -899,6 +265,7 @@ A recipe-based package manager for Debian.
 
 Commands:
     ${BOLD}--clean-build${NC} [--suite <suite>] [--arch <arch>] [--output <dir>] <recipe.pacscript>
+    ${BOLD}--json${NC}
         Build a local recipe in a clean Debian chroot.
         For Debian source recipes, add --check to resolve build dependencies without compiling the main package.
     ${BOLD}-I${NC}, ${BOLD}--install${NC} <package>
@@ -966,310 +333,6 @@ Helpful links:
             exit 0
             ;;
 
-        --repo-packages)
-            if [[ -z ${2:-} ]] || ((!DEBSTALL_INSTALL)); then
-                printf 'Usage: debstall --repo-packages <recipe-repo> [package ...]\n' >&2
-                exit 1
-            fi
-            elevate "$@"
-            # shellcheck source=./misc/scripts/apt-repo.sh
-            source "$SCRIPTDIR/scripts/apt-repo.sh" || exit 1
-            apt_repo_select_packages "${@:2}"
-            exit $?
-            ;;
-
-        -I | --install)
-            elevate "$@"
-            apt_update
-            build_output="$PWD"
-
-            if [[ -z $2 ]]; then
-                fancy_message error $"You failed to specify a package"
-                exit 1
-            fi
-
-            function trap_ctrlc() {
-                fancy_message warn $"The installation of %s was interrupted, removing files" "${PACKAGE:-package}"
-                rm -rf "${PACDIR:?}"/* # :? makes bash error out in case PACDIR is empty, saving us from yoinking /* directory by mistake
-                exit 2
-            }
-            # Begin trapping
-            trap "trap_ctrlc" 2
-
-            while [[ -n $2 ]]; do
-                unset CHILD PKGPATH
-
-                if [[ $2 == "pac" ]]; then
-                    echo -ne "$pac_text"
-                    echo -e "$pac_body"
-                    echo -e "~ Rick Pacsley ~"
-                    exit 0
-                else
-                    unset pac_body pac_text
-                fi
-                if [[ ${2##*.} == "pacscript" || ${2##*.} == "pacscript:"* ]]; then
-                    if [[ ${2##*.} =~ ^pacscript(:([a-zA-Z0-9_.-]+))$ ]]; then
-                        export CHILD="${BASH_REMATCH[2]/\:/}"
-                        PACKAGE="${2%.pacscript:${CHILD}}"
-                    else
-                        PACKAGE="${2%.pacscript}"
-                    fi
-                    export PACKAGE="${PACKAGE##*/}"
-                    export type="install"
-                    export local="yes"
-                    PKGPATH="${2%/*}"
-                    # Check if we need to cd into the directory first
-                    if [[ $PKGPATH == "." && ! -f "$PACKAGE".pacscript && -d $PACKAGE ]]; then
-                        cd "$PACKAGE"
-                    elif [[ -d $PKGPATH ]]; then
-                        cd "$PKGPATH"
-                    fi
-                    export PKGPATH="${PWD}"
-                    # Check if the file exist
-                    if [[ ! -f "$PACKAGE".pacscript ]]; then
-                        fancy_message error $"%s does not exist" "$2"
-                        shift
-                        continue
-                    fi
-                else
-                    export type="install"
-                    export local="no"
-                    if [[ $2 =~ ^([a-zA-Z0-9_.-]+)(:([a-zA-Z0-9_.-]+))(@(.+))$ ]]; then
-                        PACKAGE="${BASH_REMATCH[1]}:pkgbase"
-                        if [[ ${BASH_REMATCH[2]} == ":"* ]]; then
-                            CHILD="${BASH_REMATCH[2]/\:/}"
-                        else
-                            CHILD="${BASH_REMATCH[3]}"
-                        fi
-                        if [[ ${BASH_REMATCH[3]} =~ '@' ]]; then
-                            PACKAGE+="${BASH_REMATCH[3]}"
-                        elif [[ -n ${BASH_REMATCH[5]} ]]; then
-                            PACKAGE+="@${BASH_REMATCH[5]}"
-                        fi
-                    elif [[ $2 =~ ^([a-zA-Z0-9_.-]+)(@(.+))$ ]]; then
-                        PACKAGE="${2}"
-                    elif [[ ${2} =~ ':' ]]; then
-                        PACKAGE="${2%:*}:pkgbase"
-                        CHILD="${2#*:}"
-                    else
-                        PACKAGE="${2}"
-                    fi
-
-                    [[ ${CHILD} == "pkgbase" ]] && unset CHILD
-                    export PACKAGE CHILD
-                    if [[ -z $PACKAGE ]]; then
-                        fancy_message error $"You failed to specify a package"
-                        exit 1
-                    fi
-
-                    if [[ -n $DEBSTALL_PAYLOAD && ! -f "${PACDIR}-pacdeps-${PACKAGE/:pkgbase/}" ]]; then
-                        export DEBSTALL_DOWNLOADER="payload"
-                        if [[ ! -f $DEBSTALL_PAYLOAD ]]; then
-                            fancy_message error $"Payload not found"
-                            exit 1
-                        fi
-                    fi
-
-                    # Make the directory if not exist
-                    if [[ ! -e "$SCRIPTDIR/repo/" ]]; then
-                        sudo mkdir -p "$SCRIPTDIR/repo"
-                        sudo touch "$SCRIPTDIR/repo/debstallrepo"
-                        debstall -A
-                    fi
-
-                    check_url "https://github.com" 2> /dev/null || check_url "https://gitlab.com" 2> /dev/null || {
-                        fancy_message error $"Could not connect to the internet"
-                        suggested_solution $"Confirm that the URLs '%b' or '%b' are accessible" "${UGreen}https://github.com${NC}" "${UGreen}https://gitlab.com${NC}"
-                        exit 1
-                    }
-
-                    # shellcheck source=./misc/scripts/search.sh
-                    if ! source "$SCRIPTDIR/scripts/search.sh"; then
-                        continue
-                    fi
-                    export PACKAGE="${PACKAGE/:pkgbase/}"
-                    repo.specify "$REPO"
-                    # sanity write
-                    export REPO="${REPO}"
-                    export URL="${REPO}/packages/$PACKAGE/$PACKAGE.pacscript"
-
-                    # shellcheck source=./misc/scripts/get-pacscript.sh
-                    if ! source "$SCRIPTDIR/scripts/get-pacscript.sh"; then
-                        fancy_message error $"Failed to download the %b pacscript" "$GREEN$PACKAGE$NC"
-                        suggested_solution $"Confirm that the package exists by running '%b'" "${UCyan}debstall -S $PACKAGE${NC}" -- $"Check your internet connection"
-                        continue
-                    fi
-                fi
-                selected_package="$PACKAGE"
-                selected_recipe="${PKGPATH:-$PACDIR}/$PACKAGE.pacscript"
-                # shellcheck source=./misc/scripts/source-install.sh
-                source "$SCRIPTDIR/scripts/source-install.sh" || exit 1
-                if recipe_uses_clean_build "$selected_recipe"; then
-                    if [[ -n ${CHILD:-} ]]; then
-                        fancy_message error $"Install the entire clean-build recipe %s" "$PACKAGE"
-                        exit 1
-                    fi
-                    source_repo=''
-                    [[ $local == yes ]] || source_repo="$REPO"
-                    install_debian_source_recipe "$(realpath -- "${BASH_SOURCE[0]}")" \
-                        "$selected_recipe" "$PACKAGE" "$source_repo" "$build_output" || exit 1
-                # shellcheck source=./misc/scripts/package-base.sh
-                elif ! source "$SCRIPTDIR/scripts/package-base.sh"; then
-                    fancy_message error $"Failed to install %b" "$GREEN$PACKAGE$NC"
-                    if ! [[ -f "${PACDIR}-pacdeps-$PACKAGE" ]]; then
-                        sudo rm -rf "${PACDIR:?}"
-                    fi
-                    exit 1
-                fi
-                if ((DEBSTALL_INSTALL)) && [[ $selected_package == *-repo &&
-                    -r "$SCRIPTDIR/apt-repositories/$selected_package.list" ]]; then
-                    # shellcheck source=./misc/scripts/apt-repo.sh
-                    source "$SCRIPTDIR/scripts/apt-repo.sh" || exit 1
-                    apt_repo_select_packages "$selected_package" || exit 1
-                fi
-                shift
-            done
-            exit 0
-            ;;
-
-        -S | --search | -Sd | --search-description)
-            if [[ ${1} == "-Sd" || ${1} == --search-description ]]; then
-                DESCON=true
-            fi
-
-            export SEARCH=$2
-            if [[ -z $SEARCH ]]; then
-                fancy_message error $"You failed to specify a package"
-                exit 1
-            fi
-
-            check_url "https://github.com" 2> /dev/null || check_url "https://gitlab.com" 2> /dev/null || {
-                fancy_message error $"Could not connect to the internet"
-                suggested_solution $"Confirm that the URLs '%b' or '%b' are accessible" "${UGreen}https://github.com${NC}" "${UGreen}https://gitlab.com${NC}"
-                exit 1
-            }
-
-            # shellcheck source=./misc/scripts/search.sh
-            source "$SCRIPTDIR/scripts/search.sh"
-            exit 0
-            ;;
-
-        -Si | --search-info)
-            unset CHILD
-            INFOQUERY="${2}"
-            if [[ $2 =~ ^([a-zA-Z0-9_.-]+)(:([a-zA-Z0-9_.-]+))(@(.+))$ ]]; then
-                PACKAGE="${BASH_REMATCH[1]}:pkgbase"
-                if [[ ${BASH_REMATCH[2]} == ":"* ]]; then
-                    CHILD="${BASH_REMATCH[2]/\:/}"
-                else
-                    CHILD="${BASH_REMATCH[3]}"
-                fi
-                if [[ ${BASH_REMATCH[3]} =~ '@' ]]; then
-                    PACKAGE+="${BASH_REMATCH[3]}"
-                elif [[ -n ${BASH_REMATCH[5]} ]]; then
-                    PACKAGE+="@${BASH_REMATCH[5]}"
-                fi
-            elif [[ $2 =~ ^([a-zA-Z0-9_.-]+)(@(.+))$ ]]; then
-                PACKAGE="${2}"
-            elif [[ ${2} =~ ':' ]]; then
-                PACKAGE="${2%:*}:pkgbase"
-                CHILD="${2#*:}"
-            else
-                PACKAGE="${2}"
-            fi
-            [[ ${CHILD} == "pkgbase" ]] && unset CHILD
-            export PACKAGE CHILD
-            if [[ -z $PACKAGE ]]; then
-                fancy_message error $"You failed to specify a package"
-                exit 1
-            fi
-            check_url "https://github.com" 2> /dev/null || check_url "https://gitlab.com" 2> /dev/null || {
-                fancy_message error $"Could not connect to the internet"
-                suggested_solution $"Confirm that the URLs '%b' or '%b' are accessible" "${UGreen}https://github.com${NC}" "${UGreen}https://gitlab.com${NC}"
-                exit 1
-            }
-
-            SEARCHINFO=true
-            # shellcheck source=./misc/scripts/search.sh
-            source "$SCRIPTDIR/scripts/search.sh"
-            exit 0
-            ;;
-
-        -R | --remove)
-            remove_packages=()
-            restore=0 dry_run=0
-            for arg in "${@:2}"; do
-                case "$arg" in
-                    --restore) restore=1 ;;
-                    --dry-run) dry_run=1 ;;
-                    -*) fancy_message error $"Invalid argument '%s'" "$arg"; exit 1 ;;
-                    *) remove_packages+=("$arg") ;;
-                esac
-            done
-            if ((${#remove_packages[@]} == 0)); then
-                fancy_message error $"You failed to specify a package"
-                exit 1
-            fi
-            if ((restore && ${#remove_packages[@]} != 1)); then
-                fancy_message error $"Restore one recipe at a time"
-                exit 1
-            fi
-            ((dry_run)) || elevate "$@"
-            # shellcheck source=./misc/scripts/package-groups.sh
-            source "$SCRIPTDIR/scripts/package-groups.sh"
-            remove_status=0
-            for PACKAGE in "${remove_packages[@]}"; do
-                package_group_remove "$PACKAGE" "$restore" "$dry_run" || remove_status=1
-            done
-            exit "$remove_status"
-            ;;
-
-        -A | --add-repo)
-            elevate "$@"
-
-            REPO="${2%/}"
-            ALIAS="${3#*@}"
-            REPOCMD="add"
-
-            if [[ ! -f "$SCRIPTDIR/repo/debstallrepo" ]]; then
-                mkdir -p -- "$SCRIPTDIR/repo" || exit 1
-                printf '%s\n' 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' > "$SCRIPTDIR/repo/debstallrepo" || exit 1
-            fi
-
-            if [[ -n $REPO ]]; then
-                # shellcheck source=./misc/scripts/add-repo.sh
-                source "$SCRIPTDIR/scripts/add-repo.sh"
-                exit $?
-            else
-                fancy_message error $"You failed to specify a repo to add"
-                suggested_solution $"Add a repository in the following format:" -- "'${UCyan}debstall -A https://github.com/username/repository-name${NC}'" -- $"Consult the debstall man page by running '%b', and searching for the term '%b'" "${UCyan}man debstall${NC}" "${UPurple}-A${NC}"
-                exit 1
-            fi
-            ;;
-
-        -Rr | --remove-repo)
-            elevate "$@"
-
-            REPO="${2%/}"
-            ALIAS="${3#*@}"
-            REPOCMD="remove"
-
-            if [[ ! -f "$SCRIPTDIR/repo/debstallrepo" ]]; then
-                echo 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' | sudo tee "$SCRIPTDIR/repo/debstallrepo" > /dev/null
-                return 0
-            fi
-
-            if [[ -n $REPO ]]; then
-                # shellcheck source=./misc/scripts/add-repo.sh
-                source "$SCRIPTDIR/scripts/add-repo.sh"
-                exit 0
-            else
-                fancy_message error $"You failed to specify a repo to remove"
-                suggested_solution $"Remove a repository in the following format:" -- "'${UCyan}debstall -A https://github.com/username/repository-name${NC}'" -- $"Consult the debstall man page by running '%b', and searching for the term '%b'" "${UCyan}man debstall${NC}" "${UPurple}-Rr${NC}"
-                exit 1
-            fi
-            ;;
-
         -V | --version)
             if [[ -f "$SCRIPTDIR/repo/update" ]]; then
                 remote="$(< "$SCRIPTDIR/repo/update")"
@@ -1286,7 +349,7 @@ Helpful links:
         -U | --update)
             elevate "$@"
 
-            if is_apt_package_installed debstall; then
+            if { dpkg-query -W -f='${db:Status-Status}\n' python3-debstall debstall 2>/dev/null || :; } | grep -Fxq installed; then
                 fancy_message error $"Debstall was installed from a .deb. Update it with APT."
                 exit 1
             fi
@@ -1338,154 +401,6 @@ Helpful links:
             exit $?
             ;;
 
-        -L | --list)
-            shift
-            if [[ $# == 1 && $1 == --groups ]] || [[ $# == 0 && -t 1 ]]; then
-                # shellcheck source=./misc/scripts/package-groups.sh
-                source "$SCRIPTDIR/scripts/package-groups.sh"
-                package_group_list || {
-                    fancy_message error $"Nothing installed yet"
-                    exit 1
-                }
-            elif (($#)); then
-                fancy_message error $"Invalid argument '%s'" "$*"
-                exit 1
-            else
-                # shellcheck source=./misc/scripts/package-groups.sh
-                source "$SCRIPTDIR/scripts/package-groups.sh"
-                package_group_flat || exit 1
-            fi
-            exit 0
-            ;;
-
-        -D | --download)
-
-            if [[ -z $2 ]]; then
-                fancy_message error $"You failed to specify a package"
-                exit 1
-            fi
-
-            while [[ -n $2 ]]; do
-                PACKAGE=$2
-                shift
-                export type="download"
-
-                check_url "https://github.com" 2> /dev/null || check_url "https://gitlab.com" 2> /dev/null || {
-                    fancy_message error $"Could not connect to the internet"
-                    suggested_solution $"Confirm that the URLs '%b' or '%b' are accessible" "${UGreen}https://github.com${NC}" "${UGreen}https://gitlab.com${NC}"
-                    exit 1
-                }
-
-                # shellcheck source=./misc/scripts/search.sh
-                if ! source "$SCRIPTDIR/scripts/search.sh"; then
-                    continue
-                fi
-
-                repo.specify "$REPO"
-                export URL="$REPO/packages/${PACKAGE%:*}/${PACKAGE%:*}.pacscript"
-
-                # shellcheck source=./misc/scripts/get-pacscript.sh
-                if ! source "$SCRIPTDIR/scripts/get-pacscript.sh"; then
-                    fancy_message error $"Failed to download the %b pacscript" "$GREEN$PACKAGE$NC"
-                    suggested_solution $"Confirm that the package exists by running '%b'" "${UCyan}debstall -S $PACKAGE${NC}" -- $"Check your internet connection"
-                    continue
-                fi
-
-                fancy_message info $"%b pacscript is downloaded to %b" "$GREEN$PACKAGE$NC" "$GREEN$PWD/${PACKAGE%:*}.pacscript$NC"
-            done
-            exit 0
-            ;;
-
-        -Up | --upgrade | -Lu | --list-upgrades)
-            elevate "$@"
-            [[ ${1} == "-Lu" || ${1} == "--list-upgrades" ]] && LIST_ONLY=true
-            shift
-            if [[ -n $* ]]; then
-                fancy_message error $"Invalid argument '%s'" "$*"
-                exit 1
-            fi
-
-            check_url "https://github.com" 2> /dev/null || check_url "https://gitlab.com" 2> /dev/null || {
-                fancy_message error $"Could not connect to the internet"
-                suggested_solution $"Confirm that the URLs '%b' or '%b' are accessible" "${UGreen}https://github.com${NC}" "${UGreen}https://gitlab.com${NC}"
-                exit 1
-            }
-            # shellcheck source=./misc/scripts/upgrade.sh
-            source "$SCRIPTDIR/scripts/upgrade.sh"
-            exit $?
-            ;;
-
-        -T | --tree)
-            PACKAGE="$2"
-
-            if [[ -z $PACKAGE ]]; then
-                fancy_message error $"You failed to specify a package"
-                exit 1
-            fi
-            if ! [[ -f $METADIR/$PACKAGE ]]; then
-                fancy_message error $"Package is not installed"
-                exit 1
-            fi
-
-            source "$METADIR/$PACKAGE"
-
-            dpkg --listfiles "${_gives:-$_name}" | sort | sed -e "s/[^-][^\/]*\//  │/g" -e "s/│\([^ ]\)/│──\1/"
-            exit 0
-            ;;
-
-        -Ci | --cache-info)
-            PACKAGE=$2
-            QUERY=$3
-            # shellcheck source=./misc/scripts/query-info.sh
-            source "$SCRIPTDIR/scripts/query-info.sh"
-            exit 0
-            ;;
-
-        -M | --mark)
-            elevate "$@"
-
-            PACKAGE=$2
-            STATE=$3
-            if [[ -z $PACKAGE ]]; then
-                fancy_message error $"You failed to specify a package"
-                exit 1
-            fi
-
-            if [[ ! -f "$METADIR/$PACKAGE" ]]; then
-                fancy_message error $"Package is not installed"
-                exit 1
-            fi
-            case "${STATE}" in
-                hold)
-                    sudo sed -i '/_upgrade=/d' "$METADIR/$PACKAGE"
-                    echo "_upgrade=false" | sudo tee -a "$METADIR/$PACKAGE" > /dev/null
-                    ;;
-                unhold)
-                    sudo sed -i '/_upgrade=/d' "$METADIR/$PACKAGE"
-                    ;;
-                *)
-                    fancy_message error $"'%b' is not a valid option, use '%b' or '%b'" "${STATE}" "hold" "unhold"
-                    exit 1
-                    ;;
-            esac
-            exit 0
-            ;;
-
-        -Qa | --quality-assurance)
-            if [[ $2 =~ ^([a-zA-Z0-9_.-]+)?(@(.+))?(#([0-9]+))$ ]]; then
-                PACKAGE="${BASH_REMATCH[1]}"
-                METAURL="${BASH_REMATCH[3]}"
-                PRNUM="${BASH_REMATCH[5]}"
-            elif [[ $2 =~ ^([a-zA-Z0-9_.-]+)(#([0-9]+))?(@(.+))?$ ]]; then
-                PACKAGE="${BASH_REMATCH[1]}"
-                PRNUM="${BASH_REMATCH[3]}"
-                METAURL="${BASH_REMATCH[5]}"
-            fi
-            # shellcheck source=./misc/scripts/quality-assurance.sh
-            source "$SCRIPTDIR/scripts/quality-assurance.sh"
-            exit 0
-            ;;
-
         -K | --keep)
             [[ $DEBSTALL_ELEVATED ]] || fancy_message info $"Keeping build files"
             KEEP=true
@@ -1510,12 +425,10 @@ Helpful links:
             ;;
 
         *)
-            debstall -h
-            exit 3
+            # shellcheck source=./cli/commands.sh
+            source "$SCRIPTDIR/cli/commands.sh" "$@"
+            exit $?
             ;;
     esac
     shift
 done
-if [[ $1 == '--' ]]; then shift; fi
-
-# vim:set ft=sh ts=4 sw=4 et:

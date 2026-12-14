@@ -1,0 +1,5 @@
+debstall usr/bin
+cli/commands.sh usr/share/debstall/cli
+cli/protocol-client.py usr/share/debstall/cli
+debian/tmp/usr/share/bash-completion usr/share
+debian/tmp/usr/share/fish usr/share

@@ -11,15 +11,12 @@ SCRIPTDIR="$work/share"
 METADIR="$work/metadata"
 CDISTRO=debian:trixie
 mkdir -p "$SCRIPTDIR/repo" "$METADIR"
-printf '%s\n' https://example.invalid/preferred https://example.invalid/alternative > "$SCRIPTDIR/repo/debstallrepo"
-printf '_remoterepo="https://example.invalid/preferred"\n' > "$METADIR/gpu-repo"
-touch "$METADIR/old-repo" "$METADIR/other-repo"
-for package in gpu-repo old-repo other-repo; do printf '1.0-pacstall1\n' > "$work/$package"; done
+for package in gpu-repo other-repo; do printf '1.0-pacstall1\n' > "$work/$package"; done
+plan=$'repo\tgpu-repo\tgpu-repo\t1.0-pacstall1\t1.0-debstall2\thttps://example.invalid/preferred\nissue\told-repo\tincompatible_release\thttps://example.invalid/alternative\nrepo\tother-repo\tother-repo\t1.0-pacstall1\t1.1-debstall1\thttps://example.invalid/alternative'
 
-repo.format() { printf '%s\n' "$1"; }
-repo.unraw() { pURL="$1"; pBRANCH=''; }
 fancy_message() { shift; printf "$1\n" "${@:2}"; }
 ask() { answer=1; }
+verify_upgrade_candidate() { [[ ! -e $work/candidate-changed ]]; }
 dpkg-query() { printf 'installed\t%s' "$(< "$work/${*: -1}")"; }
 
 if ! command -v dpkg >/dev/null; then
@@ -43,18 +40,24 @@ for version in 1.1-pacstall6 1.2-pacstall1 1.1-debstall5; do
     if repo_version_upgrade_available "$version" 1.1-debstall5; then exit 1; fi
 done
 
-calc_repo_ver() {
-    [[ $3 == compatible ]]
-    case "$1 $2" in
-        'https://example.invalid/preferred gpu-repo') comp_repo_ver=1.0-debstall2 ;;
-        'https://example.invalid/alternative gpu-repo')
-            printf '%s\n' 'Unexpected fallback from the recorded repository' >&2
-            exit 1
-            ;;
-        'https://example.invalid/alternative other-repo') comp_repo_ver=1.1-debstall1 ;;
-        *) return 1 ;;
-    esac
-}
+(
+    source <(sed -n '/^function install_deb() {$/,/^}$/p' "$scripts/build.sh")
+    DEBSTALL_INSTALL=1 pacname=gpu-repo STAGEDIR="$work" PACDIR="$work/source" priority=optional
+    apt_repo_url=https://example.invalid/debian/
+    installed=1.1-pacstall5
+    dpkg-query() { printf 'installed\t%s' "$installed"; }
+    dpkg-deb() { printf '%s' "gpu-repo:all=$candidate"; }
+    apt_host_artifact() { printf '%s\n' "$*" >> "$work/host-apt"; }
+    sudo() { printf '%s\n' "$*" >> "$work/host-apt"; }
+    candidate=1.1-debstall4
+    if install_deb gpu-repo "$candidate" all > "$work/refused"; then exit 1; fi
+    grep -Fq 'Refusing to downgrade gpu-repo' "$work/refused"
+    [[ ! -e $work/host-apt ]]
+
+    candidate=1.1-debstall5
+    install_deb gpu-repo "$candidate" all
+    grep -Fq 'rebuild ' "$work/host-apt"
+)
 
 install_repo_upgrade() {
     printf 'install %s %s\n' "$1" "$2" >> "$work/actions"
@@ -65,17 +68,12 @@ install_repo_upgrade() {
         other-repo) printf '1.1-debstall1\n' > "$work/$1" ;;
     esac
 }
-apt-get() { printf 'apt-get %s\n' "$*" >> "$work/actions"; }
+refresh_apt_indexes() { printf '%s\n' 'refresh indexes' >> "$work/actions"; }
 
 repo_upgrades_available=false
 repo_upgrades_applied=false
 LIST_ONLY=true
-printf '_upgrade=false\n' >> "$METADIR/gpu-repo"
-upgrade_repository_recipes /test/debstall gpu-repo > "$work/hold"
-[[ ! -s $work/hold && ! -e $work/actions && $repo_upgrades_available == false ]]
-sed -i '/^_upgrade=/d' "$METADIR/gpu-repo"
-
-upgrade_repository_recipes /test/debstall gpu-repo old-repo other-repo > "$work/list"
+upgrade_repository_recipes "$plan" > "$work/list"
 grep -Fq 'gpu-repo can be upgraded from 1.0-pacstall1 to 1.0-debstall2' "$work/list"
 grep -Fq 'No compatible version of repository recipe old-repo was found for debian:trixie' "$work/list"
 grep -Fq 'other-repo can be upgraded' "$work/list"
@@ -83,26 +81,33 @@ grep -Fq 'other-repo can be upgraded' "$work/list"
 
 LIST_ONLY=''
 repo_upgrades_available=false
-upgrade_repository_recipes /test/debstall gpu-repo other-repo > /dev/null
+upgrade_repository_recipes "$plan" > /dev/null
 diff -u - "$work/actions" <<'EXPECTED'
 install gpu-repo https://example.invalid/preferred
 install other-repo https://example.invalid/alternative
-apt-get -o APT::Update::Error-Mode=any update
+refresh indexes
 EXPECTED
 
 for package in gpu-repo other-repo; do printf '1.0-pacstall1\n' > "$work/$package"; done
 : > "$work/actions"
 touch "$work/fail"
 repo_upgrades_applied=false
-if upgrade_repository_recipes /test/debstall gpu-repo other-repo > "$work/failure"; then exit 1; fi
+if upgrade_repository_recipes "$plan" > "$work/failure"; then exit 1; fi
 grep -Fq 'Could not upgrade APT repository other-repo' "$work/failure"
-[[ $(tail -n1 "$work/actions") == 'apt-get -o APT::Update::Error-Mode=any update' ]]
-# A legacy package that survived the install still sorts higher in dpkg.
+[[ $(tail -n1 "$work/actions") == 'refresh indexes' ]]
+# Detect a stale plan before applying and a legacy build that was left installed.
 rm -- "$work/fail"
 printf '1.0-pacstall2\n' > "$work/gpu-repo"
-touch "$work/stale"
 repo_upgrades_applied=false
-if upgrade_repository_recipes /test/debstall gpu-repo > "$work/stale-log"; then exit 1; fi
+if upgrade_repository_recipes "$plan" > "$work/stale-log"; then exit 1; fi
+grep -Fq 'Installed version of gpu-repo changed during preparation' "$work/stale-log"
+same_revision=$'repo\tgpu-repo\tgpu-repo\t1.0-pacstall2\t1.0-debstall2\thttps://example.invalid/preferred'
+touch "$work/candidate-changed"
+if upgrade_repository_recipes "$same_revision" > "$work/stale-log"; then exit 1; fi
+grep -Fq 'The update candidate for gpu-repo changed during preparation' "$work/stale-log"
+rm -- "$work/candidate-changed"
+touch "$work/stale"
+if upgrade_repository_recipes "$same_revision" > "$work/stale-log"; then exit 1; fi
 grep -Fq 'Could not verify the upgraded version of APT repository gpu-repo' "$work/stale-log"
 [[ $repo_upgrades_applied == false ]]
-printf '%s\n' 'PASS: repository priority, read-only listing, compatibility and APT refresh ordering'
+printf '%s\n' 'PASS: repository priority, plan verification and APT refresh ordering'

@@ -89,7 +89,10 @@ jobs:
           FROM ${distro}
           WORKDIR /opt/debstall
           COPY debstall install.sh ./
+          COPY bin ./bin
           COPY misc ./misc
+          COPY libdebstall ./libdebstall
+          COPY cli ./cli
           RUN DEBIAN_FRONTEND=noninteractive bash ./install.sh
           CMD ["debstall", "-h"]
           EOF

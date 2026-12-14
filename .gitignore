@@ -3,3 +3,4 @@
 *.tar.xz
 *.gz
 target/
+__pycache__/

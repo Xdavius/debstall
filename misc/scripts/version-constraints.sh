@@ -24,75 +24,14 @@
 
 { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
 
-# @description Checks if a package is compatible with given constraint
-# @internal
-#
-# @example
-#   dep_const.apt_compare_to_constraints "pkg>=1.0.0"
-#
-# @arg $1 string A versioned string.
-function dep_const.apt_compare_to_constraints() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local compare_pkg="${1}" split_up=() pkg_version pkg_versions stripped ret=1 const_arch compare_type
-    dep_const.strip_description "${compare_pkg}" stripped
-    dep_const.split_name_and_version "${stripped}" split_up
-    if ((${#split_up[@]} == 1)); then
-        return 0
-    fi
-    case "${compare_pkg}" in
-        *"<="*) compare_type="le" ;;
-        *">="*) compare_type="ge" ;;
-        *"="*) compare_type="eq" ;;
-        *"<"*) compare_type="lt" ;;
-        *">"*) compare_type="gt" ;;
-    esac
-    const_arch="$(dep_const.get_arch "${split_up[0]}")"
-    if is_apt_package_installed "${compare_pkg}"; then
-        pkg_version="$(dpkg-query --showformat='${Version}' --show "${split_up[0]}")"
+function dep_const.apt_status() {
+    local status
+    if [[ -z $1 ]]; then
+        printf '%s\n' missing
+    elif status="$(/usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" dependency-status "$1")"; then
+        printf '%s\n' "$status"
     else
-        pkg_version="$(aptitude search --quiet --disable-columns "?exact-name(${split_up[0]%:*})?architecture(${const_arch})" -F "%V")"
-    fi
-    if [[ -n ${pkg_version} ]]; then
-        # Example: foo@1.2.4 where foo<=1.2.5 should return true (0), because 1.2.4 is less than 1.2.5
-        { dpkg --compare-versions "${pkg_version}" "${compare_type}" "${split_up[1]}"; ret=$?; }
-    else
-        pkg_version="$(aptitude search --quiet --disable-columns "?exact-name(${split_up[0]%:*})?architecture(all)" -F "%V")"
-        if [[ -n ${pkg_version} ]]; then
-            { dpkg --compare-versions "${pkg_version}" "${compare_type}" "${split_up[1]}"; ret=$?; }
-        else
-            mapfile -t pkg_versions < <(aptitude search --quiet --disable-columns "?provides(^${split_up[0]%:*}$)?architecture(${const_arch})" -F "%V" \
-                | while read -r line; do
-                    if dpkg --compare-versions "${line}" "${compare_type}" "${split_up[1]}"; then
-                        echo "${line}"
-                    fi
-                done)
-            if [[ -n ${pkg_versions[*]} ]]; then
-                # let apt pick which one, we don't care, as long as the constraint was satisfied
-                ret=0
-            else
-                mapfile -t pkg_versions < <(aptitude search --quiet --disable-columns "?provides(^${split_up[0]%:*}$)?architecture(all)" -F "%V" \
-                    | while read -r line; do
-                        if dpkg --compare-versions "${line}" "${compare_type}" "${split_up[1]}"; then
-                            echo "${line}"
-                        fi
-                    done)
-                if [[ -n ${pkg_versions[*]} ]]; then
-                    ret=0
-                else
-                    ret=1
-                fi
-            fi
-        fi
-    fi
-    { ignore_stack=true; return "${ret}"; }
-}
-
-function dep_const.get_arch() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    if [[ $1 == *":"* ]]; then
-        echo "${1##*:}"
-    else
-        dpkg --print-architecture
+        printf '%s\n' error
     fi
 }
 
@@ -160,42 +99,11 @@ function dep_const.split_name_and_version() {
     esac
 }
 
-# @description Returns the best package based on an alt dependency string
-# @internal
-#
-# @example
-#   dep_const.get_pipe "mutt | nala"
-#
-# @arg $1 string A pipe delimited string of packages.
-#
-# @stdout A best chosen package name
-#
-# How this works is that we loop through the list and check if it is installed, and if so,
-# we use that, if not, we go to the next one, and repeat. If no package is installed, we choose list[0].
+# Prefer a satisfied installed dependency, then the first available alternative.
 function dep_const.get_pipe() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local string="${1}" pkg the_array=() viable_packages=() check_name=() pipe_arch
-    dep_const.pipe_split "${string}" the_array
-    for pkg in "${the_array[@]}"; do
-        if dep_const.apt_compare_to_constraints "${pkg}"; then
-            dep_const.split_name_and_version "${pkg}" check_name
-            pipe_arch="$(dep_const.get_arch "${check_name[0]}")"
-            if is_package_installed "${check_name[0]}" || is_apt_package_installed "${pkg}"; then
-                echo "${pkg}"
-                return 0
-            else
-                if [[ -n "$(aptitude search --quiet --disable-columns "?exact-name(${check_name[0]%:*})?architecture(${pipe_arch})" -F "%p")" || \
-                    -n "$(aptitude search --quiet --disable-columns "?exact-name(${check_name[0]%:*})?architecture(all)" -F "%p")" || \
-                    -n "$(aptitude search --quiet --disable-columns "?provides(^${check_name[0]%:*}$)?architecture(${pipe_arch})" -F "%p")" || \
-                    -n "$(aptitude search --quiet --disable-columns "?provides(^${check_name[0]%:*}$)?architecture(all)" -F "%p")" ]]; then
-                    viable_packages+=("${pkg}")
-                fi
-            fi
-        fi
-    done
-    if [[ -n ${viable_packages[*]} ]]; then
-        echo "${viable_packages[0]}"
-    fi
+    local -a alternatives=()
+    dep_const.pipe_split "$1" alternatives
+    /usr/bin/python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" choose-dependency "${alternatives[@]}"
 }
 
 # @description Removes description from string

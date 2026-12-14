@@ -17,8 +17,6 @@ fail() {
     exit 1
 }
 
-client="$1"
-shift
 suite=''
 arch=''
 output="$PWD"
@@ -90,8 +88,12 @@ work="$(mktemp -d -- "$chroot_tmp/debstall-build.XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/debstall-input/recipe" "$work/debstall-input/scripts"
 scripts="$(dirname -- "${BASH_SOURCE[0]}")"
-cp -- "$client" "$work/debstall-input/debstall"
 cp -- "$scripts/"*.sh "$work/debstall-input/scripts/"
+engine_data="$scripts/.."
+if [[ ! -d $engine_data/libdebstall ]]; then
+    engine_data="$scripts/../.."
+fi
+install -Dm644 -t "$work/debstall-input/libdebstall" "$engine_data/libdebstall/"*.py
 if [[ -n $build_deps ]]; then
     mkdir -p "$work/debstall-input/build-deps"
     for package in "$build_deps/"*.deb; do
@@ -130,6 +132,10 @@ runtime_output=/tmp/debstall-runtime
 runtime_base_sources=/tmp/debstall-base-sources
 backports_sources=/etc/apt/sources.list.d/debstall-build-backports.list
 
+apt_driver() {
+    /usr/bin/python3 -IB /usr/share/debstall/libdebstall/apt_driver.py "$@"
+}
+
 get_binaries() {
     shopt -s nullglob
     packages=(./*.deb)
@@ -146,14 +152,14 @@ get_binaries() {
 
 check_debian_runtime() {
     local base_plan
-    local -a simulation=(--simulate -o Dir::State::status=/tmp/debstall-apt-status --no-remove install "$@")
+    local -a simulation=(--simulate --status /tmp/debstall-apt-status --no-remove install "$@")
 
-    if base_plan="$(apt-get -o "Dir::Etc::sourceparts=$runtime_base_sources" "${simulation[@]}" 2>&1)"; then
+    if base_plan="$(apt_driver --sourceparts "$runtime_base_sources" "${simulation[@]}" 2>&1)"; then
         printf '%s\n' "$base_plan"
         return 0
     fi
 
-    if [[ -s $backports_sources ]] && apt-get -t "$VERSION_CODENAME-backports" "${simulation[@]}"; then
+    if [[ -s $backports_sources ]] && apt_driver --release "$VERSION_CODENAME-backports" "${simulation[@]}"; then
         printf 'Warning: the runtime installation simulation for %s on Debian %s requires %s-backports.\n' \
             "$target_arch" "$VERSION_CODENAME" "$VERSION_CODENAME" >&2
         printf 'APT result without backports:\n%s\n' "$base_plan" >&2
@@ -183,7 +189,7 @@ build_debian_recipe() (
     pacdeps=()
     debian_runtime=()
     apt_options=()
-    unset debian_source debian_backports
+    unset debian_source debian_backports debian_version debian_source_package
     # shellcheck disable=SC1090
     source "$recipe_file"
     if [[ ! ${debian_source:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9.+~_-]*\.dsc$ ||
@@ -213,8 +219,8 @@ build_debian_recipe() (
         backports="$VERSION_CODENAME-backports"
         printf 'deb https://deb.debian.org/debian %s main\n' "$backports" \
             > "$backports_sources"
-        apt-get -o APT::Update::Error-Mode=any update
-        apt_options=(-t "$backports")
+        apt_driver update
+        apt_options=(--release "$backports")
     fi
 
     build_dir="$(mktemp -d /tmp/debstall-source.XXXXXXXX)"
@@ -253,9 +259,19 @@ build_debian_recipe() (
         fi
         runuser -u nobody -- patch --directory=source --strip=1 --batch --forward --fuzz=0 < "$patch_path"
     done
+    if [[ ${debian_version:-} ]]; then
+        local actual_version actual_source recipe_name="${recipe_file##*/}"
+        actual_version="$(dpkg-parsechangelog -l source/debian/changelog -S Version)"
+        actual_source="$(dpkg-parsechangelog -l source/debian/changelog -S Source)"
+        if [[ $actual_version != "$debian_version" || $actual_source != "${debian_source_package:-${recipe_name%.pacscript}}" ]]; then
+            printf 'The patched Debian changelog reports %s (%s). Check debian_version and debian_source_package.\n' \
+                "$actual_source" "$actual_version" >&2
+            exit 1
+        fi
+    fi
     if [[ $destination == /tmp/debstall-output ]]; then
         if [[ -d /tmp/debstall-input/build-deps ]]; then
-            apt-get "${apt_options[@]}" -y --no-install-recommends install /tmp/debstall-input/build-deps/*.deb
+            apt_driver "${apt_options[@]}" --no-install-recommends install /tmp/debstall-input/build-deps/*.deb
         fi
         # Runtime validation excludes dependencies installed only for the build.
         cp /var/lib/dpkg/status /tmp/debstall-apt-status
@@ -279,15 +295,15 @@ build_debian_recipe() (
         else
             (runtime_output=''; build_debian_recipe "$dependency_path" "$dependency_output" false "$@" "$recipe_file")
         fi
-        apt-get "${apt_options[@]}" -y --no-install-recommends install "$dependency_output/"*.deb
+        apt_driver "${apt_options[@]}" --no-install-recommends install "$dependency_output/"*.deb
       done
       unset -n dependencies
     done
     printf 'Checking %s for %s in %s (%s)\n' "$debian_source" "$target_arch" "$target_suite" "$VERSION_CODENAME"
-    apt-get "${apt_options[@]}" --simulate build-dep ./source
+    apt_driver "${apt_options[@]}" --simulate build-dep ./source/debian/control
     if [[ $check_only == true ]]; then exit 0; fi
 
-    apt-get "${apt_options[@]}" -y build-dep ./source
+    apt_driver "${apt_options[@]}" build-dep ./source/debian/control
     (cd source && runuser -u nobody -- env HOME="$PWD" dpkg-buildpackage -b -us -uc)
     get_binaries
     runtime_packages=()
@@ -319,6 +335,7 @@ build_debian_recipe() (
     fi
 )
 
+install -Dm644 -t /usr/share/debstall/libdebstall /tmp/debstall-input/libdebstall/*.py
 if [[ $3 == debian-source ]]; then
     # Keep the original suite sources for the runtime check, including when a
     # nested recipe enables backports later.
@@ -329,29 +346,28 @@ if [[ $3 == debian-source ]]; then
     build_debian_recipe "/tmp/debstall-input/recipe/$2" /tmp/debstall-output "$4"
 else
     # The SPDX data package is missing from some Debian suites (including trixie).
-    if apt-cache show spdx-licenses >/dev/null 2>&1; then
-        apt-get install -y --no-install-recommends spdx-licenses
+    if apt_driver available spdx-licenses; then
+        apt_driver --no-install-recommends install spdx-licenses
     else
         curl -fsSL 'https://deb.debian.org/debian/pool/main/s/spdx-licenses/spdx-licenses_3.27.0+ds-1_all.deb' -o /tmp/spdx-licenses.deb
         printf '%s  %s\n' 'e6693968d990377cd8ed2cda870937e9f952ee7c56e4f577c9c8ad6ba5914548' /tmp/spdx-licenses.deb | sha256sum --check
-        dpkg -i /tmp/spdx-licenses.deb
+        apt_driver --no-install-recommends install /tmp/spdx-licenses.deb
     fi
-    install -Dm755 /tmp/debstall-input/debstall /usr/bin/debstall
     install -Dm755 -t /usr/share/debstall/scripts /tmp/debstall-input/scripts/*.sh
     install -d /usr/share/debstall/repo /usr/src/debstall /var/lib/debstall/metadata /var/log/debstall/error_log /tmp/debstall-output
     printf '%s\n' 'https://raw.githubusercontent.com/pacstall/pacstall-programs/master' > /usr/share/debstall/repo/debstallrepo
     cd /tmp/debstall-output
     cp /var/lib/dpkg/status /tmp/debstall-apt-status
     # The entire client already runs in the isolated rootfs.
-    DEBSTALL_IN_CLEAN_BUILD=1 debstall -P -B -Ns -I "/tmp/debstall-input/recipe/$2" </dev/null
+    DEBSTALL_IN_CLEAN_BUILD=1 bash /usr/share/debstall/scripts/recipe-worker.sh build "/tmp/debstall-input/recipe/$2" </dev/null
     get_binaries
-    apt-get -s -o Dir::State::status=/tmp/debstall-apt-status install "${packages[@]}"
+    apt_driver --simulate --status /tmp/debstall-apt-status install "${packages[@]}"
 fi
 RUN
 
-deps='sudo,wget,unzip,git,zstd,iputils-ping,aptitude,jq,distro-info-data,gettext,curl,ca-certificates,procps'
+deps='sudo,wget,unzip,git,zstd,iputils-ping,jq,distro-info-data,gettext,curl,ca-certificates,procps,python3-apt'
 if [[ $mode == debian-source ]]; then
-    deps='ca-certificates,curl,dpkg-dev,patch'
+    deps='ca-certificates,curl,dpkg-dev,patch,python3-apt'
 fi
 runner=/bin/bash
 if [[ $arch == i386 ]]; then runner='/usr/bin/linux32 /bin/bash'; fi

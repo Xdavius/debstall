@@ -58,6 +58,11 @@ function fancy_message() {
     esac
 }
 
+if { dpkg-query -W -f='${db:Status-Status}\n' python3-debstall debstall 2>/dev/null || :; } | grep -Fxq installed; then
+    fancy_message error 'Debstall is managed by APT. Use APT to remove it.'
+    exit 1
+fi
+
 if [[ ! -t 0 ]]; then
     NON_INTERACTIVE=true
     fancy_message warn "Reading input from pipe"
@@ -96,6 +101,8 @@ while true; do
         fi
         fancy_message info "Removing Debstall"
         sudo rm -v /usr/bin/debstall
+        sudo rm -f /usr/bin/debstall-engine
+        sudo rm -f /etc/apt/sources.list.d/debstall-local.list /etc/apt/preferences.d/debstall-local
 
         # Remove scripts and repos
         fancy_message info "Removing scripts and repositories"

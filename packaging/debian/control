@@ -1,0 +1,24 @@
+Source: debstall
+Section: admin
+Priority: optional
+Maintainer: Debstall <debstall@localhost>
+Build-Depends: debhelper (>= 13), gettext
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: python3-debstall
+Architecture: all
+Depends: ${misc:Depends}, arch-test, bash, bubblewrap, build-essential,
+ ca-certificates, curl, debian-archive-keyring, distro-info-data, gettext,
+ git, gpg, gpg-agent, jq, mmdebstrap, procps, python3, python3-apt,
+ sudo, uidmap, unzip, wget, zstd
+Recommends: spdx-licenses
+Description: Debstall recipe engine and JSON Lines API
+ Builds and tracks Debian packages from Debstall recipes, configures APT
+ repositories and exposes the engine to Python and other frontends.
+
+Package: debstall
+Architecture: all
+Depends: ${misc:Depends}, python3-debstall (= ${binary:Version})
+Description: command-line frontend for the Debstall engine
+ Provides the debstall terminal command, shell completions and manual pages.

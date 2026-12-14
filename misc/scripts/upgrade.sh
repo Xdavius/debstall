@@ -51,69 +51,6 @@ source "${SCRIPTDIR}/scripts/manage-repo.sh" || {
 # shellcheck source=./misc/scripts/repo-upgrade.sh
 source "${SCRIPTDIR}/scripts/repo-upgrade.sh" || return 1
 
-function ver_compare() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local first second first_git second_git result
-    first="${1#"${1/[0-9]*/}"}"
-    second="${2#"${2/[0-9]*/}"}"
-    if [[ ${first} =~ "~git" && ${second} =~ "~git" ]]; then
-        first_git="${first#*~git}"; first="${first%~git*}"
-        second_git="${second#*~git}"; second="${second%~git*}"
-    fi
-    if [[ -n ${second_git} && ${first_git} != "${second_git}" ]]; then
-        result=0
-    else
-        { dpkg --compare-versions "${first}" lt "${second}"; result=$?; }
-    fi
-    { ignore_stack=true; return "${result}"; }
-}
-
-function calc_repo_ver() {
-    { ignore_stack=false; set -o pipefail; trap stacktrace ERR RETURN; }
-    local compare_repo="$1" compare_package="$2" compare_mode="${3:-}" compare_safe
-    local compare_pkgver compare_pkgrel compare_epoch compare_source comp compare_base
-    local -a compare_arch=() compare_compatible=() compare_incompatible=()
-    unset comp_repo_ver
-    compare_safe="$(sudo mktemp -p "${PACDIR}" "calc-repo-ver-$compare_package.XXXXXX")" || return 1
-    if ! curl -fsSL "$compare_repo/packages/$compare_package/.SRCINFO" -o "$compare_safe"; then
-        sudo rm -f -- "$compare_safe"
-        { ignore_stack=true; return 1; }
-    fi
-    sudo chown "${DEBSTALL_USER}" "$compare_safe"
-    srcinfo.parse "$compare_safe" "$compare_package"
-    srcinfo.match_pkg compare_base "$compare_package" pkgbase
-    if [[ $compare_mode == compatible ]]; then
-        for comp in arch compatible incompatible; do
-            srcinfo.match_pkg "compare_$comp" "$compare_package" "$comp" "$compare_base"
-        done
-        if { [[ -n ${compare_arch[*]} ]] && ! is_compatible_arch "${compare_arch[@]}" >/dev/null 2>&1; } ||
-            { [[ -n ${compare_compatible[*]} ]] && ! get_compatible_releases "${compare_compatible[@]}" >/dev/null 2>&1; } ||
-            { [[ -n ${compare_incompatible[*]} ]] && ! get_incompatible_releases "${compare_incompatible[@]}" >/dev/null 2>&1; }; then
-            srcinfo.cleanup "$compare_package"
-            sudo rm -f -- "$compare_safe"
-            { ignore_stack=true; return 1; }
-        fi
-    fi
-    for comp in pkgver pkgrel epoch; do
-        srcinfo.match_pkg "compare_$comp" "$compare_package" "$comp" "$compare_base"
-    done
-    if [[ -z $compare_pkgver ]]; then
-        srcinfo.cleanup "$compare_package"
-        sudo rm -f -- "$compare_safe"
-        { ignore_stack=true; return 1; }
-    fi
-    srcinfo.match_pkg "compare_source" "${compare_package}" "source" "${compare_base}"
-    if [[ ${compare_package} == *-git ]]; then
-        parse_source_entry "${compare_source[0]}"
-        calc_git_pkgver
-        comp_repo_ver="$(recipe_debian_version "$compare_package" "$compare_pkgver" "$compare_pkgrel" "$compare_epoch" "$comp_git_pkgver")"
-    else
-        comp_repo_ver="$(recipe_debian_version "$compare_package" "$compare_pkgver" "$compare_pkgrel" "$compare_epoch")"
-    fi
-    srcinfo.cleanup "${compare_package}"
-    sudo rm -rf "${compare_safe:?}"
-}
-
 export UPGRADE="yes"
 CARCH="$(dpkg --print-architecture)"
 case ${CARCH} in
@@ -130,232 +67,129 @@ export CARCH AARCH CDISTRO CDNUM DISTRO DNUM KVER
 
 fancy_message info $"Checking for updates"
 
-# Update repository packages before refreshing APT or processing other recipes.
-mapfile -t list < <(debstall -L)
-repository_packages=()
-classic_packages=()
-for package in "${list[@]}"; do
-    if grep -q '^_apt_repo_uri=' "$METADIR/$package"; then
-        continue
-    elif [[ $package == *-repo ]]; then
-        repository_packages+=("$package")
-    elif ! grep -Fxq '_debian_source_group="true"' "$METADIR/$package"; then
-        classic_packages+=("$package")
-    fi
-done
-mkdir -p "$PACDIR" || return 1
+catalogs=()
+while IFS= read -r line || [[ -n $line ]]; do
+    catalog="$(repo.format "$line")"
+    [[ -z $catalog ]] || catalogs+=("$catalog")
+done < "$SCRIPTDIR/repo/debstallrepo"
+
+function read_upgrade_plan() {
+    python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" upgrade "$1" "$METADIR" \
+        "$CARCH" "$AARCH" "$CDISTRO" "$CDNUM" "$DISTRO" "$DNUM" "${catalogs[@]}"
+}
+
+function verify_upgrade_candidate() {
+    python3 -IB "$SCRIPTDIR/libdebstall/planning_adapter.py" verify-update \
+        "$CARCH" "$AARCH" "$CDISTRO" "$CDNUM" "$DISTRO" "$DNUM" "$@"
+}
+
+phase=all
 repo_upgrades_available=false
 repo_upgrades_applied=false
-if ((${#repository_packages[@]})); then
-    upgrade_repository_recipes "$(realpath -- "${BASH_SOURCE[1]}")" "${repository_packages[@]}" || return 1
+if [[ ! ${LIST_ONLY:-} ]]; then
+    # Refresh the indexes after bootstraps and then calculate ordinary updates.
+    mkdir -p "$PACDIR" || return 1
+    repo_plan="$(read_upgrade_plan repositories)" || return 1
+    upgrade_repository_recipes "$repo_plan" || return 1
+    $repo_upgrades_applied || refresh_apt_indexes || return 1
+    phase=recipes
 fi
-if [[ ! ${LIST_ONLY:-} ]] && ! $repo_upgrades_applied; then
-    apt_update
+
+updates="$(read_upgrade_plan "$phase")" || return 1
+apt_preview=''
+if [[ ${LIST_ONLY:-} ]]; then
+    apt_preview="$(apt_package_transaction preview upgrade)" || return 1
+    [[ -z $apt_preview ]] || printf '%s\n' "$apt_preview"
 fi
-list=("${classic_packages[@]}")
-if ((${#list[@]} == 0)); then
-    $repo_upgrades_available || fancy_message info $"Nothing to upgrade"
+upgrade=()
+declare -A remotes=() bases=() planned_versions=() target_versions=() planned_arches=() issue_reported=() completed_groups=()
+while IFS=$'\t' read -r kind base package installed candidate catalog architectures; do
+    case "$kind" in
+        repo)
+            repo_upgrades_available=true
+            fancy_message info $"APT repository %s can be upgraded from %s to %s (%s)" \
+                "$base" "$installed" "$candidate" "$catalog"
+            ;;
+        recipe)
+            upgrade+=("$package")
+            remotes["$package"]="$catalog"
+            bases["$package"]="$base"
+            planned_versions["$package"]="$installed"
+            target_versions["$package"]="$candidate"
+            planned_arches["$package"]="$architectures"
+            updaterepo="$(repo.parse "$catalog")"
+            if [[ $updaterepo == *'#'* ]]; then
+                updaterepo="${updaterepo%%#*}${YELLOW}#${updaterepo##*#}${NC}"
+            fi
+            printf "\t%s%s%s @ %s%s%s ( %s%s%s -> %s%s%s )\n" \
+                "$GREEN" "$package" "$PURPLE" "$CYAN" "$updaterepo" "$NC" \
+                "$BLUE" "$installed" "$NC" "$BLUE" "$candidate" "$NC"
+            ;;
+        issue)
+            issue_key="$base:$package"
+            [[ ! ${issue_reported[$issue_key]:-} ]] || continue
+            issue_reported["$issue_key"]=1
+            case "$package" in
+                incompatible_*) fancy_message warn $"No compatible version of repository recipe %s was found for %s" "$base" "$CDISTRO" ;;
+                debian_source_version_unknown) fancy_message warn $"Cannot determine the update version of Debian source recipe %s" "$base" ;;
+                *) fancy_message warn $"Cannot determine an update for recipe %s (%s)" "$base" "$package" ;;
+            esac
+            ;;
+    esac
+done <<< "$updates"
+
+if (("${#upgrade[@]}" == 0)); then
+    if [[ ${LIST_ONLY:-} && -z $apt_preview ]] && ! $repo_upgrades_available && (("${#issue_reported[@]}" == 0)); then
+        fancy_message info $"Nothing to upgrade"
+    fi
+    if [[ ! ${LIST_ONLY:-} ]]; then
+        apt_package_transaction apply upgrade || return 1
+    fi
     return 0
 fi
-fancy_message sub $"Building dependency tree"
-if [[ -t 1 && -n ${TERM:-} ]]; then tput civis; fi
-dep_tree.loop_traits update_order "${list[@]}"
-if [[ -t 1 && -n ${TERM:-} ]]; then tput cnorm; fi
-list=("${update_order[@]}")
+printf '\nUpgradable: %s\n' "${#upgrade[@]}"
+[[ ! ${LIST_ONLY:-} ]] || return 0
 
-mkdir -p "${PACDIR}"
-up_list="$(mktemp ${PACTMP}/XXXXXX-debstall-up-list)"
-up_print="$(mktemp ${PACTMP}/XXXXXX-debstall-up-print)"
-up_urls="$(mktemp ${PACTMP}/XXXXXX-debstall-up-urls)"
-
-fancy_message sub $"Checking versions"
-
-tty_settings=''
-if [[ -t 0 ]]; then tty_settings="$(stty -g)"; fi
-
-N="$(nproc)"
-(
-    for i in "${list[@]}"; do
-        ((n = n % N))
-        if ((n++ == 0)); then
-            wait
-            if [[ -n $tty_settings ]]; then stty "$tty_settings" 2>/dev/null || :; fi
-        fi
-        (
-            unset _pkgbase _remoterepo
-            source "$METADIR/$i"
-            if [[ -n ${_pkgbase} ]]; then
-                localbase="${_pkgbase}"
-            else
-                unset localbase
-            fi
-
-            # localver is the current version of the package
-            localver="${_version}"
-            # if localver does not end with the correct pacstall version format, append it
-            [[ ! $localver =~ -pacstall[0-9]+$ && ! $localver =~ -pacstall[0-9]+~git[a-zA-Z0-9_-]{8}$ ]] && localver="${localver}-pacstall1"
-
-            if [[ -z "${_remoterepo}" ]]; then
-                _remoterepo="orphan"
-                sudo sed -i '/_remotebranch=/d' "$METADIR/$i"
-                echo '_remoterepo="orphan"' | sudo tee -a "$METADIR/$i" > /dev/null
-            fi
-            case "${_remoterepo}" in
-                *"github.com"*)
-                    remoterepo="${_remoterepo/'github.com'/'raw.githubusercontent.com'}/${_remotebranch}" ;;
-                *"gitlab.com"*)
-                    if [[ ${_remoterepo} != *"/-/raw/"* ]]; then
-                        remoterepo="${_remoterepo}/-/raw/${_remotebranch}"
-                    else
-                        remoterepo="${_remoterepo}"
-                    fi
-                ;;
-                *"git.sr.ht"*)
-                    if [[ ${_remoterepo} != *"/blob/"* ]]; then
-                        remoterepo="${_remoterepo}/blob/${_remotebranch}"
-                    else
-                        remoterepo="${_remoterepo}"
-                    fi
-                ;;
-                *"codeberg"*)
-                    if [[ ${_remoterepo} != *"/raw/branch/"* ]]; then
-                        remoterepo="${_remoterepo}/raw/branch/${_remotebranch}"
-                    else
-                        remoterepo="${_remoterepo}"
-                    fi
-                ;;
-                *)
-                    remoterepo="${_remoterepo}" ;;
-            esac
-            unset _remoterepo
-
-            # shellcheck source=./misc/scripts/search.sh
-            source "$SCRIPTDIR/scripts/search.sh"
-
-            IDXMATCH=$(printf "%s\n" "${REPOS[@]}" | awk "\$1 ~ /^${remoterepo//\//\\/}$/ {print NR-1}")
-
-            if [[ -n $IDXMATCH ]]; then
-                calc_repo_ver "$remoterepo" "${localbase:-${i}}" \
-                    && remotever="${comp_repo_ver}"
-                unset comp_repo_ver
-                remoteurl="${REPOS[$IDXMATCH]}"
-            else
-                parsedrepo="$(repo.parse "${remoterepo}")"
-                if [[ ${parsedrepo} =~ "#" ]]; then
-                    parsedrepo="${parsedrepo%%#*}${YELLOW}#${parsedrepo##*#}${NC}"
-                fi
-                if [[ ${remoterepo} != "orphan" ]]; then
-                    fancy_message warn $"Package %b is not on %b anymore" "${GREEN}${i}${NC}" "${CYAN}${parsedrepo}${NC}"
-                    sudo sed -i 's/_remoterepo=".*"/_remoterepo="orphan"/g' "$METADIR/$i"
-                    sudo sed -i '/_remotebranch=/d' "$METADIR/$i"
-                fi
-                unset parsedrepo
-            fi
-
-            if [[ $remotever != "${localver}" ]]; then
-                alterver="0.0.0"
-                for IDX in "${!REPOS[@]}"; do
-                    if [[ -n $IDXMATCH ]] && ((IDX == IDXMATCH)); then
-                        continue
-                    else
-                        calc_repo_ver "${REPOS[$IDX]}" "${localbase:-${i}}" \
-                            && ver="${comp_repo_ver}"
-                        unset comp_repo_ver
-                        if ver_compare "$alterver" "$ver"; then
-                            alterver="$ver"
-                            alterurl="${REPOS[$IDX]}"
-                        else
-                            alterurl="$REPO"
-                        fi
-                    fi
-                done
-                if [[ -n $remotever ]]; then
-                    if ver_compare "$remotever" "$alterver"; then
-                        remotever="$alterver"
-                        remoteurl="$alterurl"
-                    fi
-                elif [[ $alterver != "0.0.0" ]]; then
-                    remotever="$alterver"
-                    remoteurl="$alterurl"
-                fi
-            else
-                return
-            fi
-
-            if [[ -n $remotever ]]; then
-                if ver_compare "$localver" "$remotever"; then
-                    if [[ -n ${localbase} ]]; then
-                        echo "${localbase}:${i}" | tee -a "${up_list}" > /dev/null
-                    else
-                        echo "$i" | tee -a "${up_list}" > /dev/null
-                    fi
-                    updaterepo="$(repo.parse "${remoteurl}")"
-                    if [[ ${updaterepo} =~ "#" ]]; then
-                        updaterepo="${updaterepo%%#*}${YELLOW}#${updaterepo##*#}${NC}"
-                    fi
-                    printf "\t%s%s%s @ %s%s%s ( %s%s%s -> %s%s%s )\n" \
-                        "${GREEN}" "${i}" "${PURPLE}" "${CYAN}" "${updaterepo}" "${NC}" "${BLUE}" "${localver:-unknown}" "${NC}" "${BLUE}" "${remotever:-unknown}" "${NC}" | tee -a "${up_print}" > /dev/null
-                    echo "$remoteurl" | tee -a "${up_urls}" > /dev/null
-                    unset updaterepo
-                fi
-            fi
-        ) &
-    done
-    wait
-    if [[ -n $tty_settings ]]; then stty "$tty_settings" 2>/dev/null || :; fi
-)
-
-if [[ ! -s ${up_list} ]]; then
-    $repo_upgrades_available || fancy_message info $"Nothing to upgrade"
-else
-    echo
-    fancy_message info $"Packages can be upgraded"
-    echo -e "Upgradable: $(wc -l < "${up_print}")
-${BOLD}$(cat "${up_print}")${NC}\n"
-
-    if [[ ! ${LIST_ONLY} ]]; then
-        declare -A remotes=()
-        declare -A bases=()
-        while read -r pkg && read -r remote <&3; do
-            upgrade+=("${pkg#*:}")
-            remotes[${pkg#*:}]="${remote}"
-            [[ ${pkg} =~ ':' ]] && bases[${pkg#*:}]="${pkg%:*}"
-        done < "${up_list}" 3< "${up_urls}"
-
-        dep_tree.loop_traits update_order "${upgrade[@]}"
-        dep_tree.trim_pacdeps update_order
-        upgrade=("${update_order[@]}")
-
-        export local='no'
-        if ! cd "$PACDIR" 2> /dev/null; then
-            error_log 1 "upgrade"
-            fancy_message error $"Could not enter %s" "${PACDIR}"
-            exit 1
-        fi
-        for to_upgrade in "${upgrade[@]}"; do
-            PACKAGE="${to_upgrade}"
-            ask $"Do you want to upgrade %b?" "${GREEN}${PACKAGE}${NC}" Y
-            if ((answer == 0)); then
-                continue
-            fi
-
-            export REPO="${remotes[${PACKAGE}]}"
-            if [[ -n ${bases[$PACKAGE]} ]]; then
-                CHILD="${PACKAGE}"
-                PACKAGE="${bases[$PACKAGE]}"
-                export CHILD PACKAGE
-            fi
-            export URL="$REPO/packages/$PACKAGE/$PACKAGE.pacscript"
-            # shellcheck source=./misc/scripts/get-pacscript.sh
-            if ! source "$SCRIPTDIR/scripts/get-pacscript.sh"; then
-                fancy_message error $"Failed to download the %b pacscript" "${GREEN}${PACKAGE}${NC}"
-                continue
-            fi
-            # shellcheck source=./misc/scripts/package-base.sh
-            source "$SCRIPTDIR/scripts/package-base.sh"
-        done
+dep_tree.loop_traits update_order "${upgrade[@]}"
+dep_tree.trim_pacdeps update_order
+export local=no
+cd "$PACDIR" || return 1
+# shellcheck source=./misc/scripts/source-install.sh
+source "$SCRIPTDIR/scripts/source-install.sh" || return 1
+for to_upgrade in "${update_order[@]}"; do
+    PACKAGE="${bases[$to_upgrade]}"
+    [[ ! ${completed_groups[$PACKAGE]:-} ]] || continue
+    ask $"Do you want to upgrade %b?" "${GREEN}${to_upgrade}${NC}" Y
+    ((answer != 0)) || continue
+    current="$(sed -n 's/^_version="\([^"]*\)"$/\1/p' "$METADIR/$to_upgrade")"
+    if [[ $current != "${planned_versions[$to_upgrade]}" ]]; then
+        fancy_message error $"Installed version of %s changed during preparation" "$to_upgrade"
+        return 1
     fi
-fi
 
-rm -f "${up_list:?}" "${up_print:?}" "${up_urls:?}"
+    if ! verify_upgrade_candidate "${remotes[$to_upgrade]}" "$PACKAGE" \
+        "${target_versions[$to_upgrade]}" "${planned_arches[$to_upgrade]}"; then
+        fancy_message error $"The update candidate for %s changed during preparation" "$to_upgrade"
+        return 1
+    fi
+
+    export PACKAGE REPO="${remotes[$to_upgrade]}"
+    unset CHILD PKGPATH
+    [[ $PACKAGE == "$to_upgrade" ]] || export CHILD="$to_upgrade"
+    export URL="$REPO/packages/$PACKAGE/$PACKAGE.pacscript"
+    # shellcheck source=./misc/scripts/get-pacscript.sh
+    if ! source "$SCRIPTDIR/scripts/get-pacscript.sh"; then
+        fancy_message error $"Failed to download the %b pacscript" "${GREEN}${PACKAGE}${NC}"
+        return 1
+    fi
+    if recipe_uses_clean_build "$PACDIR/$PACKAGE.pacscript"; then
+        install_debian_source_recipe "$PACDIR/$PACKAGE.pacscript" \
+            "$PACKAGE" "$REPO" "$PWD" "${planned_arches[$to_upgrade]}" \
+            "$to_upgrade" "${target_versions[$to_upgrade]}" || return 1
+        completed_groups["$PACKAGE"]=1
+    else
+        run_host_recipe || return 1
+    fi
+done
+apt_package_transaction apply upgrade
 # vim:set ft=sh ts=4 sw=4 et:

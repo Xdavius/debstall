@@ -110,6 +110,17 @@ fetched from the Debian pool and Debian Snapshot.
   Select the binary package names to export and test as runtime outputs. An
   empty list uses the normal binary outputs.
 
+- `debian_version`
+  Exact version from the top entry in `debian/changelog` after patching.
+  Publish it at the `pkgbase` level in `.SRCINFO` so Debstall can detect
+  an update without building the recipe.
+
+- `debian_source_package`
+  Debian source package name if it differs from the recipe name. Publish
+  it beside `debian_version` in `.SRCINFO`. During update detection,
+  Debstall compares binaries from that source and skips bundled binaries
+  from other sources.
+
 Prerequisite recipe paths are relative to the declaring recipe and must stay
 within the copied recipe tree. Publish the `.dsc`, patches, and prerequisite
 recipe files through

@@ -41,7 +41,15 @@ trap 'rm -rf -- "$work"' EXIT
 )
 SCRIPTDIR="$work/share"
 METADIR="$work/metadata"
-mkdir -p "$SCRIPTDIR/apt-repositories" "$METADIR"
+mkdir -p "$SCRIPTDIR/apt-repositories" "$METADIR" "$work/bin"
+root="$(cd -- "$scripts/../.." && pwd)"
+ln -s -- "$root/libdebstall" "$SCRIPTDIR/libdebstall"
+cat > "$work/bin/dpkg-query" <<'SH'
+#!/bin/bash
+dpkg-query "$@"
+SH
+chmod +x "$work/bin/dpkg-query"
+export PATH="$work/bin:$PATH" work
 printf '%s\n' https://example.invalid/debian/ > "$SCRIPTDIR/apt-repositories/test-repo.list"
 printf 'demo\tDevelopment tools\nmissing\tUnavailable\n' >> "$SCRIPTDIR/apt-repositories/test-repo.list"
 printf '_name="test-repo"\n_pkgbase="test-repo"\n_version="1.0-1"\n' > "$METADIR/test-repo"
@@ -50,7 +58,16 @@ DISABLE_PROMPTS=yes
 dpkg-query() {
     case ${*: -1} in
         test-repo) printf 'installed\n' ;;
-        demo:amd64) printf 'installed\t1.0-1\tamd64\n' ;;
+        extra:amd64)
+            printf 'demo\tamd64\t1.0-1\tinstalled\nextra\tamd64\t0.9-1\tinstalled\n'
+            ;;
+        demo:amd64)
+            if [[ $# == 4 ]]; then
+                printf 'demo\tamd64\t1.0-1\tinstalled\n'
+            else
+                printf 'installed\t1.0-1\tamd64\n'
+            fi
+            ;;
         *)
             printf 'test-repo\tall\t1.0-1\tinstalled\n'
             [[ ! -s $work/installed ]] || printf 'demo\tamd64\t%s\tinstalled\n' "$(< "$work/installed")"
@@ -58,10 +75,15 @@ dpkg-query() {
     esac
 }
 
+export -f dpkg-query
+
 apt_repo_candidates() {
     [[ $1 == https://example.invalid/debian/ ]] || return 1
     if [[ $2 == demo ]]; then
         printf 'demo\t1.0-1\tamd64\n'
+        if [[ ${3:-} == extra ]]; then
+            printf 'extra\t1.0-1\tamd64\n'
+        fi
     fi
 }
 
@@ -70,6 +92,30 @@ apt-get() {
     if [[ $1 == -y ]]; then
         [[ ! -e $work/fail ]] || return 1
         printf '1.0-1\n' > "$work/installed"
+    fi
+}
+
+cat > "$work/bin/apt-get" <<'SH'
+#!/bin/bash
+apt-get "$@"
+SH
+cat > "$work/bin/sudo" <<'SH'
+#!/bin/bash
+[[ ${1:-} != -n ]] || shift
+[[ ${1:-} == apt-get || ${1:-} == /usr/bin/python3 ]] || exit 1
+exec "$@"
+SH
+chmod +x "$work/bin/apt-get" "$work/bin/sudo"
+export -f apt-get
+refresh_apt_indexes() { apt-get update; }
+apt_host_artifact() { apt-get -s install "$2"; }
+python3() {
+    if [[ $2 == */planning_adapter.py && $3 == apply ]]; then
+        while [[ $1 != -- ]]; do shift; done
+        shift
+        apt-get -s "$@" && apt-get -y "$@"
+    else
+        command python3 "$@"
     fi
 }
 
@@ -83,6 +129,9 @@ touch "$work/fail"
 if apt_repo_select_packages test-repo demo; then exit 1; fi
 [[ ! -e $METADIR/demo ]]
 rm -- "$work/fail"
+if apt_repo_select_packages test-repo demo extra 2>"$work/verify-error"; then exit 1; fi
+grep -Fq 'Could not confirm installation of extra:amd64=1.0-1' "$work/verify-error"
+[[ ! -e $METADIR/demo && ! -e $METADIR/extra ]]
 apt_repo_select_packages test-repo demo
 grep -Fxq -- '-s --no-remove --reinstall install demo:amd64=1.0-1' "$work/apt"
 grep -Fxq '_apt_repo_uri="https://example.invalid/debian/"' "$METADIR/demo"

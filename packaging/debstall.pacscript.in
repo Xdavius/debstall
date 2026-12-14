@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+pkgname=debstall
+pkgver='@VERSION@'
+pkgrel='@REVISION@'
+pkgdesc='Debstall engine and command-line frontend'
+arch=('all')
+compatible=('debian:trixie')
+multiarch=false
+maintainer=('Debstall <debstall@localhost>')
+debian_source='@DSC@'
+debian_version='@DEBIAN_VERSION@'
+debian_runtime=('python3-debstall' 'debstall')

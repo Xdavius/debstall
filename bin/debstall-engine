@@ -1,0 +1,13 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+from pathlib import Path
+import sys
+
+checkout = Path(__file__).resolve().parents[1]
+data = checkout if (checkout / "libdebstall/__main__.py").is_file() else Path("/usr/share/debstall")
+sys.path.insert(0, str(data))
+
+from libdebstall.__main__ import main
+
+main()
