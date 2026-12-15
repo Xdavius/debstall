@@ -241,10 +241,10 @@ function install_apps() (
     fancy_message info "Preparing Debstall files"
     local staging client engine script lang pid failed=0
     local -a pids=() client_scripts=(add-repo apt-repo dep-tree error-log get-pacscript manage-repo
-        package-groups quality-assurance query-info remove repo-upgrade repo-versions report runtime search source-install update upgrade)
+        package-groups quality-assurance query-info remove repo-upgrade repo-versions report runtime search candidates interactive search-candidates source-install update upgrade)
     local -a engine_scripts=(build bwrap checks error-log fetch-sources package-base package package-repository
         report runtime source-entry srcinfo target version-constraints)
-    local -a builder_scripts=(artifacts catalog-metadata chroot config debscript debian-source dkms git-source package-metadata recipe-worker)
+    local -a builder_scripts=(artifacts batch batch-run cargo catalog-metadata chroot config debhelper debscript debian-source dkms git-source package-metadata recipe-worker)
     client="$installer_dir/apps/debstall"
     engine="$installer_dir/apps/makedebpkg"
 

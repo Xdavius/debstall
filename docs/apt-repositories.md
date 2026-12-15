@@ -52,7 +52,7 @@ command without `--dry-run`.
 | --------------------- | ---------------------------- |
 | `apt_repo_url`        | Vendor archive URL           |
 | `apt_repo_key`        | Signing key filename         |
-| `apt_repo_suite`      | Named suite or exact path    |
+| `apt_repo_suite`      | Named suites or exact path   |
 | `apt_repo_components` | Named suite components       |
 | `apt_repo_packages`   | Optional packages and labels |
 
@@ -60,8 +60,9 @@ command without `--dry-run`.
   Downloaded or companion `.gpg` or `.asc` filename referenced in `source`.
 
 - `apt_repo_suite`
-  A named APT suite such as `stable`, or an exact path ending in `/`. The
-  default is `/`.
+  A named suite such as `stable`, several space-separated named suites, or
+  an exact path ending in `/`. Exact-path suites are used alone. The default
+  is `/`.
 
 - `apt_repo_components`
   Components such as `('main')` for a named suite. Omit for an exact-path
@@ -125,3 +126,19 @@ The NVIDIA recipe declares both `conflicts` and `replaces` for the earlier
 tracked package selections to the new group. Debstall simulates the APT
 transaction before applying the replacement.
 [NVIDIA recipe](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
+
+## Fast Forward for Debian 13
+
+```bash
+debstall -I debian-fastforward-repo
+```
+
+The recipe configures the four Trixie Fast Forward suites, including
+Security, Updates and Backports, with `main`, `contrib`, `non-free` and
+`non-free-firmware`. It packages the signing key and installs
+`/etc/apt/preferences.d/debian-fastforward-repo.pref` with priority `100`
+for each suite. The temporary repository preview also loads this preference.
+The source and preference files are tracked as dpkg configuration files.
+
+Repository and key details follow the
+[Fast Forward installation guide](https://fastforward.debian.net/doc/installation/).

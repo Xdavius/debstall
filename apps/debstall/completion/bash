@@ -174,7 +174,7 @@ _debstall() {
                 COMPREPLY=($(compgen -W "-B -K -I -R -Up" -- "$cur"))
                 return
             fi
-            COMPREPLY=($(compgen -W "-I -S -R -A -U -V -L -Up -Qi -T" -- "$cur"))
+            COMPREPLY=($(compgen -W "-I -S -R -A -U -V -L -Up -Qi -T --select --dry-run --yes" -- "$cur"))
             return
             ;;
     esac

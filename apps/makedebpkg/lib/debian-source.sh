@@ -167,6 +167,23 @@ build_debian_recipe() (
             exit 1
         fi
     done
+    # Hash sibling files as well as the dependency recipe to invalidate patches.
+    dependency_cache=''
+    if [[ ${DEBSTALL_DEPENDENCY_CACHE:-} && $destination != /tmp/debstall-output && $build_action == build ]]; then
+        dependency_key="$(cd "${recipe_file%/*}" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)"
+        dependency_key="${dependency_key%% *}"
+        dependency_cache="$DEBSTALL_DEPENDENCY_CACHE/$target_arch-$target_suite-$dependency_key-${recipe_file##*/}-${runtime_output:+runtime}"
+        if [[ -f $dependency_cache/complete ]]; then
+            install -d "$destination"
+            cp -- "$dependency_cache/build/"*.deb "$destination/"
+            if [[ -n $runtime_output && -d $dependency_cache/runtime ]]; then
+                install -d "$runtime_output"
+                cp -- "$dependency_cache/runtime/"*.deb "$runtime_output/"
+            fi
+            printf 'Reusing prerequisite %s for %s\n' "${recipe_file##*/}" "$target_arch" >&2
+            exit 0
+        fi
+    fi
     # This mode is explicit and reads only the trusted local recipe in the chroot.
     recipe_dir="${recipe_file%/*}"
     compatible=()
@@ -184,7 +201,7 @@ build_debian_recipe() (
     debscript_local_files=()
     debscript_dkms_sources=()
     unset debscript_dkms_name debscript_dkms_config
-    unset debian_source debian_backports debscript_source debscript_from debscript_branch debscript_type
+    unset debian_source debian_backports debscript_source debscript_from debscript_branch debscript_tag debscript_buildsystem debscript_sourcedir debscript_type
     # shellcheck disable=SC1090
     source "$recipe_file"
     # shellcheck disable=SC1091
@@ -261,7 +278,11 @@ build_debian_recipe() (
         fi
         runuser -u nobody -- patch --directory=source --strip=1 --batch --forward --fuzz=0 < "$patch_path"
     done
-    if [[ ${debscript_type:-} == dkms ]]; then generate_dkms_source; fi
+    if [[ ${debscript_type:-} == dkms ]]; then
+        generate_dkms_source
+    elif [[ ${debscript_from:-} == git && ${debscript_buildsystem:-} ]]; then
+        generate_cargo_source
+    fi
     if [[ ${debscript_names_explicit:-true} == false ]]; then
         mapfile -t pkgname < <(awk '$1 == "Package:" { print $2 }' source/debian/control)
     fi
@@ -275,7 +296,7 @@ build_debian_recipe() (
             apt-get "${apt_options[@]}" -y --no-install-recommends install /tmp/debstall-input/build-deps/*.deb
         fi
         # Runtime validation excludes dependencies installed only for the build.
-        cp /var/lib/dpkg/status /tmp/debstall-apt-status
+        cp "${DEBSTALL_RUNTIME_STATUS:-/var/lib/dpkg/status}" /tmp/debstall-apt-status
     fi
     for kind in pacdeps pacbuilddeps; do
       declare -n dependencies="$kind"
@@ -305,7 +326,15 @@ build_debian_recipe() (
     if [[ $build_action == check ]]; then exit 0; fi
 
     apt-get "${apt_options[@]}" -y build-dep ./source
-    (cd source && runuser -u nobody -- env HOME="$PWD" dpkg-buildpackage -b -us -uc)
+    build_environment=()
+    if [[ ${debscript_buildsystem:-} == cargo ]]; then
+        cargo_home=/tmp/debstall-cargo-cache
+        install -d -o nobody "$cargo_home"
+        runuser -u nobody -- env HOME="$build_dir" CARGO_HOME="$cargo_home" \
+            cargo fetch --locked --manifest-path "source/$debscript_sourcedir/Cargo.toml"
+        build_environment+=("CARGO_HOME=$cargo_home")
+    fi
+    (cd source && runuser -u nobody -- env HOME="$PWD" "${build_environment[@]}" dpkg-buildpackage -b -us -uc)
     get_binaries
     runtime_packages=()
     if [[ -n $runtime_output ]]; then
@@ -331,6 +360,15 @@ build_debian_recipe() (
         if [[ -n $runtime_output ]]; then
             install -d "$runtime_output"
             cp -- "${runtime_packages[@]}" "$runtime_output/"
+        fi
+        if [[ $dependency_cache ]]; then
+            install -d "$dependency_cache/build"
+            cp -- "${packages[@]}" "$dependency_cache/build/"
+            if ((${#runtime_packages[@]})); then
+                install -d "$dependency_cache/runtime"
+                cp -- "${runtime_packages[@]}" "$dependency_cache/runtime/"
+            fi
+            touch "$dependency_cache/complete"
         fi
         mv -- "${packages[@]}" "$destination/"
     fi

@@ -130,8 +130,11 @@ Validation reads the recipe and checks its local files. The remaining
 commands run through the Debian source backend. Existing `.pacscript`
 recipes declaring `debian_source` use the same backend.
 
-Git sources use `from = "git"`, `type = "dkms"` and an optional `branch`.
-An omitted branch uses the remote default branch. The version is
+Git sources use `from = "git"` with `type = "dkms"` or
+`buildsystem = "cargo"`. `branch` selects a branch and `tag` selects a fixed
+tag. These fields are mutually exclusive. An omitted reference uses the
+remote default branch. Numeric tags such as `0.9.2` or `v0.9.2` produce
+`0.9.2-debstall1`. Other references use
 `0~git<TIMESTAMP>.<COMMIT>`, using the commit timestamp in UTC and its first
 12 hexadecimal digits.
 
@@ -178,8 +181,40 @@ xonedo recipe uses it to bundle the four dongle firmwares under
 referenced by upstream `install/firmware.sh` and checked against its SHA256
 values. The recipe keeps these values in `firmware/SHA256SUMS`.
 
-Catalogue discovery and installation of `.debscript` through the Debstall
-CLI remain to be integrated.
+Catalogue discovery and installation read the generated recipe index.
+`debstall -I xboxctl` offers the available providers and architectures,
+then builds the selected debscript through `makedebpkg`.
+
+### Cargo automation
+
+```toml
+pkgname = "xboxctl"
+source = "https://github.com/bb441db/xboxctl.git"
+from = "git"
+tag = "0.9.2"
+buildsystem = "cargo"
+target = "trixie"
+arch = ["amd64"]
+debian_backports = true
+makedepends = ["rustc>=1.99", "cargo>=1.99"]
+```
+
+The Cargo backend generates the Debian control file, changelog and rules.
+It automatically adds Cargo, Rust, pkgconf and a resolved debhelper
+compatibility level. The target's Debian packages provide the toolchain.
+`buildsystem = "auto"` also detects a Cargo manifest. `sourcedir` selects a
+relative crate directory and defaults to `.`. A lockfile is required in
+that directory or at the source root.
+
+The preparation phase runs `cargo fetch --locked` as the build user. Build
+and tests use `--frozen`, and installation uses `--locked --offline`.
+The cache is shared by Cargo recipes in the same chroot session.
+`DEBSTALL_BUILD_CORES` controls Cargo parallelism. Binary targets are
+installed under `/usr/bin`, with runtime dependencies computed by
+`dh_shlibdeps`. Each Cargo recipe produces one Debian binary package.
+`files` and `local_files` support companion files, including xboxctl's
+udev rules. Numeric tags supply `CI_VERSION` to upstream build scripts.
+
 
 ### Debstall split-package prototype
 
@@ -195,10 +230,10 @@ into that binary package staging directory. `backup` identifies Debian
 conffiles using package-relative paths. `tag` selects a fixed upstream tag
 and is intended to be mutually exclusive with `branch`.
 
-The current reader and Git backend do not yet implement these prototype
-fields or tables. The current Git build path supports DKMS recipes. The
-prototype records the additional requirements for ordinary Git sources and
-per-package installation. Its source selection matches the pacscript's
+The reader supports Git tags and Cargo source directories. Makefile builds,
+`pkgver`/`pkgrel` overrides and per-package tables in this prototype remain
+to be implemented. The Git build path supports DKMS and Cargo recipes.
+The prototype records the additional requirements for per-package installation. Its source selection matches the pacscript's
 `v7.4.1` tag. The versioned dependency on `makedebpkg` also matches that
 pacscript.
 

@@ -150,3 +150,7 @@ complete -f -c debstall -n "_seen $log_cmds" -a "(command ls -1aA /var/lib/debst
 complete -f -c debstall -n "_seen $pacscript_cmds" -a "(find -maxdepth 1 -type f -name '*.pacscript' | sed 's/.pacscript//g' | sed 's/.\///g')"
 
 # vim:set ft=sh ts=4 sw=4 et:
+
+complete -f -c debstall -l select -r -d 'Select result numbers and ranges'
+complete -f -c debstall -l dry-run -d 'Preview package selection'
+complete -f -c debstall -l yes -d 'Confirm an explicit selection'

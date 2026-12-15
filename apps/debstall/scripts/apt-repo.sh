@@ -65,10 +65,24 @@ function apt_repo_workspace() {
             *) return 1 ;;
         esac
     done < "$source" > "$work/sources/$recipe.sources"
+    # Apply the packaged repository policy while previewing its candidates.
+    mkdir -p -- "$work/preferences" || return 1
+    local preference packaged_preference="$work/tree/etc/apt/preferences.d/$recipe.pref"
+    for preference in /etc/apt/preferences.d/*; do
+        [[ -f $preference ]] || continue
+        if [[ ${preference##*/} == "$recipe.pref" && -e $packaged_preference ]]; then continue; fi
+        ln -s -- "$preference" "$work/preferences/${preference##*/}" || return 1
+    done
+    preference="$packaged_preference"
+    if [[ -e $preference || -L $preference ]]; then
+        [[ -f $preference && ! -L $preference ]] || return 1
+        cp -- "$preference" "$work/preferences/$recipe.pref" || return 1
+    fi
     repo_apt_config="$work/apt.conf"
     cat > "$repo_apt_config" <<APT
 Dir::Etc::sourcelist "/dev/null";
 Dir::Etc::sourceparts "$work/sources";
+Dir::Etc::preferencesparts "$work/preferences";
 Dir::State::lists "$work/indexes";
 Dir::Cache::pkgcache "";
 Dir::Cache::srcpkgcache "";

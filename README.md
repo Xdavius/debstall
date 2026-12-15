@@ -66,6 +66,44 @@ were installed before Debstall. APT uses its normal version selection for
 new Debstall installs. Existing Debstall pins can still affect APT until the
 associated packages are replaced or restored, or the preferences are removed.
 
+## Search and select packages
+
+```bash
+debstall mesa
+debstall -I mesa-vulkan-drivers
+debstall -I package1 package2
+```
+
+A search term can match a binary, a Debian source or a recipe. Results are
+grouped by repository, suite and source version. Configured Backports
+versions appear alongside the other available versions. Each APT result
+shows the installed version, its priority and whether it is the default
+candidate. Recipe results show the target suite and declared architectures.
+
+Enter several result numbers or ranges, such as `1 3-5`, to choose the
+packages to install. Debstall checks conflicting provider choices, downloads
+the exact selected APT archives and verifies their SHA256 checksums. Recipes
+with the same target suite and architecture share a build session. Selected
+outputs and their dependencies are simulated and installed together by APT.
+Repository recipes retain their existing repository setup menu.
+
+```bash
+debstall mesa --dry-run --select '1 3-5'
+debstall -I package --select 2 --yes
+debstall -I ./mesa.debscript
+```
+
+`--dry-run` previews the selection. `--yes` requires explicit result numbers.
+Result numbers refer to the displayed local indexes and configured catalogs.
+`-S` displays search results and `--search-candidates` emits TSV rows.
+Source failures are reported alongside accessible results. Search returns
+`0` for matches, `1` for no matches and `2` for a source failure.
+
+New catalogs publish `candidates.index` and `recipe-files.index`, generated
+with `scripts/candidate-index.sh` in the recipes repository. Older catalogs
+can provide `srclist` and `.debstall-files`. Discovery and selection use
+Bash, AWK and Debian commands.
+
 ## APT repository recipes
 
 A recipe ending in `-repo` can set up an APT source and offer packages from

@@ -14,6 +14,7 @@ usage() {
         'Use --host to build a clean_build=false recipe on the current system (requires root).' \
         'Use --validate to read and validate a .debscript.' \
         'Use --srcinfo to emit metadata for a local recipe without building its binaries.' \
+        'Use --batch MANIFEST [--suite SUITE] [--arch ARCH] [--output DIRECTORY] [--print0] to build one recipe path per manifest line in a shared chroot.' \
         'Use --print0 for absolute NUL-separated paths to the packages produced. Build logs go to stderr.'
 }
 
@@ -30,6 +31,10 @@ fi
 builder_lib="$builder_dir/lib"
 scripts="$builder_dir/scripts"
 case "${1:-}" in
+    --batch)
+        shift
+        exec bash "$builder_lib/batch.sh" "$builder_dir" "$@"
+        ;;
     --annotate)
         shift
         (($# >= 5 && $# <= 8)) || exit 2
@@ -56,11 +61,13 @@ report=''
 child=''
 dependency_records=''
 source_base=''
+prepare_input=''
 while (($#)); do
     case "$1" in
-        --config|--suite|--arch|--output|--with-debs|--report|--package|--dependency-records|--source-base)
+        --config|--suite|--arch|--output|--with-debs|--report|--package|--dependency-records|--source-base|--prepare-input)
             (($# >= 2)) && [[ -n $2 && $2 != -* ]] || fail "Missing value for $1"
             case "$1" in
+                --prepare-input) prepare_input="$2" ;;
                 --config) config_file="$2" ;;
                 --suite) suite="$2" ;;
                 --arch) arch="$2" ;;
@@ -117,8 +124,8 @@ if [[ $name == *.debscript ]]; then
         exit 0
     fi
     ! $host || fail '.debscript builds require a chroot'
-    if [[ $debscript_from == git && $debscript_type != dkms ]]; then
-        fail 'Git builds currently require type = "dkms"'
+    if [[ $debscript_from == git && $debscript_type != dkms && ! $debscript_buildsystem ]]; then
+        fail 'Git builds require type = "dkms" or buildsystem = "cargo"'
     fi
     debscript_data="$(write_debscript_recipe)" || exit 1
     mode=debian-source
@@ -266,7 +273,7 @@ if [[ $debscript_data ]]; then
 fi
 cp -- "$builder_lib/debian-source.sh" "$work/debstall-input/"
 cp -- "$builder_lib/git-source.sh" "$work/debstall-input/"
-cp -- "$builder_lib/dkms.sh" "$work/debstall-input/"
+cp -- "$builder_lib/dkms.sh" "$builder_lib/cargo.sh" "$builder_lib/debhelper.sh" "$work/debstall-input/"
 cp -- "$builder_lib/chroot.sh" "$work/debstall-input/run"
 printf '%s\n' "$source_base" > "$work/debstall-input/source-base"
 
@@ -294,6 +301,19 @@ hook_work="${hook_work//\"/\\\"}"
 export_hook=()
 if ! $check; then
     export_hook=("--customize-hook=copy-out /tmp/debstall-output \"$hook_work\"")
+fi
+if [[ $prepare_input ]]; then
+    ! $host && ! $check && ! $inspect || fail 'Batch preparation requires a clean build'
+    [[ ! -e $prepare_input ]] || fail 'Batch input already exists'
+    mkdir -p -- "$prepare_input"
+    cp -a -- "$work/debstall-input/." "$prepare_input/"
+    build_backports=false
+    if [[ ${debian_backports:-false} == true ]] ||
+        grep -Eq "^[[:blank:]]*debian_backports[[:blank:]]*=[[:blank:]]*(true|\"true\"|'true')[[:blank:]]*(#.*)?$" "$recipe"; then
+        build_backports=true
+    fi
+    printf '%s\n' "$arch" "$name" "$mode" "$suite" "$build_cores" "$chroot_tmp" "$build_backports" > "$prepare_input/job"
+    exit
 fi
 TMPDIR="$chroot_tmp" mmdebstrap --mode=unshare --variant="$variant" --architectures="$arch" --include="$deps" \
     --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \

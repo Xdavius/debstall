@@ -32,6 +32,17 @@ trap 'rm -rf -- "$work"' EXIT
     grep -Fxq 'Components: main contrib' "$source_file"
     if grep -q '^Architectures:' "$source_file"; then exit 1; fi
 
+    apt_repo_suite='trixie trixie-updates'
+    apt_repo_write_package test-repo "$work/multiple" "$work/sources" all
+    grep -Fxq 'Suites: trixie trixie-updates' "$work/multiple/etc/apt/sources.list.d/test-repo.sources"
+    apt_repo_suite='trixie /'
+    if apt_repo_write_package test-repo "$work/mixed" "$work/sources" all 2>/dev/null; then exit 1; fi
+    [[ ! -e $work/mixed ]]
+    apt_repo_suite=$'trixie\nTrusted: yes'
+    if apt_repo_write_package test-repo "$work/injected" "$work/sources" all 2>/dev/null; then exit 1; fi
+    [[ ! -e $work/injected ]]
+    apt_repo_suite=trixie
+
     apt_repo_components=()
     if apt_repo_write_package test-repo "$work/bad-suite" "$work/sources" amd64 2>/dev/null; then exit 1; fi
     apt_repo_suite=/

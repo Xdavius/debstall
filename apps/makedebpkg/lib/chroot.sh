@@ -37,11 +37,12 @@ if [[ $3 == debian-source ]]; then
     source /tmp/debstall-input/debian-source.sh
     source /tmp/debstall-input/git-source.sh
     source /tmp/debstall-input/dkms.sh
+    source /tmp/debstall-input/cargo.sh
     # Keep the original suite sources for the runtime check, including when a
     # nested recipe enables backports later.
     install -d "$runtime_base_sources"
     if [[ -d /etc/apt/sources.list.d ]]; then
-        cp -a /etc/apt/sources.list.d/. "$runtime_base_sources/"
+        cp -a "${DEBSTALL_RUNTIME_SOURCES:-/etc/apt/sources.list.d}/." "$runtime_base_sources/"
     fi
     build_debian_recipe "/tmp/debstall-input/recipe/$2" /tmp/debstall-output "$4"
 else
@@ -57,7 +58,7 @@ else
     install -Dm755 -t /usr/share/makedebpkg/scripts /tmp/debstall-input/scripts/*.sh
     install -d /tmp/debstall-output
     cd /tmp/debstall-output
-    cp /var/lib/dpkg/status /tmp/debstall-apt-status
+    cp "${DEBSTALL_RUNTIME_STATUS:-/var/lib/dpkg/status}" /tmp/debstall-apt-status
     read -r source_base < /tmp/debstall-input/source-base
     DEBSTALL_IN_CLEAN_BUILD=1 bash /usr/share/makedebpkg/recipe-worker.sh /usr/share/makedebpkg \
         /tmp/makedebpkg build "/tmp/debstall-input/recipe/$2" '' '' '' "$source_base" </dev/null

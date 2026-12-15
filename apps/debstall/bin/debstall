@@ -102,6 +102,23 @@ if [[ ! -r $cli_scripts/report.sh ]]; then
     entry_path="$(realpath -- "${BASH_SOURCE[0]}")" || exit 1
     cli_scripts="${entry_path%/bin/debstall}/scripts"
 fi
+# Route generic package queries before legacy flag handling or privilege elevation.
+interactive_mode=''
+interactive_arguments=()
+case "${1:-}" in
+    -S|--search) interactive_mode=search; interactive_arguments+=(--query); shift ;;
+    -I|--install)
+        if [[ ${2:-} == *.debscript ]] || [[ ${2:-} && $2 != *[@:/]* && $2 != *.pacscript && $2 != -* ]]; then
+            interactive_mode=install
+            shift
+        fi
+        ;;
+    [!-]*) interactive_mode=install; interactive_arguments+=(--query) ;;
+esac
+if [[ $interactive_mode ]]; then
+    [[ $interactive_mode != search ]] || interactive_arguments+=(--search)
+    exec bash "$cli_scripts/interactive.sh" "${interactive_arguments[@]}" "$@"
+fi
 source "$cli_scripts/report.sh" || exit 1
 source "$cli_scripts/runtime.sh" || exit 1
 source "$cli_scripts/package-groups.sh" || exit 1
@@ -320,7 +337,7 @@ fi
 
 if [[ ! -t 0 ]]; then
     NON_INTERACTIVE=true
-    if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 ]]; then
+    if [[ ${DEBSTALL_IN_CLEAN_BUILD:-} != 1 && " $* " != *" --search-candidates "* ]]; then
         fancy_message warn $"Reading input from pipe"
     fi
 fi
@@ -378,7 +395,7 @@ done
 
 # Check if only one command flag is being used
 short_commands=("-I" "-S" "-R" "-D" "-A" "-Rr" "-U" "-L" "-Lu" "-Up" "-Qa" "-Sd" "-Si" "-Ci" "-M" "-T" "-V" "-h")
-long_commands=("--repo-packages" "--install" "--search" "--remove" "--download" "--add-repo" "--remove-repo" "--update" "--list" "--list-upgrades" "--upgrade" "--quality-assurance" "--search-description" "--search-info" "--cache-info" "--mark" "--tree" "--version" "--help")
+long_commands=("--search-candidates" "--repo-packages" "--install" "--search" "--remove" "--download" "--add-repo" "--remove-repo" "--update" "--list" "--list-upgrades" "--upgrade" "--quality-assurance" "--search-description" "--search-info" "--cache-info" "--mark" "--tree" "--version" "--help")
 commands=("${short_commands[@]}" "${long_commands[@]}")
 mapfile -t matches < <(
     comm -12 --nocheck-order \
@@ -400,7 +417,7 @@ function lock() {
     # Total number of options flags, increase when needed
     local option_flags=5
     local ignore_short="-S -D -A -Rr -V -L -T -Sd -Si -Ci -h"
-    local ignore_long="--search --download --add-repo --remove-repo --version --tree --search-description --search-info --cache-info --help"
+    local ignore_long="--search --search-candidates --download --add-repo --remove-repo --version --tree --search-description --search-info --cache-info --help"
     local ignore="$ignore_short $ignore_long"
 
     local valid
@@ -489,7 +506,8 @@ while [[ $1 != "--" ]]; do
             ;;
 
         -h | --help)
-            echo -e "Usage: debstall [-x] [-h] {-I,-S,-R,-D,-A,-Rr,-U,-L,-Lu,-Up,-Qa,-Sd,-Si,-Ci,-M,-T,-V} [-P] [-K] [-B] [-Nc] [-Q] [-Ns]
+            echo -e "Usage: debstall <search term> [--select \"1 3-5\"] [--dry-run]
+       debstall [-x] [-h] {-I,-S,-R,-D,-A,-Rr,-U,-L,-Lu,-Up,-Qa,-Sd,-Si,-Ci,-M,-T,-V} [-P] [-K] [-B] [-Nc] [-Q] [-Ns]
 
 A recipe-based package manager for Debian.
 
@@ -498,9 +516,11 @@ Commands:
         Build a local recipe in a clean Debian chroot.
         For Debian source recipes, add --check to resolve build dependencies without compiling the main package.
     ${BOLD}-I${NC}, ${BOLD}--install${NC} <package>
-        Install a package.
+        Choose package providers and binaries, then prepare a common APT transaction.
     ${BOLD}-S${NC}, ${BOLD}--search${NC} <package>
-        Search for a package.
+        Search APT and recipes. Enter numbers or ranges to select packages.
+    ${BOLD}--search-candidates${NC} <package-or-source>
+        Compare candidates from local APT indexes and configured recipe catalogs.
     ${BOLD}--repo-packages${NC} <recipe-repo> [package ...]
         Choose or install packages offered by an installed APT repository recipe.
     ${BOLD}-R${NC}, ${BOLD}--remove${NC} <package or recipe> [--restore] [--dry-run]
@@ -712,6 +732,25 @@ Helpful links:
                 shift
             done
             exit 0
+            ;;
+
+        --search-candidates)
+            if [[ $# != 2 || ! $2 =~ ^[a-z0-9][a-z0-9+.-]*$ ]]; then
+                printf '%s\n' 'Usage: debstall --search-candidates <package-or-source>' >&2
+                exit 2
+            fi
+            source "$cli_scripts/manage-repo.sh" || exit 2
+            catalogs=()
+            if [[ -r $SCRIPTDIR/repo/debstallrepo ]]; then
+                while IFS= read -r line || [[ $line ]]; do
+                    catalog="$(repo.format "$line")"
+                    [[ $catalog ]] && catalogs+=("$catalog")
+                done < "$SCRIPTDIR/repo/debstallrepo"
+            elif [[ -e $SCRIPTDIR/repo/debstallrepo ]]; then
+                printf '%s\n' 'Cannot read the configured Debstall catalogs.' >&2
+                exit 2
+            fi
+            exec bash "$cli_scripts/search-candidates.sh" "$2" "${catalogs[@]}"
             ;;
 
         -S | --search | -Sd | --search-description)

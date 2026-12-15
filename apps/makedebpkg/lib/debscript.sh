@@ -51,6 +51,7 @@ read_debscript() {
     local -a values=()
     debscript_pkgbase='' debscript_pkgnames=()
     debscript_source='' debscript_from='' debscript_branch='' debscript_type=''
+    debscript_tag='' debscript_buildsystem='' debscript_sourcedir='.'
     debscript_target=all debian_backports=false clean_build_on_disk=false
     debscript_arch=() debian_source_patches=() debian_runtime=() pacdeps=() pacbuilddeps=()
     makedepends=() depends=()
@@ -70,7 +71,7 @@ read_debscript() {
         seen[$key]=1
         case "$key" in
             pkgname) expected=names ;;
-            pkgbase|pkgdesc|url|source|from|branch|target|type|dkms_name|dkms_config) expected=string ;;
+            pkgbase|pkgdesc|url|source|from|branch|tag|buildsystem|sourcedir|target|type|dkms_name|dkms_config) expected=string ;;
             debian_backports|clean_build_on_disk) expected=boolean ;;
             arch|patches|pacdeps|pacbuilddeps|makedepends|depends|files|local_files|dkms_sources|license|maintainer|repology|provides|conflicts|breaks|replaces|recommends|suggests|enhances) expected=array ;;
             *) debscript_error "Unknown field: $key"; return 1 ;;
@@ -126,6 +127,9 @@ read_debscript() {
             source) debscript_source="${values[0]}" ;;
             from) debscript_from="${values[0]}" ;;
             branch) debscript_branch="${values[0]}" ;;
+            tag) debscript_tag="${values[0]}" ;;
+            buildsystem) debscript_buildsystem="${values[0]}" ;;
+            sourcedir) debscript_sourcedir="${values[0]}" ;;
             target) debscript_target="${values[0]}" ;;
             type) debscript_type="${values[0]}" ;;
             arch) debscript_arch=("${values[@]}") ;;
@@ -194,8 +198,36 @@ read_debscript() {
     [[ ! $debscript_type || ( $debscript_type == dkms && $debscript_from == git ) ]] || {
         debscript_error 'Only type = "dkms" with a Git source is supported'; return 1
     }
-    if [[ $debscript_dkms_name || $debscript_dkms_config || ${seen[files]:-} || ${seen[local_files]:-} || ${seen[dkms_sources]:-} ]]; then
+    [[ ! $debscript_tag || ( $debscript_from == git && ! $debscript_branch ) ]] || {
+        debscript_error 'tag requires a Git source and excludes branch'; return 1
+    }
+    if [[ $debscript_tag ]]; then
+        git check-ref-format "refs/tags/$debscript_tag" >/dev/null || { debscript_error 'Invalid Git tag'; return 1; }
+    fi
+    case "$debscript_buildsystem" in
+        '') ;;
+        cargo|auto) [[ $debscript_from == git && ! $debscript_type ]] || { debscript_error 'Cargo requires a Git source without type'; return 1; } ;;
+        *) debscript_error 'Supported Git build systems are cargo and auto'; return 1 ;;
+    esac
+    if [[ $debscript_buildsystem ]]; then
+        ((${#debscript_pkgnames[@]} <= 1)) || { debscript_error 'Cargo produces one binary package'; return 1; }
+        for value in "${debscript_arch[@]}"; do
+            [[ $value != all ]] || { debscript_error 'Cargo binaries require a native architecture'; return 1; }
+        done
+    fi
+    [[ ! ${seen[sourcedir]:-} || ( $debscript_from == git && ! $debscript_type ) ]] || {
+        debscript_error 'sourcedir requires an ordinary Git build'; return 1
+    }
+    [[ $debscript_sourcedir =~ ^[a-zA-Z0-9._+/-]+$ && $debscript_sourcedir != /* && /$debscript_sourcedir/ != */../* ]] || {
+        debscript_error 'sourcedir must remain inside the Git tree'; return 1
+    }
+    if [[ $debscript_dkms_name || $debscript_dkms_config || ${seen[dkms_sources]:-} ]]; then
         [[ $debscript_type == dkms ]] || { debscript_error 'DKMS settings require type = "dkms"'; return 1; }
+    fi
+    if [[ ${seen[files]:-} || ${seen[local_files]:-} ]]; then
+        [[ $debscript_from == git && ( $debscript_type == dkms || $debscript_buildsystem ) ]] || {
+            debscript_error 'File mappings require a Git build'; return 1
+        }
     fi
     local source_path='^[a-zA-Z0-9._+][a-zA-Z0-9._+/-]*$'
     for value in "${debscript_dkms_sources[@]}"; do
@@ -275,7 +307,7 @@ write_debscript_recipe() {
         printf '%q' "$debscript_pkgbase"
     fi
     printf ')\ndebscript_names_explicit=%s\n' "$names_explicit"
-    for name in pkgdesc url debscript_source debscript_from debscript_branch debscript_type debscript_dkms_name debscript_dkms_config debian_backports clean_build_on_disk; do
+    for name in pkgdesc url debscript_source debscript_from debscript_branch debscript_tag debscript_buildsystem debscript_sourcedir debscript_type debscript_dkms_name debscript_dkms_config debian_backports clean_build_on_disk; do
         printf '%s=%q\n' "$name" "${!name}"
     done
     for name in license maintainer repology provides conflicts breaks replaces recommends suggests enhances debian_source_patches debian_runtime pacdeps pacbuilddeps makedepends depends debscript_files debscript_local_files debscript_dkms_sources; do

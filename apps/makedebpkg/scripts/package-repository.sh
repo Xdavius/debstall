@@ -11,7 +11,7 @@ function apt_repo_write_package() (
     local uri="${apt_repo_url:-}" key="${apt_repo_key:-}" suite="${apt_repo_suite:-/}"
     local name label entry component source_file keyring manifest
     local package_pattern='^[a-z0-9][a-z0-9+.-]+$'
-    local -a entries=()
+    local -a entries=() suites=()
     local -A offered=()
 
     if [[ ! $recipe =~ $package_pattern || $recipe != *-repo ]]; then
@@ -27,16 +27,25 @@ function apt_repo_write_package() (
         printf 'Set apt_repo_key to a downloaded .gpg or .asc key file in %s.\n' "$recipe" >&2
         return 1
     fi
-    if [[ $suite != / && $suite != ./ &&
-        ( ! $suite =~ ^[[:alnum:]][[:alnum:]_./+-]*$ || $suite == *..* ) ]]; then
-        printf 'Invalid apt_repo_suite in %s: %s\n' "$recipe" "$suite" >&2
+    if [[ $suite == *[[:cntrl:]]* ]]; then
+        printf 'Invalid control character in apt_repo_suite for %s.\n' "$recipe" >&2
         return 1
     fi
-    if [[ $suite == */ && -n ${apt_repo_components[*]:-} ||
-        $suite != */ && -z ${apt_repo_components[*]:-} ]]; then
-        printf 'Declare apt_repo_components for a named suite, and omit it for an exact-path suite.\n' >&2
-        return 1
-    fi
+    read -ra suites <<< "$suite"
+    ((${#suites[@]})) || return 1
+    suite="${suites[*]}"
+    for entry in "${suites[@]}"; do
+        if [[ $entry != / && $entry != ./ &&
+            ( ! $entry =~ ^[[:alnum:]][[:alnum:]_./+-]*$ || $entry == *..* ) ]]; then
+            printf 'Invalid apt_repo_suite in %s: %s\n' "$recipe" "$entry" >&2
+            return 1
+        fi
+        if [[ $entry == */ && ( ${#suites[@]} != 1 || -n ${apt_repo_components[*]:-} ) ||
+            $entry != */ && -z ${apt_repo_components[*]:-} ]]; then
+            printf 'Declare components for named suites. Exact-path suites must be used alone without components.\n' >&2
+            return 1
+        fi
+    done
     for component in "${apt_repo_components[@]}"; do
         if [[ ! $component =~ ^[[:alnum:]][[:alnum:]_.+/-]*$ || $component == *..* ]]; then
             printf 'Invalid APT component in %s: %s\n' "$recipe" "$component" >&2
