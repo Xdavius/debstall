@@ -1,0 +1,17 @@
+[package]
+name = "makedebpkg-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+description = "Rust implementation of the Debstall package build engine"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.8.23", default-features = false, features = ["parse", "display"] }
+rust-i18n = "3.1"
+tempfile = "3"
+sha2 = "0.10.9"
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
+serde_json = "1"

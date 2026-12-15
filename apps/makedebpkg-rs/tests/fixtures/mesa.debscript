@@ -1,0 +1,29 @@
+pkgbase = "mesa"
+source = "mesa"
+from = "sid"
+target = "trixie"
+debian_backports = true
+clean_build_on_disk = true
+arch = ["amd64", "i386"]
+
+pacbuilddeps = [
+  "venus-protocol/venus-protocol-backport.pacscript",
+  "wayland-protocols/wayland-protocols-backport.pacscript",
+]
+pacdeps = [
+  "libdrm/libdrm-backport.pacscript",
+]
+
+patches = ["trixie-toolchain.patch"]
+
+pkgname = [
+  "libegl-mesa0",
+  "libgbm1",
+  "libgl1-mesa-dri",
+  "libglx-mesa0",
+  "mesa-libgallium",
+  "mesa-opencl-icd",
+  "mesa-va-drivers",
+  "mesa-vdpau-drivers",
+  "mesa-vulkan-drivers",
+]

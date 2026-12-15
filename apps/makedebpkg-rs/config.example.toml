@@ -1,0 +1,14 @@
+# Optional target defaults. Fixed recipe targets take precedence.
+# suite = "trixie"
+# arch = ["amd64"]
+
+# Enable Backports for every group in this request.
+backports = false
+
+# Freshness of mutable metadata, measured since the last successful refresh.
+# Zero requires a refresh on every request.
+cache_ttl_hours = 24
+
+# Defaults to $XDG_CACHE_HOME/makedebpkg-rs or $HOME/.cache/makedebpkg-rs.
+# An explicit directory in this file must be absolute.
+# cache_dir = "/var/cache/makedebpkg-rs"

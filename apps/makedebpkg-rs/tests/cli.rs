@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::process::Command;
+
+fn cli(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_makedebpkg-rs"))
+        .args(args)
+        .env("LC_ALL", "C")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env(
+            "XDG_CONFIG_HOME",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/no-config"),
+        )
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn validation_accepts_multiple_recipes_and_checks_after_a_failure() {
+    let output = cli(&[
+        "--validate",
+        "tests/fixtures/mesa.debscript",
+        "tests/fixtures/xboxctl.debscript",
+    ]);
+    assert!(output.status.success());
+    let output = cli(&[
+        "--validate",
+        "missing.debscript",
+        "tests/fixtures/mesa.debscript",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("mesa.debscript: valid"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("missing.debscript"));
+}
+
+#[test]
+fn usage_errors_are_distinct_from_recipe_errors() {
+    for args in [
+        &["--validate"][..],
+        &["--validate", "--unknown"],
+        &["tests/fixtures/mesa.debscript"],
+    ] {
+        assert_eq!(cli(args).status.code(), Some(2));
+    }
+    assert!(cli(&["--help"]).status.success());
+    assert!(cli(&["--version"]).status.success());
+}
+
+#[test]
+fn planning_groups_multiple_recipes_without_starting_builds() {
+    let output = cli(&[
+        "--plan",
+        "--suite",
+        "trixie",
+        "--arch",
+        "amd64",
+        "tests/fixtures/mesa.debscript",
+        "tests/fixtures/xboxctl.debscript",
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(text.matches("Group ").count(), 1);
+    assert!(text.contains("No chroot created"));
+    assert!(text.contains("not resolved"));
+    for args in [
+        vec!["--plan", "--suite"],
+        vec![
+            "--validate",
+            "--arch",
+            "amd64",
+            "tests/fixtures/mesa.debscript",
+        ],
+        vec!["--plan", "--validate", "tests/fixtures/mesa.debscript"],
+    ] {
+        assert_eq!(cli(&args).status.code(), Some(2));
+    }
+}
+
+#[test]
+fn french_locale_translates_help_errors_and_plan() {
+    for (args, expected, success) in [
+        (vec!["--help"], "Vérifier les recettes", true),
+        (
+            vec!["--validate", "tests/fixtures/mesa.debscript"],
+            "mesa.debscript: valide",
+            true,
+        ),
+        (
+            vec![
+                "--plan",
+                "--suite",
+                "trixie",
+                "--arch",
+                "amd64",
+                "tests/fixtures/mesa.debscript",
+            ],
+            "Groupe 1",
+            true,
+        ),
+        (
+            vec![
+                "--plan",
+                "--suite",
+                "bookworm",
+                "--arch",
+                "amd64",
+                "tests/fixtures/mesa.debscript",
+            ],
+            "target trixie contredit --suite bookworm",
+            false,
+        ),
+        (vec!["--invalid"], "option inconnue --invalid", false),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_makedebpkg-rs"))
+            .args(args)
+            .env("LC_ALL", "fr_FR.UTF-8")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .env(
+                "XDG_CONFIG_HOME",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/no-config"),
+            )
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), success);
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[test]
+fn english_fallback_and_locale_precedence_are_applied() {
+    for (all, messages, lang, expected) in [
+        ("C", "fr_FR.UTF-8", "fr_FR.UTF-8", "Validate recipes"),
+        ("", "fr_CA.UTF-8", "en_US.UTF-8", "Vérifier les recettes"),
+        ("", "", "fr_FR.UTF-8", "Vérifier les recettes"),
+        ("de_DE.UTF-8", "", "", "Validate recipes"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_makedebpkg-rs"))
+            .arg("--help")
+            .env("LC_ALL", all)
+            .env("LC_MESSAGES", messages)
+            .env("LANG", lang)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains(expected));
+    }
+}
+
+#[test]
+fn planning_loads_configuration_and_has_no_cache_write_side_effects() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    let cache = directory.path().join("persistent-cache");
+    std::fs::write(
+        &path,
+        format!(
+            "suite = 'bookworm'\narch = ['amd64']\ncache_ttl_hours = 12\ncache_dir = {:?}",
+            cache.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_makedebpkg-rs"))
+        .args(["--plan", "--refresh", "--config"])
+        .arg(&path)
+        .arg("tests/fixtures/it87-dkms.debscript")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("bookworm / amd64"), "{text}");
+    assert!(text.contains("validity 12 h / forced refresh yes"));
+    assert!(!cache.exists());
+}

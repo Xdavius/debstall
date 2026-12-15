@@ -1,0 +1,20 @@
+# Placeholder checksum for schema and planning tests. This fixture is not fetched.
+pkgname = "xonedo-dkms"
+source = "https://github.com/OpenGamingCollective/xonedo.git"
+from = "git"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+branch = "master"
+target = "all"
+type = "dkms"
+dkms_name = "xone"
+depends = ["dkms"]
+patches = ["dkms-build.patch"]
+files = [
+  "install/modprobe.conf:/usr/lib/modprobe.d/xonedo.conf",
+]
+local_files = [
+  "firmware/xone_dongle_02e6.bin:/usr/lib/firmware/xone_dongle_02e6.bin",
+  "firmware/xone_dongle_02fe.bin:/usr/lib/firmware/xone_dongle_02fe.bin",
+  "firmware/xone_dongle_02f9.bin:/usr/lib/firmware/xone_dongle_02f9.bin",
+  "firmware/xone_dongle_091e.bin:/usr/lib/firmware/xone_dongle_091e.bin",
+]

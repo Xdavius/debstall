@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Declarative debscript parsing and validation. Recipes are never executed.
+
+use rust_i18n::t;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::dependencies::package_name;
+
+#[derive(Debug)]
+pub struct RecipeError {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl fmt::Display for RecipeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.path.display(), self.message)
+    }
+}
+
+impl std::error::Error for RecipeError {}
+
+/// The format allows one package name or a list of binary package names.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum PackageNames {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl PackageNames {
+    pub fn as_slice(&self) -> &[String] {
+        match self {
+            Self::One(name) => std::slice::from_ref(name),
+            Self::Many(names) => names,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Package {
+    pub pkgdesc: Option<String>,
+    pub sourcedir: Option<String>,
+    pub depends: Vec<String>,
+    pub backup: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recipe {
+    pub pkgname: PackageNames,
+    pub source: String,
+    pub pkgbase: Option<String>,
+    pub pkgver: Option<String>,
+    pub pkgrel: Option<String>,
+    pub pkgdesc: Option<String>,
+    pub url: Option<String>,
+    #[serde(default)]
+    pub license: Vec<String>,
+    #[serde(default)]
+    pub maintainer: Vec<String>,
+    #[serde(default)]
+    pub repology: Vec<String>,
+    pub from: Option<String>,
+    pub branch: Option<String>,
+    pub tag: Option<String>,
+    pub release: Option<String>,
+    pub sha256: Option<String>,
+    pub target: Option<String>,
+    #[serde(default)]
+    pub arch: Vec<String>,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub buildsystem: Option<String>,
+    pub sourcedir: Option<String>,
+    pub dkms_name: Option<String>,
+    pub dkms_config: Option<String>,
+    #[serde(default)]
+    pub dkms_sources: Vec<String>,
+    #[serde(default)]
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub local_files: Vec<String>,
+    #[serde(default)]
+    pub debian_backports: bool,
+    #[serde(default)]
+    pub clean_build_on_disk: bool,
+    #[serde(default)]
+    pub makedepends: Vec<String>,
+    #[serde(default)]
+    pub depends: Vec<String>,
+    #[serde(default)]
+    pub pacbuilddeps: Vec<String>,
+    #[serde(default)]
+    pub pacdeps: Vec<String>,
+    #[serde(default)]
+    pub provides: Vec<String>,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+    #[serde(default)]
+    pub breaks: Vec<String>,
+    #[serde(default)]
+    pub replaces: Vec<String>,
+    #[serde(default)]
+    pub recommends: Vec<String>,
+    #[serde(default)]
+    pub suggests: Vec<String>,
+    #[serde(default)]
+    pub enhances: Vec<String>,
+    #[serde(default)]
+    pub patches: Vec<String>,
+    #[serde(default)]
+    pub backup: Vec<String>,
+    #[serde(default)]
+    pub package: BTreeMap<String, Package>,
+}
+
+impl Recipe {
+    pub fn load(path: &Path) -> Result<Self, RecipeError> {
+        let text = std::fs::read_to_string(path).map_err(|error| RecipeError {
+            path: path.into(),
+            message: error.to_string(),
+        })?;
+        let recipe = Self::parse(path, &text)?;
+        let inputs =
+            crate::sources::inspect_local_inputs(path, &recipe).map_err(|message| RecipeError {
+                path: path.into(),
+                message,
+            })?;
+        if let (Some(expected), Some(source)) = (
+            recipe.sha256.as_deref(),
+            inputs.iter().find(|input| input.field == "source"),
+        ) {
+            crate::sources::verify_file_sha256(&source.path, expected).map_err(|message| {
+                RecipeError {
+                    path: path.into(),
+                    message,
+                }
+            })?;
+        }
+        Ok(recipe)
+    }
+
+    pub fn parse(path: &Path, text: &str) -> Result<Self, RecipeError> {
+        let recipe: Self = toml::from_str(text).map_err(|error| RecipeError {
+            path: path.into(),
+            message: error.to_string(),
+        })?;
+        recipe.validate().map_err(|message| RecipeError {
+            path: path.into(),
+            message,
+        })?;
+        Ok(recipe)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let names = self.pkgname.as_slice();
+        if names.is_empty() {
+            return Err(t!("recipe.package_required").into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for name in names {
+            if !package_name(name) || !seen.insert(name) {
+                return Err(t!("recipe.invalid_name", name = format!("{name:?}")).into_owned());
+            }
+        }
+        if self
+            .pkgbase
+            .as_deref()
+            .is_some_and(|name| !package_name(name))
+        {
+            return Err(t!("recipe.invalid_base").into());
+        }
+        if self.source.is_empty() {
+            return Err(t!("recipe.empty_source").into());
+        }
+        let git = self.from.as_deref() == Some("git");
+        if git {
+            if !self.source.starts_with("https://") || self.source.len() <= 8 {
+                return Err(t!("recipe.git_https").into());
+            }
+        } else if self.source.ends_with(".dsc") {
+            if self.from.is_some() {
+                return Err(t!("recipe.dsc_from").into());
+            }
+            if !self.source.starts_with("https://") && !self.source.starts_with("http://") {
+                relative_path("source", &self.source)?;
+            }
+        } else if !package_name(&self.source) || self.from.as_deref().is_none_or(str::is_empty) {
+            return Err(t!("recipe.debian_source").into());
+        }
+        if self.release.is_some() && (!git || self.branch.is_some() || self.tag.is_some()) {
+            return Err(t!("recipe.release_selector").into_owned());
+        }
+        if self.release.as_deref().is_some_and(|value| {
+            value.is_empty() || value.chars().any(|c| c.is_control() || c.is_whitespace())
+        }) {
+            return Err(t!("recipe.release_value").into_owned());
+        }
+        let floating_git = git
+            && self.branch.is_none()
+            && self.tag.is_none()
+            && self
+                .release
+                .as_deref()
+                .is_none_or(|value| value == "latest");
+        match self.sha256.as_deref() {
+            Some("skip") if !floating_git => return Err(t!("recipe.sha_skip").into_owned()),
+            Some("skip") => {}
+            Some(value) if value.len() == 64 && value.bytes().all(|c| c.is_ascii_hexdigit()) => {}
+            Some(_) => return Err(t!("recipe.sha_value").into_owned()),
+            None if git && !floating_git => return Err(t!("recipe.sha_required").into_owned()),
+            None => {}
+        }
+        if (self.branch.is_some() || self.tag.is_some()) && !git {
+            return Err(t!("recipe.git_refs").into());
+        }
+        if self.branch.is_some() && self.tag.is_some() {
+            return Err(t!("recipe.exclusive_refs").into());
+        }
+        for (field, value) in [
+            ("branch", &self.branch),
+            ("tag", &self.tag),
+            ("target", &self.target),
+        ] {
+            if value
+                .as_deref()
+                .is_some_and(|value| value.is_empty() || value.chars().any(char::is_whitespace))
+            {
+                return Err(t!("recipe.whitespace", field = field).into_owned());
+            }
+        }
+        if let Some(kind) = &self.kind {
+            if kind != "dkms" || !git {
+                return Err(t!("recipe.dkms_type").into());
+            }
+        }
+        if let Some(system) = &self.buildsystem {
+            if !matches!(system.as_str(), "auto" | "cargo" | "makefile")
+                || !git
+                || self.kind.is_some()
+            {
+                return Err(t!("recipe.buildsystem").into());
+            }
+        }
+        if self.kind.as_deref() != Some("dkms")
+            && (self.dkms_name.is_some()
+                || self.dkms_config.is_some()
+                || !self.dkms_sources.is_empty())
+        {
+            return Err(t!("recipe.dkms_fields").into());
+        }
+        for (field, value) in [
+            ("sourcedir", &self.sourcedir),
+            ("dkms_config", &self.dkms_config),
+        ] {
+            if let Some(value) = value {
+                relative_path(field, value)?;
+            }
+        }
+        for (field, values) in [
+            ("patches", &self.patches),
+            ("local_files", &self.local_files),
+            ("files", &self.files),
+            ("backup", &self.backup),
+            ("dkms_sources", &self.dkms_sources),
+            ("pacbuilddeps", &self.pacbuilddeps),
+            ("pacdeps", &self.pacdeps),
+        ] {
+            for value in values {
+                if matches!(field, "files" | "local_files") {
+                    mapping(field, value)?;
+                } else {
+                    relative_path(field, value)?;
+                }
+            }
+        }
+        for (name, package) in &self.package {
+            if !names.contains(name) {
+                return Err(t!("recipe.unlisted_package", name = name).into_owned());
+            }
+            if let Some(value) = &package.sourcedir {
+                relative_path(&format!("package.{name}.sourcedir"), value)?;
+            }
+            for value in &package.backup {
+                relative_path(&format!("package.{name}.backup"), value)?;
+            }
+        }
+        for (field, value) in [("target", &self.target), ("from", &self.from)] {
+            if value
+                .as_deref()
+                .is_some_and(|s| !crate::config::valid_target(s))
+            {
+                return Err(t!("recipe.invalid_target", field = field).into_owned());
+            }
+        }
+        if self.pkgrel.as_deref().is_some_and(|s| {
+            s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) || s.bytes().all(|c| c == b'0')
+        }) {
+            return Err(t!("recipe.revision").into());
+        }
+        if self
+            .pkgver
+            .as_deref()
+            .is_some_and(|s| !crate::dependencies::valid_version(s))
+        {
+            return Err(t!("recipe.version").into());
+        }
+        if self
+            .arch
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != self.arch.len()
+            || (self.arch.len() > 1 && self.arch.iter().any(|a| a == "any" || a == "all"))
+        {
+            return Err(t!("recipe.arch_mix").into());
+        }
+        if self.buildsystem.as_deref() == Some("cargo") && self.arch.iter().any(|a| a == "all") {
+            return Err(t!("recipe.cargo_arch").into());
+        }
+        for (field, values) in [
+            ("depends", &self.depends),
+            ("makedepends", &self.makedepends),
+            ("provides", &self.provides),
+            ("conflicts", &self.conflicts),
+            ("breaks", &self.breaks),
+            ("replaces", &self.replaces),
+            ("recommends", &self.recommends),
+            ("suggests", &self.suggests),
+            ("enhances", &self.enhances),
+            ("license", &self.license),
+            ("maintainer", &self.maintainer),
+            ("repology", &self.repology),
+        ] {
+            for value in values {
+                single_line(field, value)?;
+            }
+        }
+        for (field, values) in [
+            ("depends", &self.depends),
+            ("makedepends", &self.makedepends),
+            ("provides", &self.provides),
+            ("conflicts", &self.conflicts),
+            ("breaks", &self.breaks),
+            ("replaces", &self.replaces),
+            ("recommends", &self.recommends),
+            ("suggests", &self.suggests),
+            ("enhances", &self.enhances),
+        ] {
+            for value in values {
+                crate::dependencies::Relation::parse(field, value)?;
+            }
+        }
+        for (name, package) in &self.package {
+            for value in &package.depends {
+                crate::dependencies::Relation::parse(&format!("package.{name}.depends"), value)?;
+            }
+        }
+        for value in [&self.url, &self.dkms_name].into_iter().flatten() {
+            single_line("url/dkms_name", value)?;
+        }
+        for (name, package) in &self.package {
+            for value in &package.depends {
+                single_line(&format!("package.{name}.depends"), value)?;
+            }
+        }
+        if self.arch.iter().any(|arch| {
+            arch.is_empty()
+                || !arch
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        }) {
+            return Err(t!("recipe.arch").into());
+        }
+        Ok(())
+    }
+}
+
+fn relative_path(field: &str, value: &str) -> Result<(), String> {
+    if value.is_empty()
+        || value.chars().any(char::is_control)
+        || Path::new(value).components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(t!(
+            "recipe.relative_path",
+            field = field,
+            value = format!("{value:?}")
+        )
+        .into_owned());
+    }
+    Ok(())
+}
+
+fn mapping(field: &str, value: &str) -> Result<(), String> {
+    let (source, destination) = value
+        .split_once(':')
+        .ok_or_else(|| t!("recipe.mapping", field = field).into_owned())?;
+    relative_path(field, source)?;
+    let destination = destination
+        .strip_prefix('/')
+        .ok_or_else(|| t!("recipe.absolute_destination", field = field).into_owned())?;
+    relative_path(field, destination)?;
+    if destination == "DEBIAN" || destination.starts_with("DEBIAN/") || destination.ends_with('/') {
+        return Err(t!("recipe.invalid_destination", field = field).into_owned());
+    }
+    Ok(())
+}
+
+fn single_line(field: &str, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() || value.chars().any(char::is_control) {
+        return Err(t!("recipe.single_line", field = field).into_owned());
+    }
+    Ok(())
+}

@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Parse command-line options before reading recipes or preparing groups.
+
+use rust_i18n::t;
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use crate::config::Config;
+
+#[derive(PartialEq)]
+enum Mode {
+    Validate,
+    Plan,
+    CheckChroots,
+}
+
+struct Options {
+    mode: Mode,
+    config: Config,
+    paths: Vec<PathBuf>,
+    config_path: Option<PathBuf>,
+}
+
+pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
+    crate::i18n::initialize();
+    let arguments: Vec<_> = arguments.into_iter().collect();
+    if arguments.is_empty()
+        || (arguments.len() == 1 && (arguments[0] == "--help" || arguments[0] == "-h"))
+    {
+        return print_help();
+    }
+    if arguments.len() == 1 && (arguments[0] == "--version" || arguments[0] == "-V") {
+        println!("makedebpkg-rs {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "--git-sha256")
+    {
+        if !(2..=3).contains(&arguments.len()) {
+            eprintln!("{}", t!("cli.hash_usage"));
+            return ExitCode::from(2);
+        }
+        let revision = match arguments.get(2) {
+            None => "HEAD",
+            Some(value) => match value.to_str() {
+                Some(value) => value,
+                None => {
+                    eprintln!("{}", t!("cli.hash_usage"));
+                    return ExitCode::from(2);
+                }
+            },
+        };
+        return match crate::sources::git_source_sha256(&PathBuf::from(&arguments[1]), revision) {
+            Ok(value) => {
+                println!("{value}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let Options {
+        mode,
+        mut config,
+        paths,
+        config_path,
+    } = match parse(arguments) {
+        Ok(options) => options,
+        Err(error) => {
+            eprintln!("makedebpkg-rs: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    if mode == Mode::Plan || mode == Mode::CheckChroots {
+        if let Err(error) = load_config(config_path, &mut config) {
+            eprintln!("makedebpkg-rs: {error}");
+            return ExitCode::FAILURE;
+        }
+        return match crate::build::Plan::prepare(&paths, &config) {
+            Ok(plan) => {
+                if mode == Mode::CheckChroots {
+                    return match crate::chroot::check_plan(
+                        &plan,
+                        config.cache_dir.as_ref().expect("resolved cache directory"),
+                    ) {
+                        Ok(()) => {
+                            println!("{}", t!("session.checked"));
+                            ExitCode::SUCCESS
+                        }
+                        Err(error) => {
+                            eprintln!("makedebpkg-rs: {error}");
+                            ExitCode::FAILURE
+                        }
+                    };
+                }
+                println!(
+                    "{}",
+                    t!(
+                        "plan.cache",
+                        directory = config
+                            .cache_dir
+                            .as_ref()
+                            .expect("resolved cache directory")
+                            .display(),
+                        hours = config
+                            .cache_ttl_hours
+                            .unwrap_or(crate::config::DEFAULT_CACHE_TTL_HOURS),
+                        refresh = if config.refresh {
+                            t!("common.yes")
+                        } else {
+                            t!("common.no")
+                        }
+                    )
+                );
+                plan.print();
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("makedebpkg-rs: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let mut failed = false;
+    for path in paths {
+        match crate::debscript::Recipe::load(&path) {
+            Ok(_) => println!("{}", t!("cli.valid", path = path.display())),
+            Err(error) => {
+                eprintln!("{error}");
+                failed = true;
+            }
+        }
+    }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
+    let mut arguments = arguments.into_iter();
+    let mut mode = None;
+    let mut config = Config::default();
+    let mut config_path = None;
+    let mut paths = Vec::new();
+    let mut literal = false;
+    while let Some(argument) = arguments.next() {
+        if !literal && argument == "--" {
+            literal = true;
+        } else if !literal
+            && (argument == "--validate" || argument == "--plan" || argument == "--check-chroots")
+        {
+            let selected = if argument == "--check-chroots" {
+                Mode::CheckChroots
+            } else if argument == "--plan" {
+                Mode::Plan
+            } else {
+                Mode::Validate
+            };
+            if mode.replace(selected).is_some() {
+                return Err(t!("cli.mode").into());
+            }
+        } else if !literal && (argument == "--suite" || argument == "--arch") {
+            let value = arguments
+                .next()
+                .and_then(|value| value.into_string().ok())
+                .filter(|value| {
+                    crate::config::valid_target(value) && !matches!(value.as_str(), "any" | "all")
+                })
+                .ok_or(t!("cli.target_value"))?;
+            if argument == "--suite" {
+                if config.suite.replace(value).is_some() {
+                    return Err(t!("cli.suite_once").into());
+                }
+            } else {
+                config.architectures.push(value);
+            }
+        } else if !literal && (argument == "--config" || argument == "--cache-dir") {
+            let value = arguments
+                .next()
+                .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with('-'))
+                .map(PathBuf::from)
+                .ok_or_else(|| t!("cli.path_value").into_owned())?;
+            if argument == "--config" {
+                if config_path.replace(value).is_some() {
+                    return Err(t!("cli.config_once").into());
+                }
+            } else {
+                if config.cache_dir.is_some() {
+                    return Err(t!("cli.cache_once").into());
+                }
+                config.cache_dir = Some(if value.is_absolute() {
+                    value
+                } else {
+                    std::env::current_dir()
+                        .map_err(|error| error.to_string())?
+                        .join(value)
+                });
+            }
+        } else if !literal && argument == "--cache-ttl-hours" {
+            let hours = arguments
+                .next()
+                .and_then(|value| value.into_string().ok())
+                .filter(|value| !value.is_empty() && value.bytes().all(|c| c.is_ascii_digit()))
+                .and_then(|value| value.parse::<u64>().ok())
+                .ok_or_else(|| t!("config.cache_ttl").into_owned())?;
+            crate::config::cache_ttl(hours)?;
+            if config.cache_ttl_hours.replace(hours).is_some() {
+                return Err(t!("cli.ttl_once").into());
+            }
+        } else if !literal && argument == "--refresh" {
+            config.refresh = true;
+        } else if !literal && argument == "--backports" {
+            config.backports = true;
+        } else if !literal && argument.to_string_lossy().starts_with('-') {
+            return Err(t!(
+                "cli.unknown_option",
+                option = PathBuf::from(argument).display()
+            )
+            .into_owned());
+        } else {
+            paths.push(PathBuf::from(argument));
+        }
+    }
+    let mode = mode.ok_or(t!("cli.no_mode"))?;
+    if paths.is_empty() {
+        return Err(t!("cli.recipe_required").into());
+    }
+    if mode == Mode::Validate
+        && (config.suite.is_some()
+            || !config.architectures.is_empty()
+            || config.backports
+            || config_path.is_some()
+            || config.cache_dir.is_some()
+            || config.cache_ttl_hours.is_some()
+            || config.refresh)
+    {
+        return Err(t!("cli.target_mode").into());
+    }
+    Ok(Options {
+        mode,
+        config,
+        paths,
+        config_path,
+    })
+}
+
+fn print_help() -> ExitCode {
+    println!(
+        "makedebpkg-rs {}\n\n{}",
+        env!("CARGO_PKG_VERSION"),
+        format_args!(
+            "{}\n\n{}\n\n{}\n\n{}",
+            t!("cli.help"),
+            t!("cli.cache_help"),
+            t!("cli.session_help"),
+            t!("cli.hash_usage")
+        )
+    );
+    ExitCode::SUCCESS
+}
+
+fn load_config(path: Option<PathBuf>, config: &mut Config) -> Result<(), String> {
+    let explicit = path.is_some();
+    let path = path.or_else(crate::config::default_config_path);
+    if let Some(path) = path {
+        config.apply_file(crate::config::FileConfig::read(&path, !explicit)?);
+    }
+    if config.cache_dir.is_none() {
+        config.cache_dir = crate::config::default_cache_path();
+    }
+    if config.cache_dir.is_none() {
+        return Err(t!("config.cache_missing").into());
+    }
+    config.cache_policy()?;
+    Ok(())
+}

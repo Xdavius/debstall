@@ -1,0 +1,397 @@
+# makedebpkg-rs
+
+Rust package build engine for Debstall, under development.
+The [backend plan](plan-backend.md) records decisions and remaining work.
+
+## Recipe validation
+
+The engine reads debscripts and checks TOML syntax, field types, known
+fields and initial semantic constraints. It accepts multiple files without
+executing recipes.
+
+```sh
+cargo run -- --validate path/recipe1.debscript path/recipe2.debscript
+```
+
+Errors identify the file and relevant field. Validation continues with
+other files when a recipe fails.
+
+- Exit code 0 when all files pass the implemented checks.
+- Exit code 1 for unreadable files or invalid recipes.
+- Exit code 2 for incorrect command-line usage.
+
+The recipes repository's `sample.debscript` lists fields and possible values.
+Its placeholders do not form a buildable recipe for direct validation.
+
+Validation checks dependency relation syntax and resolves local patches,
+file mappings, legacy prerequisite paths and local `.dsc` files. Files must
+exist, be regular files and resolve inside the recipe directory, including
+when symlinks are involved. It does not resolve APT dependencies or verify
+remote references. Local files must be checked again when copied to prevent
+replacement between inspection and use. Local `.dsc` component files and
+their checksums remain to be verified during source acquisition.
+Legacy `pacdeps` and `pacbuilddeps` fields are read without executing their
+recipes. Repository recipes and CLI-driven builds remain unimplemented. Explicit native
+chroot checks are described below.
+
+## Build groups
+
+```sh
+cargo run -- --plan --suite trixie --arch amd64 \
+  path/recipe1.debscript path/recipe2.debscript
+```
+
+`--plan` displays compatible groups by target suite, chroot architecture
+and Backports configuration. Input order is preserved within each group.
+The source suite, such as sid for Mesa, does not change the target suite.
+
+Repeat `--arch` to prepare multiple architectures. Recipes restrict the
+allowed targets. `arch = ["all"]` describes the output package while its
+chroot still uses a concrete architecture. `--backports` enables Backports
+for all groups in this request.
+
+A conflict between `target` and `--suite` is an error. Repeated recipes and
+binary package name collisions within one group are also errors.
+
+Without an explicit architecture, the engine calls `dpkg --print-architecture`.
+Without a concrete recipe target, it uses `--suite`, then the Debian suite
+identified in `/etc/os-release`. Provide explicit targets on other host
+distributions. Configuration files supply defaults as described below.
+
+Planning creates no chroots and downloads nothing. APT resolution and local
+recipe dependency ordering remain unimplemented. Local pacscript dependencies
+are reported in the output. Third-party repositories will extend grouping
+criteria when their recipe format is defined.
+
+## Language and translations
+
+Write code, identifiers, comments and original messages in English.
+User-facing messages use `rust-i18n` keys and embedded TOML catalogs under
+`locales/`. Add each message to both `en.toml` and `fr.toml`, keeping its
+interpolation parameters identical. Catalogs are compiled into the binary.
+There is no gettext installation or runtime translation service.
+
+The CLI selects French for French locales and English otherwise. It checks
+the first nonempty value of `LC_ALL`, `LC_MESSAGES`, then `LANG`. `C` and
+`POSIX` select English. Regional variants such as `fr_FR.UTF-8` and `fr_CA`
+select French.
+
+```sh
+LC_ALL=C cargo run -- --help
+LC_ALL=fr_FR.UTF-8 cargo run -- --help
+```
+
+Language selection is automatic. Translations are maintained in catalogs.
+Diagnostics originating from TOML parsing, the operating system or external
+tools may retain their original language. Human-readable messages are not
+a stable machine interface.
+
+## Development
+
+```sh
+make check
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+Direct dependencies are `serde` for typed deserialization, `toml` for parsing
+and `rust-i18n` 3.1 for localization. `serde_json` reads release API responses. Source preparation uses `tempfile`
+for staging directories, `sha2` for cache identities and `rustix` for
+file locking and no-replace publication on Linux. The 3.1 line avoids a dependency in the
+4.2 line requiring Rust newer than the declared minimum of 1.85.
+Resolved versions are recorded in `Cargo.lock`.
+
+Recipe tests use local copies of the five reference debscripts and an
+additional output-collision fixture. Tests run without the recipes repository
+or network access. Translation tests cover locale precedence, fallback,
+interpolation and catalog consistency.
+
+## Dependency relations
+
+Each array entry declares one relation. Compact recipe syntax such as
+`rustc>=1.99` and Debian syntax such as `rustc (>= 1.99)` produce the same
+structured relation. The formatter emits Debian control syntax.
+Alternatives use `|`. Multiarch qualifiers such as `:amd64`, `:any` and
+`:native` are supported. Compact `<` and `>` normalize to `<<` and `>>`.
+
+Alternatives are allowed in `depends`, `makedepends`, `recommends`, `suggests`
+and package-level `depends`. Versioned `provides` only allows equality.
+Version syntax checks include epochs and Debian revisions. APT and dpkg
+will remain responsible for dependency resolution and version comparisons.
+
+The current recipe grammar excludes comma-separated lists within an array
+entry, architecture restriction lists and build profiles. These restrictions
+apply to recipe fields. Existing Debian source packaging will continue to
+use Debian tools for its own dependency expressions.
+
+## Configuration and cache freshness
+
+Planning reads `$XDG_CONFIG_HOME/makedebpkg-rs/config.toml` when available,
+falling back to `$HOME/.config/makedebpkg-rs/config.toml` when the XDG base
+is unset or relative. A missing default file is allowed. `--config FILE`
+selects an explicit file, which must exist. `--validate` does not load
+configuration and rejects planning-only options.
+
+See [config.example.toml](config.example.toml) for supported fields. Unknown
+fields, invalid types, generic targets and overflowing lifetimes are errors.
+A `cache_dir` in the configuration file must be absolute. No shell expansion
+is performed on configuration values.
+
+Explicit target options must be compatible with the recipe. A fixed recipe
+suite takes precedence over a configuration-file default. Recipes without a
+fixed suite use the configuration default before native host detection.
+Architecture options override configuration defaults, subject to recipe
+constraints. `backports = true` enables Backports globally, like `--backports`.
+
+The persistent cache directory defaults to `$XDG_CACHE_HOME/makedebpkg-rs`,
+then `$HOME/.cache/makedebpkg-rs`. `--cache-dir PATH` overrides it and accepts
+relative paths from the current working directory. Planning only displays
+this directory and never creates it.
+
+```sh
+cargo run -- --plan --config config.example.toml --suite trixie --arch amd64 \
+  --cache-ttl-hours 24 --refresh path/recipe.debscript
+```
+
+Metadata lifetime defaults to 24 hours, counted from the last successful
+refresh. Reads do not renew it. `--cache-ttl-hours N` overrides the file value.
+Zero always requires a refresh. `--refresh` bypasses freshness without deleting
+cached archives. An expired, malformed or future timestamp cannot prove freshness.
+Failed refreshes preserve the previous success timestamp. Successful timestamps
+are published atomically.
+
+The freshness API currently manages metadata timestamps. Native chroot checks
+also reuse APT archives with environment-specific keys and session locks.
+The Git source API also uses freshness metadata, as described below. Index
+list reuse and Debian source downloads remain unimplemented. The plan does not run
+refresh callbacks. Each build command will still create fresh chroots while
+reusing verified downloads according to the agreed policy.
+
+## Native chroot checks
+
+```sh
+cargo run -- --check-chroots --suite trixie --arch amd64 \
+  path/recipe1.debscript path/recipe2.debscript
+```
+
+This explicit mode downloads Debian packages and creates temporary environments.
+It requires native `mmdebstrap`, `flock`, Debian archive keyrings and working
+Linux namespace support. It uses `--mode=unshare`. Ordinary users also need
+subordinate UID/GID mappings and their native mapping tools. The engine does
+not invoke sudo or activate repositories on the host.
+
+Each compatible group gets one minimal APT chroot. Checks for all recipes in
+that group run before mmdebstrap removes the temporary root. A second command
+creates new roots. This mode checks the environment and does not compile recipes,
+install their build dependencies or prepare their sources.
+
+APT archives are synchronized into and out of the temporary root and retained
+under `CACHE/apt/debian-v1-SUITE-ARCH-POLICY/archives`. Native `flock` serializes
+sessions writing the same cache. APT verifies downloaded archives against its
+repository metadata. Successful bootstraps preserve their archives; archive
+publication after failed bootstraps is not implemented.
+
+Bootstrap indexes are refreshed on every invocation, even when the configured
+metadata lifetime has not expired. The 24-hour freshness API is not yet used to
+reuse index lists. Backports are included only in groups that request them.
+Third-party repositories and full build environments remain unimplemented.
+
+mmdebstrap owns normal cleanup and reports failures to the engine. Dedicated
+signal forwarding, cancellation recovery and interruption tests remain to be
+implemented. The engine does not promise cleanup after forced termination.
+
+The native smoke test is opt-in because it requires network access and namespace
+permissions. It creates minimal environments without building recipes.
+
+```sh
+cargo test --locked --test chroot native_sessions -- --ignored --nocapture
+```
+
+The suite was also tested with Rust 1.85.1 in a temporary Debian container.
+`ignore` is locked to 0.4.23 because 0.4.30 uses syntax unavailable in Rust 1.85
+while declaring a lower minimum. Keep the minimum-toolchain test when updating
+transitive dependencies.
+
+## Git source acquisition
+
+The `sources::GitSource` API acquires Git sources with the native Git tool.
+It is not yet invoked by the CLI or the mmdebstrap worker. Integration must
+run it as the unprivileged source/build user inside the isolated session.
+Recipe Git sources use HTTPS. The explicit local-repository transport is
+used for native offline tests and is not accepted by recipe loading.
+
+The API supports a branch, a tag or remote HEAD and returns the exact commit,
+resolved reference and prepared source directory. Annotated tags are preserved.
+Tag signatures are not verified. Submodules and Git LFS are not implemented.
+
+A SHA-256 identity separates repositories in the cache. Objects are shared
+between references in a repository. Each requested reference has its own
+freshness marker using the configured lifetime and forced-refresh policy.
+A kernel file lock covers refresh and checkout. Failed fetches do not renew
+freshness or publish a partial worktree. A missing cached repository cannot
+be hidden by a fresh timestamp.
+
+Each acquisition prepares an independent detached checkout with copied
+objects. It does not depend on cached alternates or hardlinks. The existing
+output destination is never overwritten, including during concurrent
+publication. Newly created source cache directories and published worktrees
+are private to their owner. Existing cache directory permissions are retained.
+
+Git commands receive separate arguments. The runner clears inherited Git
+configuration overrides, disables system/user configuration, hooks, external
+helper transport and automatic submodule fetching. It preserves proxy settings
+and configured certificate paths, and does not prompt for credentials.
+
+After checkout, `PreparedGit::source_directory` verifies that the selected
+subdirectory resolves inside the prepared source tree. Further file copying
+and patch application must enforce their own containment checks.
+
+## Prepared recipe bundles
+
+`GitSource::prepare_recipe` prepares a private source bundle before any build.
+The bundle is published only after all preparation steps succeed.
+
+```text
+prepared/
+├── recipe.debscript
+├── provenance.toml
+├── inputs/
+│   ├── 0000.input
+│   └── ...
+└── source/
+```
+
+The recipe text and local inputs are snapshotted before acquisition. Input
+files are reopened through directory file descriptors without following
+replacement symlinks. Each snapshot records its declared name, field and
+SHA-256 digest. The versioned provenance file also records the recipe digest,
+source reference and exact Git commit.
+
+Patches are applied in recipe order using native `git apply --index`, with a
+check before each application. Git's path checks stay enabled. The original
+repository and persistent object cache remain unchanged by the patches.
+A failure discards the entire staging bundle, including previously applied
+patches. Existing destinations are never overwritten.
+
+After patching, the global and per-package `sourcedir` directories and the
+origins of `files` mappings must resolve inside the prepared source tree.
+Local file snapshots remain available independently of the recipe directory.
+They are not installed into the target filesystem during this preparation.
+Legacy prerequisite files are copied without execution or recursive resolution.
+
+This API still needs integration with the unprivileged chroot worker and the
+packaging backends. It does not prepare Debian `.dsc` sources or build packages.
+The provenance format is internal and versioned for future evolution.
+
+## Makefile binary packaging
+
+`packaging::generate_makefile` creates `debian/control`, `changelog`, `rules`,
+source-format metadata and conffile declarations in prepared Git sources.
+An existing `debian` path is preserved and reported as a conflict. The
+packaging directory is published only after generation succeeds.
+
+This first backend uses debhelper compatibility level 13. It adds `make`
+and `debhelper-compat (= 13)` to `Build-Depends`, together with normalized
+recipe `makedepends`. Other compatibility levels remain unsupported here.
+
+Versions use `UPSTREAM-debscriptREVISION`, with revision 1 by default.
+The upstream value comes from `pkgver`, then a valid numeric tag with an
+optional leading `v`. Branch builds otherwise use
+`0~gitCOMMIT_TIMESTAMP.SHORT_COMMIT`. Equal upstream versions with older
+`debstall` or `pacstall` revisions may sort higher under dpkg. Migration
+must be handled explicitly before replacing installed packages.
+
+Makefile phases use `dh_auto_build`, `dh_auto_test`, `dh_auto_clean` and
+`dh_auto_install`, with `/usr` prefixes and per-package `DESTDIR` directories.
+Make and shell metacharacters in source paths are escaped separately.
+Split packages currently need distinct source directories. Extra file
+mappings for split packages still need per-package format definitions.
+
+Package descriptions and source directories override global values.
+Package dependencies and backup lists extend global values. Debhelper marks
+files under `/etc` as conffiles automatically. Explicit backup declarations
+outside `/etc` are added without duplicating those automatic entries.
+
+`dh_shlibdeps` computes ELF runtime dependencies. Non-ELF packages receive
+an empty default substitution variable without artificial library dependencies.
+Manual runtime dependencies are preserved. Added local files are checked
+against their recorded SHA-256 digest and installed with executable or data
+permissions according to their original mode. Source provenance format 3
+records those modes and the source checksum while private input snapshots remain mode 0600.
+
+The generator copies an upstream LICENSE or COPYING file when available.
+Its fallback records the declared license identifiers and source URL.
+Complete copyright and license metadata still need maintainer review.
+Source archive generation and Lintian validation remain unimplemented.
+
+`build::debian::build` invokes native `dpkg-buildpackage` as an unprivileged
+user in an already prepared target environment. It rejects root execution.
+It checks output package names, source names, versions and architectures,
+and returns declared packages separately from generated debug packages.
+Build dependencies must already be installed in that environment.
+
+The APIs are not wired into the CLI or mmdebstrap worker yet. Their native
+smoke test builds a tiny C program and a data package, extracts both and
+checks the executable, runtime library dependency and conffiles. It does
+not install packages on the host.
+
+```sh
+cargo test --locked --test packaging native_makefile_build -- --ignored --nocapture
+```
+
+## Release selection and source checksums
+
+`release`, `tag` and `branch` are mutually exclusive Git selectors.
+
+```toml
+source = "https://github.com/owner/project.git"
+from = "git"
+release = "latest"
+sha256 = "skip"
+```
+
+A fixed `release` accepts a complete Git commit ID or a release version.
+Versions resolve to the exact tag first, then to the same version prefixed
+with `v` when appropriate. `latest` uses GitHub's published latest stable
+release API. Other hosting providers
+need their own release API integration and currently report an unsupported
+provider error for `latest`. Fixed versions and commits use native Git.
+
+The resolved tag and commit are recorded. The selected tag supplies the
+package version when `pkgver` is absent. An explicit `pkgver` remains an
+intentional version override. Latest release metadata follows the cache
+lifetime, normally 24 hours, and the forced-refresh policy. Failed API requests
+report an error without silently selecting an unrelated tag.
+
+A Git `tag`, `branch` or fixed `release` requires `sha256` with 64 hexadecimal
+digits. `skip` is allowed only for HEAD or `release = "latest"`, with neither
+`tag` nor `branch`. Omitting the checksum on these floating selectors currently
+has the same effect as `skip`. Other sources reject the `skip` value.
+
+For Git, the checksum describes the committed source snapshot before patches.
+Use the maintenance command to calculate it from a local repository.
+
+```sh
+makedebpkg-rs --git-sha256 /path/to/repository v1.2.3
+```
+
+It prints only the digest. The versioned digest covers every tracked path,
+file mode and blob byte, including symlink targets and export-ignored files.
+Working-tree changes and commit dates do not affect it. Gitlink entries
+contribute their referenced commit IDs. Recursive submodule contents remain
+unsupported. The digest works with Git SHA-1 and SHA-256 object formats.
+A reference vector protects this encoding from accidental changes.
+
+Preparation computes and compares the digest before applying patches. A
+mismatch reports expected and actual values and publishes no recipe bundle.
+Provenance format 3 records the actual source digest even when `skip` is used.
+For a local `.dsc`, an explicitly supplied checksum is the ordinary SHA-256
+of its raw file bytes and is verified during recipe loading. Downloading
+remote Debian descriptors and checking their components remain unimplemented.
+
+Existing pinned Git recipes need expected checksums before use with the Rust
+engine. The legacy Bash engine and the existing recipes have not been migrated
+in this change. Static metadata fixtures use placeholder hashes only for
+schema and planning tests. Acquisition tests generate real expected digests
+from their small local repositories.
+
+The GitHub behavior follows the [latest release endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).

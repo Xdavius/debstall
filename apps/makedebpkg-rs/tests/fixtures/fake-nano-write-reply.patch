@@ -1,0 +1,16 @@
+Description: Include the flags byte in simulated Nano write replies
+ The fake endpoint negotiates protocol 2.0.22. The updater requires a third
+ reply byte from protocol 2.0.8 onward, with bit 0 set on successful writes.
+ This updates the fake device used by the upstream tests.
+
+--- a/src/companion/device.rs
++++ b/src/companion/device.rs
+@@ -82,7 +82,7 @@
+                     self.written.resize(end, 0);
+                 }
+                 self.written[offset..end].copy_from_slice(data);
+-                vec![protocol::SUB_WRITE, 0]
++                vec![protocol::SUB_WRITE, 0, 1]
+             }
+             Some(protocol::SUB_FINISH) => {
+                 // The new version travelled in the start request; a real

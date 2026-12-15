@@ -1,0 +1,11 @@
+# Placeholder checksum for schema and planning tests. This fixture is not fetched.
+pkgname = "it87-dkms"
+source = "https://github.com/frankcrawford/it87.git"
+from = "git"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+branch = "master"
+target = "all"
+type = "dkms"
+dkms_name = "it87"
+dkms_sources = ["Makefile", "compat.h", "it87.c"]
+depends = ["dkms"]
