@@ -12,6 +12,7 @@ use crate::config::Config;
 
 #[derive(PartialEq)]
 enum Mode {
+    Build,
     Validate,
     Plan,
     CheckChroots,
@@ -22,11 +23,31 @@ struct Options {
     config: Config,
     paths: Vec<PathBuf>,
     config_path: Option<PathBuf>,
+    output: PathBuf,
+    print0: bool,
 }
 
 pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     crate::i18n::initialize();
     let arguments: Vec<_> = arguments.into_iter().collect();
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "--session-worker")
+    {
+        if arguments.len() != 3 {
+            return ExitCode::from(2);
+        }
+        return match crate::engine::worker(
+            &PathBuf::from(&arguments[1]),
+            &PathBuf::from(&arguments[2]),
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("makedebpkg-rs: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if arguments.is_empty()
         || (arguments.len() == 1 && (arguments[0] == "--help" || arguments[0] == "-h"))
     {
@@ -70,6 +91,8 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
         mut config,
         paths,
         config_path,
+        output,
+        print0,
     } = match parse(arguments) {
         Ok(options) => options,
         Err(error) => {
@@ -77,13 +100,24 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if mode == Mode::Plan || mode == Mode::CheckChroots {
+    if mode != Mode::Validate {
         if let Err(error) = load_config(config_path, &mut config) {
             eprintln!("makedebpkg-rs: {error}");
             return ExitCode::FAILURE;
         }
         return match crate::build::Plan::prepare(&paths, &config) {
             Ok(plan) => {
+                if mode == Mode::Build {
+                    return match crate::engine::run(&plan, &config, &output)
+                        .and_then(|paths| crate::output::print_paths(&paths, print0))
+                    {
+                        Ok(()) => ExitCode::SUCCESS,
+                        Err(error) => {
+                            eprintln!("makedebpkg-rs: {error}");
+                            ExitCode::FAILURE
+                        }
+                    };
+                }
                 if mode == Mode::CheckChroots {
                     return match crate::chroot::check_plan(
                         &plan,
@@ -151,6 +185,8 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
     let mut config_path = None;
     let mut paths = Vec::new();
     let mut literal = false;
+    let mut output = None;
+    let mut print0 = false;
     while let Some(argument) = arguments.next() {
         if !literal && argument == "--" {
             literal = true;
@@ -182,7 +218,11 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
             } else {
                 config.architectures.push(value);
             }
-        } else if !literal && (argument == "--config" || argument == "--cache-dir") {
+        } else if !literal && argument == "--print0" {
+            print0 = true;
+        } else if !literal
+            && (argument == "--config" || argument == "--cache-dir" || argument == "--output-dir")
+        {
             let value = arguments
                 .next()
                 .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with('-'))
@@ -191,6 +231,10 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
             if argument == "--config" {
                 if config_path.replace(value).is_some() {
                     return Err(t!("cli.config_once").into());
+                }
+            } else if argument == "--output-dir" {
+                if output.replace(value).is_some() {
+                    return Err(t!("engine.output_once").into_owned());
                 }
             } else {
                 if config.cache_dir.is_some() {
@@ -229,7 +273,7 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
             paths.push(PathBuf::from(argument));
         }
     }
-    let mode = mode.ok_or(t!("cli.no_mode"))?;
+    let mode = mode.unwrap_or(Mode::Build);
     if paths.is_empty() {
         return Err(t!("cli.recipe_required").into());
     }
@@ -244,15 +288,21 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
     {
         return Err(t!("cli.target_mode").into());
     }
+    if mode != Mode::Build && (output.is_some() || print0) {
+        return Err(t!("engine.build_options").into_owned());
+    }
     Ok(Options {
         mode,
         config,
         paths,
         config_path,
+        output: output.unwrap_or_else(|| PathBuf::from("packages")),
+        print0,
     })
 }
 
 fn print_help() -> ExitCode {
+    println!("{}\n", t!("engine.help"));
     println!(
         "makedebpkg-rs {}\n\n{}",
         env!("CARGO_PKG_VERSION"),

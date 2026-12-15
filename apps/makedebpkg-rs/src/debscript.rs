@@ -27,7 +27,7 @@ impl fmt::Display for RecipeError {
 impl std::error::Error for RecipeError {}
 
 /// The format allows one package name or a list of binary package names.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum PackageNames {
     One(String),
@@ -43,7 +43,7 @@ impl PackageNames {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Package {
     pub pkgdesc: Option<String>,
@@ -52,7 +52,7 @@ pub struct Package {
     pub backup: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     pub pkgname: PackageNames,
@@ -100,6 +100,10 @@ pub struct Recipe {
     pub pacbuilddeps: Vec<String>,
     #[serde(default)]
     pub pacdeps: Vec<String>,
+    #[serde(default)]
+    pub build_recipes: Vec<String>,
+    #[serde(default)]
+    pub runtime_recipes: Vec<String>,
     #[serde(default)]
     pub provides: Vec<String>,
     #[serde(default)]
@@ -273,6 +277,8 @@ impl Recipe {
             ("dkms_sources", &self.dkms_sources),
             ("pacbuilddeps", &self.pacbuilddeps),
             ("pacdeps", &self.pacdeps),
+            ("build_recipes", &self.build_recipes),
+            ("runtime_recipes", &self.runtime_recipes),
         ] {
             for value in values {
                 if matches!(field, "files" | "local_files") {

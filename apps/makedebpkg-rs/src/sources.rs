@@ -33,6 +33,8 @@ pub fn inspect_local_inputs(
         ("patches", &recipe.patches),
         ("pacbuilddeps", &recipe.pacbuilddeps),
         ("pacdeps", &recipe.pacdeps),
+        ("build_recipes", &recipe.build_recipes),
+        ("runtime_recipes", &recipe.runtime_recipes),
     ] {
         for value in values {
             inputs.push(check_file(directory, field, value)?);
@@ -473,9 +475,7 @@ pub(crate) fn run_git(
     directory: Option<&Path>,
     arguments: &[std::ffi::OsString],
 ) -> Result<Vec<u8>, String> {
-    let output = git_command(directory)
-        .args(arguments)
-        .output()
+    let output = crate::process::output(git_command(directory).args(arguments))
         .map_err(|error| t!("git.start", error = error).into_owned())?;
     if !output.status.success() {
         let stderr =

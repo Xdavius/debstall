@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::dependencies::Relation;
 use crate::sources::{PreparedRecipe, run_git};
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct GeneratedPackaging {
     pub directory: PathBuf,
     pub source_name: String,

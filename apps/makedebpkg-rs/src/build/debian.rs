@@ -56,10 +56,25 @@ pub fn build(
         }
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     };
+    collect(&prepared.root, packaging, &architecture, None)
+}
+
+/// Inspect native package metadata; `chroot` selects the target's dpkg-deb.
+pub fn collect(
+    root: &std::path::Path,
+    packaging: &GeneratedPackaging,
+    architecture: &str,
+    chroot: Option<&std::path::Path>,
+) -> Result<Artifacts, String> {
+    let architecture = if packaging.architecture == "all" {
+        "all"
+    } else {
+        architecture
+    };
     let expected: BTreeSet<_> = packaging.binaries.iter().cloned().collect();
     let mut found = BTreeMap::new();
     let mut debug_packages = Vec::new();
-    for entry in std::fs::read_dir(&prepared.root).map_err(|e| e.to_string())? {
+    for entry in std::fs::read_dir(root).map_err(|e| e.to_string())? {
         let path = entry.map_err(|e| e.to_string())?.path();
         if !path
             .extension()
@@ -75,9 +90,21 @@ pub fn build(
         {
             return Err(t!("build.artifact", path = path.display()).into_owned());
         }
-        let output = native("dpkg-deb")
+        let mut command = if let Some(chroot) = chroot {
+            let mut command = native("chroot");
+            command.arg(chroot).arg("/usr/bin/dpkg-deb");
+            command
+        } else {
+            native("dpkg-deb")
+        };
+        let inspected = if let Some(chroot) = chroot {
+            std::path::Path::new("/").join(path.strip_prefix(chroot).map_err(|e| e.to_string())?)
+        } else {
+            path.clone()
+        };
+        let output = command
             .arg("--field")
-            .arg(&path)
+            .arg(&inspected)
             .args(["Package", "Version", "Architecture", "Source"])
             .output()
             .map_err(|e| e.to_string())?;
@@ -94,7 +121,7 @@ pub fn build(
             return Err(t!("build.artifact", path = path.display()).into_owned());
         };
         if fields.get("Version") != Some(&packaging.version.as_str())
-            || fields.get("Architecture") != Some(&architecture.as_str())
+            || fields.get("Architecture") != Some(&architecture)
         {
             return Err(t!("build.artifact", path = path.display()).into_owned());
         }

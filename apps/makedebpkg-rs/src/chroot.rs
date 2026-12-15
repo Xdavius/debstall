@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Native mmdebstrap sessions. One process owns the group's temporary root.
-//! Recipe build execution will run in customize hooks before root cleanup.
+//! Recipe builds run in customize hooks before root cleanup.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -97,14 +97,16 @@ impl Session {
             .map_err(|error| format!("{}: {error}", self.cache_directory.display()))?;
         // flock serializes writers to this environment's cache for the entire
         // bootstrap. The kernel releases the lock when the process exits.
-        let status = Command::new("flock")
-            .arg("--exclusive")
-            .arg(self.cache_directory.join("session.lock"))
-            .arg(mmdebstrap)
-            .args(&self.arguments)
-            .env("DEBIAN_FRONTEND", "noninteractive")
-            .status()
-            .map_err(|error| t!("session.start", error = error).into_owned())?;
+        let status = crate::process::session(
+            Command::new("flock")
+                .arg("--no-fork")
+                .arg("--exclusive")
+                .arg(self.cache_directory.join("session.lock"))
+                .arg(mmdebstrap)
+                .args(&self.arguments)
+                .env("DEBIAN_FRONTEND", "noninteractive"),
+        )
+        .map_err(|error| t!("session.start", error = error).into_owned())?;
         if !status.success() {
             return Err(t!("session.failed", status = status).into_owned());
         }
@@ -133,7 +135,7 @@ pub fn check_plan(plan: &Plan, cache_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn shell_quote(path: &Path) -> Result<String, String> {
+pub(crate) fn shell_quote(path: &Path) -> Result<String, String> {
     let value = path
         .to_str()
         .filter(|value| !value.chars().any(char::is_control))

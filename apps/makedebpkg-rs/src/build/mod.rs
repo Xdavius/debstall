@@ -66,7 +66,7 @@ impl Plan {
         };
         let mut groups: BTreeMap<Environment, Vec<Job>> = BTreeMap::new();
         let mut seen = BTreeSet::new();
-        for path in paths {
+        for path in &ordered_paths(paths)? {
             let canonical = std::fs::canonicalize(path)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
             if !seen.insert(canonical.clone()) {
@@ -119,6 +119,21 @@ impl Plan {
                 });
             }
         }
+        for jobs in groups.values() {
+            let present: BTreeSet<_> = jobs.iter().map(|job| job.path.clone()).collect();
+            for job in jobs {
+                for dependency in local_dependencies(&job.path, &job.recipe)? {
+                    if !present.contains(&dependency) {
+                        return Err(t!(
+                            "engine.incompatible",
+                            path = job.path.display(),
+                            dependency = dependency.display()
+                        )
+                        .into_owned());
+                    }
+                }
+            }
+        }
         Ok(Self { groups })
     }
 
@@ -151,6 +166,63 @@ impl Plan {
         }
         println!("{}", t!("plan.not_executed"));
     }
+}
+
+pub fn local_dependencies(path: &Path, recipe: &Recipe) -> Result<Vec<PathBuf>, String> {
+    recipe
+        .build_recipes
+        .iter()
+        .chain(&recipe.runtime_recipes)
+        .map(|name| {
+            if !name.ends_with(".debscript") {
+                return Err(t!("engine.dependency_format", path = name).into_owned());
+            }
+            path.parent()
+                .expect("recipe parent")
+                .join(name)
+                .canonicalize()
+                .map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
+fn ordered_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    fn visit(
+        path: PathBuf,
+        active: &mut BTreeSet<PathBuf>,
+        done: &mut BTreeSet<PathBuf>,
+        ordered: &mut Vec<PathBuf>,
+    ) -> Result<(), String> {
+        if active.contains(&path) {
+            return Err(t!("engine.cycle", path = path.display()).into_owned());
+        }
+        if done.contains(&path) {
+            return Ok(());
+        }
+        active.insert(path.clone());
+        let recipe = Recipe::load(&path).map_err(|e| e.to_string())?;
+        for dependency in local_dependencies(&path, &recipe)? {
+            visit(dependency, active, done, ordered)?;
+        }
+        active.remove(&path);
+        done.insert(path.clone());
+        ordered.push(path);
+        Ok(())
+    }
+    let mut requested = BTreeSet::new();
+    let mut ordered = Vec::new();
+    let mut active = BTreeSet::new();
+    let mut done = BTreeSet::new();
+    for path in paths {
+        let canonical = path
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if !requested.insert(canonical.clone()) {
+            return Err(t!("plan.duplicate", path = path.display()).into_owned());
+        }
+        visit(canonical, &mut active, &mut done, &mut ordered)?;
+    }
+    Ok(ordered)
 }
 
 fn resolve_suite(path: &Path, recipe: &Recipe, config: &Config) -> Result<String, String> {

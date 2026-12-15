@@ -16,7 +16,7 @@ le comportement du moteur Bash et les tests existants.
    par une recette `.debscript` doit contenir le marqueur `debscript`.
    Le marqueur `pacscript` est réservé aux recettes de ce format. Vérifier
    le champ `Version` du paquet, y compris pour chaque sortie d’une recette
-   scindée. Le format exact de la révision reste à définir.
+   scindée. Le format retenu est `VERSION_AMONT-debscriptREVISION`.
 3. **Dépendances minimales.** Limiter les dépendances nécessaires pour
    exécuter le moteur et celles des paquets produits. Conserver toutes les
    dépendances indispensables au fonctionnement de chaque binaire.
@@ -48,17 +48,14 @@ packaging nécessaires aux recettes `.debscript`.
   les erreurs et la publication des résultats. Les commandes sont lancées
   avec des arguments séparés et leur code de sortie est contrôlé.
 
-Les autres crates Rust et les outils de récupération des sources restent à choisir
-ensemble. Pour le premier lecteur, `serde` avec dérivation et `toml`
-avec la seule fonctionnalité de lecture sont retenus. Les versions résolues
-sont enregistrées dans `Cargo.lock`.
+Les crates retenues sont `serde`, `toml`, `serde_json`, `rust-i18n`,
+`tempfile`, `sha2`, `rustix` et `signal-hook`. Git et curl natifs assurent
+l’acquisition. Les versions résolues sont enregistrées dans `Cargo.lock`.
 
-## Fonctionnement proposé, à définir ensemble
+## Fonctionnement retenu
 
-Cette section constitue une proposition de fonctionnement. Les décisions
-sur les outils natifs, la priorité aux debscripts et le partage du chroot
-sont acquises, ainsi que l’acceptation de plusieurs debscripts dans une
-même commande. Les détails ci-dessous restent à discuter avant leur portage.
+Les décisions suivantes encadrent le portage. Le premier parcours complet
+concerne Git et Makefile ; les autres backends sont encore à raccorder.
 
 ### Entrées et responsabilités
 
@@ -66,7 +63,10 @@ Debstall assure la recherche, la sélection des paquets et leur installation
 sur l’hôte. Le moteur reçoit les recettes locales à construire, les sorties
 binaires demandées, la suite cible, l’architecture et le dossier de sortie.
 Il retourne les chemins des paquets produits et un état de réussite ou d’échec.
-Le contrat exact des arguments et du résultat machine reste à définir.
+La construction directe accepte `--output-dir` et `--print0`. La sortie
+standard contient uniquement les chemins absolus des paquets publiés,
+séparés par NUL avec `--print0`. Les diagnostics passent sur stderr.
+La sélection d’un sous-ensemble des binaires d’une recette reste à ajouter.
 
 La commande accepte directement un ou plusieurs chemins de fichiers
 `.debscript`. Tous les fichiers transmis participent à une même session
@@ -154,23 +154,17 @@ modifier le délai, forcer un rafraîchissement ou vider les caches.
 Le chroot est supprimé à la fin de l’appel. L’appel suivant en crée un
 nouveau en réutilisant les caches conservés selon leur validité.
 
-### Points à trancher avant l’implémentation
+### Points restant à définir
 
-- Définir les valeurs par défaut et la priorité entre options de commande
-  et champs du debscript, notamment pour la suite et l’architecture.
 - Définir le comportement de `buildsystem = "auto"` et les paramètres
   nécessaires à Makefile, dont la prise en charge de `DESTDIR`.
 - Préciser les adaptations autorisées au packaging Debian existant et
   la répartition des fichiers entre plusieurs paquets générés depuis Git.
 - Définir la politique réseau pendant la compilation et les tests,
   notamment pour préparer les dépendances Cargo avant un build hors ligne.
-- Définir l’arrêt ou la poursuite des recettes indépendantes après un échec,
-  la publication des résultats partiels et les journaux à conserver.
-- Définir le mécanisme de privilèges et d’isolation, les annulations et
-  le nettoyage après interruption. Un chroot seul ne définit pas toutes
-  les garanties d’isolation des sources construites.
-- Définir le remplacement des références `pacbuilddeps` et `pacdeps` pour
-  exprimer les dépendances entre debscripts sans anticiper leur syntaxe.
+- Définir la conservation durable des journaux, aujourd’hui envoyés sur stderr.
+- Renforcer l’isolation au-delà du chroot. Les constructions sont déjà exécutées
+  sous un UID distinct sans privilèges pour chaque recette.
 
 ## Audit des recettes et décisions de fonctionnement
 
@@ -326,10 +320,10 @@ Références des règles APT utilisées
 - [ ] Compléter la validation sémantique des dépendances, versions, références
   Git, métadonnées et fichiers locaux avant de lancer les constructions.
   Tester des recettes valides et des erreurs avec le nom du champ concerné.
-- [ ] Construire une petite recette avec `buildsystem = "makefile"` dans
+- [x] Construire une petite recette avec `buildsystem = "makefile"` dans
   un chroot. Vérifier le répertoire de travail, la compilation et
   l’installation dans un répertoire temporaire via `DESTDIR`.
-- [ ] Contrôler la version, les dépendances et le contenu du premier `.deb`
+- [x] Contrôler la version, les dépendances et le contenu du premier `.deb`
   avec `dpkg-deb` avant de généraliser aux autres systèmes de construction.
 
 ## Avancement du moteur Rust
@@ -345,13 +339,16 @@ Références des règles APT utilisées
   les références Git et la résolution sûre des fichiers locaux.
 - [x] Charger la configuration utilisateur du moteur selon XDG, ou via
   `--config`, et définir la priorité des options et valeurs par défaut.
-- [ ] Résoudre les dépendances locales et déterminer leur ordre de construction.
+- [x] Résoudre les dépendances locales `.debscript`, ordonner le graphe et
+  refuser les cycles avant tout bootstrap.
 - [ ] Ajouter les dépôts tiers aux critères de regroupement.
-- [ ] Exécuter le plan avec mmdebstrap, APT et les backends de construction.
+- [x] Exécuter le plan Git Makefile avec mmdebstrap, APT et dpkg-buildpackage.
+- [ ] Étendre l’exécution aux backends Debian source, Cargo et DKMS.
 
-Le mode `--plan` conserve actuellement l’ordre d’entrée dans chaque groupe.
-Il signale les dépendances pacscript locales sans les résoudre. Il ne crée
-aucun chroot et ne permet pas encore de construire un paquet.
+Le mode `--plan` respecte l’ordre d’entrée sauf lorsqu’un prérequis doit
+être construit avant son consommateur. Les prérequis historiques pacscript
+restent signalés sans exécution ; la construction directe les refuse.
+`--plan` ne crée aucun chroot et ne télécharge rien.
 
 ## Langue et traduction
 
@@ -415,8 +412,9 @@ versions et la disponibilité des paquets ne sont pas encore implémentées.
   les verrous entre processus et la publication des données téléchargées.
 - [ ] Vérifier l’intégrité des fichiers conservés avant réutilisation.
 
-Le cache ne contient à ce stade que la gestion des métadonnées de fraîcheur.
-Les téléchargements et leur réutilisation effective restent à implémenter.
+Le cache conserve les objets Git, leurs références et les archives APT.
+La fraîcheur Git est raccordée ; les index APT sont encore rafraîchis à
+chaque bootstrap et leur conservation avec TTL reste à implémenter.
 
 ### Vérification native des chroots
 
@@ -435,12 +433,12 @@ Les téléchargements et leur réutilisation effective restent à implémenter.
   Verrouiller `ignore` à 0.4.23 après incompatibilité constatée avec 0.4.30.
 - [x] Tester réellement deux sessions minimales successives avec deux
   vérifications par session et conservation des archives APT.
-- [ ] Raccorder les compilations aux opérations exécutées dans la session.
-- [ ] Ajouter la gestion des signaux, les annulations et les tests
+- [x] Raccorder les compilations Git Makefile aux opérations de la session.
+- [x] Ajouter la gestion des signaux, les annulations et les tests
   d’interruption avant de considérer le cycle de vie complet.
-- [ ] Vérifier le parcours complet avec un utilisateur non privilégié
-  et ses plages subuid/subgid. Les tests natifs actuels utilisent root
-  dans le conteneur, avec namespaces et projet monté en lecture seule.
+- [x] Vérifier le parcours complet avec un utilisateur non privilégié
+  et ses plages subuid/subgid, dans un conteneur temporaire avec namespaces
+  et projet monté en lecture seule.
 
 Ce mode rafraîchit les index à chaque bootstrap. Le cache des index avec
 validité de 24 h reste à raccorder. La conservation des archives après
@@ -467,14 +465,16 @@ Les trois chroots minimaux testés n’ont construit aucune recette.
   récupérations implicites de sous-modules dans les commandes du moteur.
 - [x] Résoudre le sous-dossier source après checkout, avec contrôle des liens.
 - [x] Tester ces mécanismes sur de petits dépôts Git locaux, sans réseau.
-- [ ] Raccorder cette API au worker de session sous un utilisateur non privilégié.
+- [x] Raccorder l’acquisition au parcours de construction. Les sources et le
+  packaging sont préparés sur l’hôte sans exécuter les Makefiles ; seules les
+  commandes de construction s’exécutent dans le chroot, sans privilèges.
 - [x] Préparer les patches et fichiers locaux pour chaque checkout via la recette.
 - [ ] Définir la prise en charge des sous-modules, Git LFS et signatures de tags.
 
 L’API utilise `sha2` pour les identités de cache, `rustix` pour les verrous
 et la publication sans remplacement, et `tempfile` pour la préparation
-provisoire. Ces crates sont intégrées à la compilation. L’acquisition n’est
-pas encore exposée par la CLI et ne s’exécute pas durant `--plan` ou
+provisoire. Ces crates sont intégrées à la compilation. L’acquisition est
+exposée par la construction directe et ne s’exécute pas durant `--plan` ou
 `--check-chroots`. Les tests utilisent un transport local explicite, tandis
 que les recettes Git continuent à exiger HTTPS.
 
@@ -500,12 +500,13 @@ précédente, reste exclu de la suite ordinaire. Le transport HTTPS devra
   réussite. En cas d’échec, supprimer la préparation provisoire.
 - [x] Tester les patches successifs, les fichiers binaires, les échecs,
   les tentatives de traversée et les liens vers l’extérieur.
-- [ ] Raccorder ces dossiers préparés au worker et au packaging.
+- [x] Raccorder ces dossiers préparés au worker et au packaging Makefile.
 - [ ] Ajouter l’acquisition et la préparation des sources Debian `.dsc`.
 
 Le dossier préparé contient `recipe.debscript`, `provenance.toml`, `inputs/`
 et `source/`. Les fichiers locaux sont copiés sans installation sur l’hôte.
 Les prérequis historiques sont copiés sans exécution ni résolution récursive.
+Les nouveaux champs `build_recipes` et `runtime_recipes` sont résolus par le plan.
 Le format interne de provenance reste évolutif. Le support d’écriture TOML
 est activé explicitement pour produire ces métadonnées.
 
@@ -534,15 +535,15 @@ son téléchargement. La toolchain habituelle reste inchangée.
   sous `nobody`, dans un conteneur Debian 13 sans capacités supplémentaires.
 - [x] Extraire les paquets et vérifier le binaire, ses dépendances et ses
   conffiles. Corriger les avertissements de dépendances vides et de doublons.
-- [ ] Raccorder ce backend au worker et à la commande de construction.
-- [ ] Résoudre et installer les dépendances APT dans la session avant le build.
+- [x] Raccorder ce backend au worker et à la commande de construction.
+- [x] Résoudre et installer les dépendances APT dans la session avant le build.
 - [ ] Définir les fichiers ajoutés et règles d’installation propres aux sorties
   scindées qui partagent un même dossier source.
 - [ ] Définir la résolution de compatibilité debhelper pour d’autres niveaux.
 - [ ] Auditer les métadonnées de licence et ajouter les contrôles Lintian.
 
-Les API de génération et de build sont disponibles. La CLI ne construit pas
-encore les paquets. Les archives source ne sont pas générées à cette étape.
+Les API de génération et de build sont raccordées à la CLI pour Git Makefile.
+Les archives source ne sont pas générées à cette étape.
 Les comparaisons natives dpkg confirment qu’à version amont égale, le nouveau
 suffixe peut être inférieur aux anciens `debstall` et `pacstall`. Leur
 migration doit donc être traitée explicitement dans le parcours d’installation.
@@ -603,3 +604,62 @@ la release GitHub de Xboxctl, récupéré ses sources par HTTPS et calculé
 leur empreinte sous Rust 1.85.1, sans aucune compilation du projet récupéré.
 Les journaux sont conservés dans `/tmp/debstall-release-msrv.log` et
 `/tmp/debstall-release-https-msrv.log`.
+
+### Parcours complet Git Makefile : étapes 1, 2 et 3
+
+- [x] Construire directement avec `makedebpkg-rs RECETTE1 RECETTE2`.
+- [x] Préparer les sources et le packaging sans exécuter les Makefiles sur
+  l’hôte ; refuser une recette modifiée depuis la planification.
+- [x] Piloter le groupe dans un seul processus mmdebstrap, avec APT et les
+  commandes Debian exécutés dans le chroot cible.
+- [x] Garder le worker de contrôle Rust à l’extérieur du chroot pour éviter
+  de dépendre de sa libc et de son chargeur ELF. La compilation utilise
+  les outils du chroot et un UID distinct sans privilèges par recette.
+- [x] Transférer l’exécutable de contrôle et son manifeste par les hooks
+  de copie de mmdebstrap, sans ouvrir les dossiers privés de l’utilisateur.
+- [x] Ajouter `build_recipes` et `runtime_recipes` au modèle et au guide.
+  Résoudre les chemins relatifs contenus dans l’arbre de la recette,
+  ordonner les prérequis, mutualiser les doublons et refuser les cycles.
+- [x] Exiger la même suite, architecture et politique Backports pour les
+  prérequis locaux ; refuser une dépendance répartie entre groupes.
+- [x] Installer les binaires des prérequis par APT avant leur consommateur.
+  Ajouter leurs noms à `Build-Depends` pour `build_recipes`, ou à `Depends`
+  pour `runtime_recipes`. Les contraintes de version restent exprimables
+  dans `makedepends` et `depends`.
+- [x] Arrêter l’appel au premier échec sans publier de résultat partiel.
+- [x] Transmettre SIGINT et SIGTERM aux groupes de processus natifs, attendre
+  leur terminaison et laisser mmdebstrap nettoyer son environnement.
+- [x] Isoler chaque build dans un espace de noms PID dont la terminaison
+  arrête ses descendants, sans toucher aux autres sessions. Copier les
+  artefacts via des descripteurs sans suivi de liens, puis contrôler leurs
+  métadonnées avec le dpkg-deb cible dans un dossier protégé.
+- [x] Vérifier les empreintes après extraction. Refuser les collisions de
+  noms avec contenus différents et dédupliquer les fichiers identiques.
+- [x] Publier tous les groupes en une opération de renommage sans remplacement
+  sous `--output-dir/build-.../`, avec manifeste et paquets de debug conservés.
+- [x] Retourner les chemins absolus des paquets déclarés, prérequis compris,
+  en sortie standard. `--print0` utilise NUL ; les paquets de debug restent
+  dans le dossier publié et le manifeste, sans être proposés à l’installation.
+- [x] Envoyer les diagnostics et sorties des outils sur stderr pour garder
+  le résultat machine exploitable par Debstall.
+- [ ] Ajouter la sélection des binaires demandés et les journaux persistants.
+- [ ] Auditer les dépendances masquées par le partage du chroot, définir
+  la politique réseau et renforcer l’isolation des sources construites.
+
+Les prérequis `.pacscript` historiques sont refusés à la construction,
+sans tentative d’exécution. Les backends Debian `.dsc`, Cargo, DKMS et les
+recettes de dépôts restent à implémenter. Les archives APT sont conservées
+après succès ; leur récupération après échec et le TTL des index restent ouverts.
+
+Validation : 87 tests ordinaires réussis sous Rust 1.85.1, formatage et
+Clippy sans avertissements. Le test natif Debian 13 est lancé par un
+utilisateur non privilégié disposant de 65 536 subuid/subgid. Il vérifie
+deux petites recettes dans le même chroot, leur ordre et l’installation
+du prérequis, puis un second appel CLI avec sortie NUL et environnement
+neuf. Un échec volontaire conserve les publications précédentes sans
+en ajouter. Une interruption SIGTERM réelle vérifie ensuite la suppression
+du chroot et la libération du verrou de cache. Aucun gros build n’est lancé.
+
+Les journaux sont conservés dans `/tmp/debstall-engine-msrv.log`,
+`/tmp/debstall-engine-builder.log` et `/tmp/debstall-engine-native-v4.log`.
+Les conteneurs et images créés uniquement pour ces vérifications sont supprimés.

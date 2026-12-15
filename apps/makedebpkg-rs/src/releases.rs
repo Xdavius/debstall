@@ -97,29 +97,27 @@ pub(crate) fn github_latest_release(remote: &GitRemote) -> Result<String, String
         "https://api.github.com/repos/{}/{}/releases/latest",
         parts[0], parts[1]
     );
-    let output = std::process::Command::new("curl")
-        .args([
-            "--disable",
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "60",
-            "--header",
-            "Accept: application/vnd.github+json",
-            "--user-agent",
-            "makedebpkg-rs",
-            &endpoint,
-        ])
-        .output()
-        .map_err(|error| t!("release.response", error = error).into_owned())?;
+    let output = crate::process::output(std::process::Command::new("curl").args([
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        "60",
+        "--header",
+        "Accept: application/vnd.github+json",
+        "--user-agent",
+        "makedebpkg-rs",
+        &endpoint,
+    ]))
+    .map_err(|error| t!("release.response", error = error).into_owned())?;
     if !output.status.success() {
         return Err(t!(
             "release.response",

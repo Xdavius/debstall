@@ -3,6 +3,65 @@
 Rust package build engine for Debstall, under development.
 The [backend plan](plan-backend.md) records decisions and remaining work.
 
+## Build Git Makefile recipes
+
+```sh
+makedebpkg-rs --suite trixie --arch amd64 --output-dir ./packages recipe1.debscript recipe2.debscript
+makedebpkg-rs --suite trixie --arch amd64 --print0 recipe1.debscript
+```
+
+Direct invocation builds Git recipes with `buildsystem = "makefile"`.
+It requires native `git`, `mmdebstrap`, `flock`, `unshare`, `chroot`, Debian archive
+keys and working user namespaces with subordinate UID/GID mappings.
+The control worker runs with the host filesystem root and invokes the
+target's native tools through `chroot`, so it need not run against the
+target's libc. Its executable snapshot and manifest are transferred through
+mmdebstrap's copy hooks, without requiring access to private host paths.
+Cross-architecture execution still requires the appropriate
+native kernel or binfmt support.
+
+Sources, checksums, patches and Debian packaging are prepared before the
+bootstrap, without executing Makefiles. Each compatible group gets one
+fresh chroot per invocation. APT installs build dependencies inside it;
+`dpkg-buildpackage` runs as a separate unprivileged user in a separate PID
+namespace for each recipe. Its remaining processes terminate with that namespace.
+Builds run sequentially with one compilation job. Archives remain cached.
+The current chroot does not provide complete isolation against hostile code;
+network policy and stricter dependency declaration auditing remain open.
+
+Local prerequisites use relative paths within the recipe's directory tree:
+
+```toml
+build_recipes = ["tools/helper.debscript"]
+runtime_recipes = ["library.debscript"]
+```
+
+The plan recursively resolves these files, deduplicates prerequisites and
+rejects cycles and incompatible target groups before starting a bootstrap.
+Prerequisites build first; their declared binaries are installed through APT
+before their consumer builds. `build_recipes` adds binary names to
+`Build-Depends`; `runtime_recipes` adds names to the consumer's `Depends`.
+Version constraints can additionally be declared using the ordinary
+`makedepends` and `depends` fields. Legacy `.pacscript` prerequisites cannot
+be built by this backend yet and are rejected before downloads.
+
+All groups must succeed before publication. Files are copied into protected
+storage, validated with the target's `dpkg-deb`, and checked again by SHA-256
+after extraction. One rename without replacement publishes the invocation
+under `packages/build-.../`; existing results are preserved. Filename
+collisions with different contents fail, while identical files from multiple
+groups are deduplicated. Debug packages and an integrity manifest are kept
+in the published directory. Standard output contains only absolute paths of
+declared binaries, including local prerequisites, with newline separators
+or NUL separators under `--print0`. Debug package paths are excluded.
+Diagnostics and native build output go to stderr.
+
+SIGINT and SIGTERM are forwarded to native process groups. The engine waits
+for mmdebstrap cleanup and releases cache locks before returning an error.
+Failure stops the invocation and discards unpublished outputs. Persistent
+per-recipe log files, failed-build archive recovery and APT index TTL caching
+remain future work. No packages or extra repositories are installed on the host.
+
 ## Recipe validation
 
 The engine reads debscripts and checks TOML syntax, field types, known
@@ -31,8 +90,8 @@ remote references. Local files must be checked again when copied to prevent
 replacement between inspection and use. Local `.dsc` component files and
 their checksums remain to be verified during source acquisition.
 Legacy `pacdeps` and `pacbuilddeps` fields are read without executing their
-recipes. Repository recipes and CLI-driven builds remain unimplemented. Explicit native
-chroot checks are described below.
+recipes. Repository recipes remain unimplemented. Explicit native chroot
+checks are described below.
 
 ## Build groups
 
@@ -42,7 +101,8 @@ cargo run -- --plan --suite trixie --arch amd64 \
 ```
 
 `--plan` displays compatible groups by target suite, chroot architecture
-and Backports configuration. Input order is preserved within each group.
+and Backports configuration. Input order is preserved except when a local
+prerequisite must precede its consumer.
 The source suite, such as sid for Mesa, does not change the target suite.
 
 Repeat `--arch` to prepare multiple architectures. Recipes restrict the
@@ -58,8 +118,8 @@ Without a concrete recipe target, it uses `--suite`, then the Debian suite
 identified in `/etc/os-release`. Provide explicit targets on other host
 distributions. Configuration files supply defaults as described below.
 
-Planning creates no chroots and downloads nothing. APT resolution and local
-recipe dependency ordering remain unimplemented. Local pacscript dependencies
+Planning creates no chroots and downloads nothing. It orders local debscript
+dependencies; APT resolution happens only during builds. Local pacscript dependencies
 are reported in the output. Third-party repositories will extend grouping
 criteria when their recipe format is defined.
 
@@ -193,11 +253,12 @@ publication after failed bootstraps is not implemented.
 Bootstrap indexes are refreshed on every invocation, even when the configured
 metadata lifetime has not expired. The 24-hour freshness API is not yet used to
 reuse index lists. Backports are included only in groups that request them.
-Third-party repositories and full build environments remain unimplemented.
+Third-party repositories remain unimplemented.
 
-mmdebstrap owns normal cleanup and reports failures to the engine. Dedicated
-signal forwarding, cancellation recovery and interruption tests remain to be
-implemented. The engine does not promise cleanup after forced termination.
+mmdebstrap owns normal cleanup and reports failures to the engine. SIGINT
+and SIGTERM are forwarded to its process group. Native flock uses no-fork
+execution so the engine waits for mmdebstrap itself, including cleanup.
+The engine does not promise cleanup after SIGKILL or machine failure.
 
 The native smoke test is opt-in because it requires network access and namespace
 permissions. It creates minimal environments without building recipes.
@@ -214,8 +275,8 @@ transitive dependencies.
 ## Git source acquisition
 
 The `sources::GitSource` API acquires Git sources with the native Git tool.
-It is not yet invoked by the CLI or the mmdebstrap worker. Integration must
-run it as the unprivileged source/build user inside the isolated session.
+CLI builds invoke it before starting mmdebstrap, without executing recipe
+build commands. The resulting private bundles are copied into the session.
 Recipe Git sources use HTTPS. The explicit local-repository transport is
 used for native offline tests and is not accepted by recipe loading.
 
@@ -278,8 +339,8 @@ Local file snapshots remain available independently of the recipe directory.
 They are not installed into the target filesystem during this preparation.
 Legacy prerequisite files are copied without execution or recursive resolution.
 
-This API still needs integration with the unprivileged chroot worker and the
-packaging backends. It does not prepare Debian `.dsc` sources or build packages.
+This API is integrated with CLI builds and the Makefile packaging backend.
+It does not prepare Debian `.dsc` sources.
 The provenance format is internal and versioned for future evolution.
 
 ## Makefile binary packaging
@@ -329,7 +390,7 @@ It checks output package names, source names, versions and architectures,
 and returns declared packages separately from generated debug packages.
 Build dependencies must already be installed in that environment.
 
-The APIs are not wired into the CLI or mmdebstrap worker yet. Their native
+The APIs are wired into the CLI and mmdebstrap control worker. Their native
 smoke test builds a tiny C program and a data package, extracts both and
 checks the executable, runtime library dependency and conffiles. It does
 not install packages on the host.

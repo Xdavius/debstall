@@ -35,15 +35,23 @@ fn validation_accepts_multiple_recipes_and_checks_after_a_failure() {
 
 #[test]
 fn usage_errors_are_distinct_from_recipe_errors() {
-    for args in [
-        &["--validate"][..],
-        &["--validate", "--unknown"],
-        &["tests/fixtures/mesa.debscript"],
-    ] {
+    for args in [&["--validate"][..], &["--validate", "--unknown"]] {
         assert_eq!(cli(args).status.code(), Some(2));
     }
     assert!(cli(&["--help"]).status.success());
     assert!(cli(&["--version"]).status.success());
+    assert_eq!(
+        cli(&[
+            "--suite",
+            "trixie",
+            "--arch",
+            "amd64",
+            "tests/fixtures/mesa.debscript"
+        ])
+        .status
+        .code(),
+        Some(1)
+    );
 }
 
 #[test]
