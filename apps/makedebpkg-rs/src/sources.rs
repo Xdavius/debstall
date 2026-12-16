@@ -54,6 +54,12 @@ pub fn inspect_local_inputs(
             .ok_or_else(|| t!("recipe.mapping", field = "local_files").into_owned())?;
         inputs.push(check_file(directory, "local_files", source)?);
     }
+    for package in recipe.package.values() {
+        for value in &package.local_files {
+            let (source, _) = value.split_once(':').expect("validated mapping");
+            inputs.push(check_file(directory, "package.local_files", source)?);
+        }
+    }
     for (scripts, package) in std::iter::once((&recipe.scripts, false)).chain(
         recipe
             .package

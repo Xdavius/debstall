@@ -17,6 +17,8 @@ pub struct Session {
     pub arguments: Vec<OsString>,
     policy: crate::cache::CachePolicy,
     on_disk: bool,
+    repositories: Vec<PathBuf>,
+    suite: String,
 }
 
 impl Session {
@@ -95,6 +97,8 @@ impl Session {
             arguments,
             policy: crate::cache::CachePolicy::default(),
             on_disk: false,
+            repositories: environment.repositories.clone(),
+            suite: environment.suite.clone(),
         })
     }
 
@@ -144,13 +148,14 @@ impl Session {
             && lists.join(".integrity").is_file()
             && crate::cache::verify_tree(&lists).is_ok();
         let mut arguments = self.arguments.clone();
-        let position = arguments
-            .iter()
-            .position(|argument| !argument.to_string_lossy().starts_with("--"))
-            .expect("suite argument");
+        // Never merge stale list files into a newly trusted cache.
+        let exported_lists = tempfile::Builder::new()
+            .prefix(".indexes-")
+            .tempdir_in(&self.cache_directory)
+            .map_err(|e| e.to_string())?;
         let mut hooks = vec![format!(
             "--customize-hook=sync-out /var/lib/apt/lists/ {}",
-            shell_quote(&lists)?
+            shell_quote(exported_lists.path())?
         )];
         if fresh {
             hooks.push("--skip=update".into());
@@ -160,7 +165,30 @@ impl Session {
             ));
             hooks.push("--setup-hook=mkdir -p \"$1/build\" && touch \"$1/build/apt-fresh\"".into());
         }
+        // Keep the configuration alive until mmdebstrap has consumed its hooks.
+        let repositories = tempfile::Builder::new()
+            .prefix("makedebpkg-rs-repositories-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
+        if !self.repositories.is_empty() {
+            for path in &self.repositories {
+                let recipe = crate::debscript::Recipe::load(path).map_err(|e| e.to_string())?;
+                crate::repository::write_tree(path, &recipe, &self.suite, repositories.path())?;
+            }
+            let customize = arguments
+                .iter()
+                .position(|argument| argument.to_string_lossy().starts_with("--customize-hook="))
+                .expect("session check hook");
+            arguments.splice(customize..customize, [
+                format!("--customize-hook=sync-in {} /", shell_quote(repositories.path())?).into(),
+                "--customize-hook=if [ ! -f \"$1/build/apt-fresh\" ]; then chroot \"$1\" /usr/bin/apt-get -o APT::Update::Error-Mode=any update; fi".into(),
+            ]);
+        }
         hooks.push("--customize-hook=test ! -f \"$1/build/failed\"".into());
+        let position = arguments
+            .iter()
+            .position(|argument| !argument.to_string_lossy().starts_with("--"))
+            .expect("suite argument");
         arguments.splice(position..position, hooks.into_iter().map(OsString::from));
         let logs = self.cache_directory.join("logs");
         std::fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
@@ -184,7 +212,9 @@ impl Session {
         if !status.success() {
             return Err(t!("session.failed", status = status).into_owned());
         }
-        crate::cache::record_tree(&lists)?;
+        crate::cache::record_tree(exported_lists.path())?;
+        std::fs::remove_dir_all(&lists).map_err(|e| e.to_string())?;
+        std::fs::rename(exported_lists.path(), &lists).map_err(|e| e.to_string())?;
         if !fresh {
             cache.record_success("indexes", started)?;
         }
@@ -192,13 +222,22 @@ impl Session {
     }
 }
 
-pub fn check_plan(plan: &Plan, cache_root: &Path) -> Result<(), String> {
+pub fn check_plan(plan: &Plan, config: &crate::config::Config) -> Result<(), String> {
+    let cache_root = config
+        .cache_dir
+        .as_ref()
+        .ok_or_else(|| t!("config.cache_missing").into_owned())?;
+    let policy = config.cache_policy()?;
     // Validate every session specification before starting the first bootstrap.
     let sessions: Vec<_> = plan
         .groups
         .iter()
-        .map(|(environment, jobs)| Session::check(environment, jobs.len(), cache_root))
-        .collect::<Result<_, _>>()?;
+        .map(|(environment, jobs)| {
+            Ok(Session::check(environment, jobs.len(), cache_root)?
+                .with_policy(policy.clone())
+                .on_disk(jobs.iter().any(|job| job.recipe.clean_build_on_disk)))
+        })
+        .collect::<Result<_, String>>()?;
     for (index, session) in sessions.iter().enumerate() {
         eprintln!(
             "{}",

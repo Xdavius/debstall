@@ -419,7 +419,7 @@ fn local_executable_modes_survive_private_input_snapshots() {
     assert!(
         std::fs::read_to_string(generated.directory.join("rules"))
             .unwrap()
-            .contains("install -Dm755 -- debian/local-files/0")
+            .contains("install -Dm755 -- debian/local-files/hello-native-0")
     );
 }
 
@@ -561,4 +561,125 @@ fn unsupported_compat_levels_and_zero_build_jobs_fail_before_execution() {
     prepared.recipe.makedepends.clear();
     let generated = generate_makefile(&prepared, "trixie").unwrap();
     assert!(makedebpkg_rs::build::debian::build(&prepared, &generated, 0).is_err());
+}
+
+#[test]
+fn cmake_and_autoconf_configure_arguments_stay_literal_and_run_after_prepare() {
+    for backend in ["cmake", "autoconf"] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut prepared = prepared(
+            directory.path(),
+            "pkgname = 'hello-native'\npkgver = '1.0'",
+            false,
+        );
+        prepared.recipe.buildsystem = Some(backend.into());
+        prepared.recipe.overrides.configure = vec![
+            "VALUE=a b".into(),
+            "LITERAL=$(touch SHOULD_NOT_EXIST)".into(),
+        ];
+        prepared.recipe.overrides.prepare = vec!["touch PREPARED".into()];
+        if backend == "cmake" {
+            std::fs::write(
+                prepared.source.directory.join("CMakeLists.txt"),
+                "cmake_minimum_required(VERSION 3.16)\n",
+            )
+            .unwrap();
+        } else {
+            std::fs::write(
+                prepared.source.directory.join("configure.ac"),
+                "AC_INIT([example], [1.0])\n",
+            )
+            .unwrap();
+        }
+        let generated = makedebpkg_rs::packaging::generate(&prepared, "trixie").unwrap();
+        let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
+        assert!(rules.contains(&format!("dh_auto_configure --buildsystem={backend}")));
+        assert!(rules.contains("--builddirectory=debian/build-0"));
+        if backend == "cmake" {
+            assert!(rules.contains("ctest --test-dir debian/build-0 --output-on-failure"));
+        }
+        assert!(rules.contains("'VALUE=a b' 'LITERAL=$$(touch SHOULD_NOT_EXIST)'"));
+        let phase = if backend == "autoconf" {
+            "override_dh_autoreconf:"
+        } else {
+            "override_dh_auto_configure:"
+        };
+        let phase = rules.split(phase).nth(1).unwrap();
+        assert!(phase.starts_with("\n\t/bin/sh debian/recipe-prepare.sh"));
+        assert!(!prepared.source.directory.join("PREPARED").exists());
+        assert!(!prepared.source.directory.join("SHOULD_NOT_EXIST").exists());
+    }
+}
+
+#[test]
+fn shared_source_installs_once_and_rejects_overlapping_assignments() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("note"), "private local content").unwrap();
+    let mut prepared = prepared(
+        directory.path(),
+        "pkgname = ['hello-native', 'hello-data']\npkgver = '1.0'\n[package.hello-native]\ninstall_files = ['usr/bin/hello-debscript']\n[package.hello-data]\ninstall_files = ['etc', 'usr/share']\nfiles = ['example.conf:/usr/share/hello-data/source.conf']\nlocal_files = ['note:/usr/share/hello-data/note']",
+        false,
+    );
+    prepared
+        .recipe
+        .package
+        .get_mut("hello-data")
+        .unwrap()
+        .install_files
+        .push("usr/bin/hello-debscript".into());
+    assert!(generate_makefile(&prepared, "trixie").is_err());
+    assert!(!prepared.source.directory.join("debian").exists());
+    prepared
+        .recipe
+        .package
+        .get_mut("hello-data")
+        .unwrap()
+        .install_files
+        .pop();
+    std::fs::write(directory.path().join("note"), "modified after preparation").unwrap();
+    let generated = generate_makefile(&prepared, "trixie").unwrap();
+    let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
+    assert_eq!(rules.matches("\tdh_auto_build ").count(), 1);
+    assert_eq!(rules.matches("\tdh_auto_install ").count(), 1);
+    assert!(rules.contains("dh_missing --sourcedir=debian/stage-0 --fail-missing"));
+    assert_eq!(
+        std::fs::read_to_string(generated.directory.join("hello-native.install")).unwrap(),
+        "usr/bin/hello-debscript\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(generated.directory.join("local-files/hello-data-0")).unwrap(),
+        "private local content"
+    );
+    let install = rules
+        .split("override_dh_auto_install:")
+        .nth(1)
+        .unwrap()
+        .split("override_dh_install:")
+        .next()
+        .unwrap();
+    assert!(install.contains("debian/hello-data/usr/share/hello-data/note"));
+}
+
+#[test]
+fn automatic_detection_refuses_competing_manifests() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut prepared = prepared(
+        directory.path(),
+        "pkgname = 'hello-native'\npkgver = '1.0'",
+        false,
+    );
+    prepared.recipe.buildsystem = Some("auto".into());
+    std::fs::write(
+        prepared.source.directory.join("CMakeLists.txt"),
+        "cmake_minimum_required(VERSION 3.16)\n",
+    )
+    .unwrap();
+    assert!(makedebpkg_rs::packaging::generate(&prepared, "trixie").is_err());
+    std::fs::remove_file(prepared.source.directory.join("Makefile")).unwrap();
+    let generated = makedebpkg_rs::packaging::generate(&prepared, "trixie").unwrap();
+    assert!(
+        std::fs::read_to_string(generated.directory.join("control"))
+            .unwrap()
+            .contains(", cmake")
+    );
 }

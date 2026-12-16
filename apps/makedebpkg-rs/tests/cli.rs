@@ -44,7 +44,7 @@ fn usage_errors_are_distinct_from_recipe_errors() {
     assert!(help.contains("The default mode builds recipes"));
     assert!(help.contains("--lintian"));
     assert!(help.contains("--metadata"));
-    assert!(help.contains("does not apply TTL/refresh overrides"));
+    assert!(help.contains("TTL/refresh policy as builds"));
     assert!(cli(&["--version"]).status.success());
     assert_eq!(
         cli(&[
@@ -200,4 +200,61 @@ fn planning_loads_configuration_and_has_no_cache_write_side_effects() {
     assert!(text.contains("bookworm / amd64"), "{text}");
     assert!(text.contains("validity 12 h / forced refresh yes"));
     assert!(!cache.exists());
+}
+
+#[test]
+fn package_selection_is_validated_without_downloads_or_cache_creation() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = directory.path().join("cache");
+    let output = Command::new(env!("CARGO_BIN_EXE_makedebpkg-rs"))
+        .args([
+            "--plan",
+            "--suite",
+            "trixie",
+            "--arch",
+            "amd64",
+            "--package",
+            "debstall",
+            "--package",
+            "makedebpkg",
+            "--cache-dir",
+        ])
+        .arg(&cache)
+        .arg("tests/fixtures/debstall.debscript")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env("LC_ALL", "C")
+        .env("XDG_CONFIG_HOME", directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Publish: debstall, makedebpkg"));
+    assert!(!cache.exists());
+    let output = cli(&[
+        "--plan",
+        "--suite",
+        "trixie",
+        "--arch",
+        "amd64",
+        "--package",
+        "unknown",
+        "tests/fixtures/debstall.debscript",
+    ]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not declared"));
+    assert_eq!(cli(&["--package"]).status.code(), Some(2));
+    assert_eq!(
+        cli(&[
+            "--validate",
+            "--package",
+            "debstall",
+            "tests/fixtures/debstall.debscript"
+        ])
+        .status
+        .code(),
+        Some(2)
+    );
 }

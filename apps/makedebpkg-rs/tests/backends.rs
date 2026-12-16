@@ -54,6 +54,18 @@ fn repository_payload_has_scoped_key_pin_100_and_discovery_metadata() {
     let output = root.path().join("output");
     let packaging = makedebpkg_rs::repository::prepare(&path, &recipe, "trixie", &output).unwrap();
     assert_eq!(packaging.version, "1.0-debscript1");
+    let control = fs::read_to_string(packaging.directory.join("control")).unwrap();
+    assert!(control.contains("\n Installs APT repository configuration"));
+    let overrides =
+        fs::read_to_string(packaging.directory.join("probe-repo.lintian-overrides")).unwrap();
+    assert!(
+        overrides
+            .contains("package-installs-apt-sources [etc/apt/sources.list.d/probe-repo.sources]")
+    );
+    assert!(
+        overrides
+            .contains("package-installs-apt-preferences [etc/apt/preferences.d/probe-repo.pref]")
+    );
     let payload = output.join("source/debian/payload");
     let sources =
         fs::read_to_string(payload.join("etc/apt/sources.list.d/probe-repo.sources")).unwrap();
@@ -339,5 +351,141 @@ fn native_cargo_dkms_debian_and_repository_share_a_session() {
         fs::read(cache.join("metadata/indexes.success")).unwrap(),
         before,
         "reading fresh indexes must not renew their lifetime"
+    );
+}
+
+#[test]
+#[ignore = "requires native Debian tools, namespace permissions and the real recipes repository"]
+fn native_real_repository_packages_pass_lintian_and_preserve_configuration() {
+    let root = tempfile::tempdir().unwrap();
+    let recipes =
+        PathBuf::from(std::env::var_os("MAKEDEBPKG_RECIPES").expect("recipes repository"));
+    let engine = PathBuf::from(std::env::var_os("MAKEDEBPKG_TEST_ENGINE").expect("engine binary"));
+    let cache = PathBuf::from(
+        std::env::var_os("MAKEDEBPKG_TEST_CACHE")
+            .unwrap_or_else(|| root.path().join("cache").into_os_string()),
+    );
+    let names = [
+        "debian-backports-repo",
+        "debian-fastforward-repo",
+        "brave-repo",
+        "vscodium-repo",
+        "nvidia-repo",
+    ];
+    let mut command = Command::new(&engine);
+    command
+        .args([
+            "--suite",
+            "trixie",
+            "--arch",
+            "amd64",
+            "--lintian",
+            "--cache-dir",
+        ])
+        .arg(&cache)
+        .arg("--output-dir")
+        .arg(root.path().join("output"));
+    for name in names {
+        command.arg(
+            recipes
+                .join("packages")
+                .join(name)
+                .join(format!("{name}.debscript")),
+        );
+    }
+    let result = command.output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let paths = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(paths.lines().count(), 5);
+    for path in paths.lines() {
+        let extracted = root.path().join(Path::new(path).file_stem().unwrap());
+        checked(Command::new("dpkg-deb").arg("-x").arg(path).arg(&extracted));
+        let control = extracted.join("control");
+        checked(Command::new("dpkg-deb").arg("-e").arg(path).arg(&control));
+        let metadata = fs::read_to_string(control.join("control")).unwrap();
+        let name = fields(&metadata).unwrap()["Package"].clone();
+        assert!(metadata.contains("X-Debstall-Kind: repository"));
+        assert!(metadata.contains("X-Debstall-Engine: makedebpkg-rs"));
+        assert!(metadata.contains("debscript"));
+        let sources =
+            fs::read_to_string(extracted.join(format!("etc/apt/sources.list.d/{name}.sources")))
+                .unwrap();
+        assert!(sources.contains("Signed-By:"));
+        if name == "debian-backports-repo" || name == "debian-fastforward-repo" {
+            let pin =
+                fs::read_to_string(extracted.join(format!("etc/apt/preferences.d/{name}.pref")))
+                    .unwrap();
+            assert_eq!(
+                pin.matches("Pin-Priority: 100").count(),
+                if name == "debian-fastforward-repo" {
+                    4
+                } else {
+                    1
+                }
+            );
+        }
+        if name == "nvidia-repo" {
+            assert!(sources.contains("debian13/x86_64/"));
+            assert!(sources.contains("Suites: ./"));
+        }
+    }
+    // Both NVIDIA variants are data packages; inspect the bookworm payload with
+    // the same native Debian tools without bootstrapping a second distribution.
+    let recipe_path = recipes.join("packages/nvidia-repo/nvidia-repo.debscript");
+    let recipe = Recipe::load(&recipe_path).unwrap();
+    let generated = makedebpkg_rs::repository::prepare(
+        &recipe_path,
+        &recipe,
+        "bookworm",
+        &root.path().join("bookworm"),
+    )
+    .unwrap();
+    makedebpkg_rs::metadata::require_repositories(
+        &generated.directory.join("control"),
+        &["probe-repo".into()],
+    )
+    .unwrap();
+    checked(
+        Command::new("dpkg-buildpackage")
+            .args(["-b", "-us", "-uc", "-d"])
+            .current_dir(generated.directory.parent().unwrap()),
+    );
+    let archive = root
+        .path()
+        .join("bookworm/nvidia-repo_1.1-debscript5_all.deb");
+    checked(
+        Command::new("lintian")
+            .args(["--fail-on", "error"])
+            .arg(&archive),
+    );
+    let metadata = Command::new("dpkg-deb")
+        .arg("--field")
+        .arg(&archive)
+        .arg("X-Debstall-Required-Repositories")
+        .output()
+        .unwrap();
+    assert!(metadata.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&metadata.stdout).trim(),
+        "probe-repo"
+    );
+    let extracted = root.path().join("bookworm-extracted");
+    checked(
+        Command::new("dpkg-deb")
+            .arg("-x")
+            .arg(&archive)
+            .arg(&extracted),
+    );
+    let sources =
+        fs::read_to_string(extracted.join("etc/apt/sources.list.d/nvidia-repo.sources")).unwrap();
+    assert!(sources.contains("debian12/x86_64/"));
+    assert_eq!(
+        makedebpkg_rs::output::digest(&extracted.join("usr/share/keyrings/nvidia-repo.gpg"))
+            .unwrap(),
+        recipe.repository.unwrap().resolved("bookworm").key_sha256
     );
 }

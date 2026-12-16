@@ -87,7 +87,11 @@ concrètes, puis retourne les chemins des paquets produits ou un échec.
 - [x] Fournir `--metadata`, `--shell-metadata` et `--candidate-row`, sans exécuter
   les debscripts. La sortie shell contient des données correctement échappées.
 
-La sélection CLI d’un sous-ensemble des sorties déclarées reste à ajouter.
+`--package NOM`, répétable, sélectionne les sorties à publier. Toutes les sorties
+déclarées restent construites et contrôlées. La publication conserve les dépendances
+d’exécution construites, transitivement, à partir de `Depends`, `Pre-Depends`
+et des métadonnées des dépôts requis ; les alternatives construites sont conservées.
+Les noms inconnus sont refusés avant acquisition et le plan affiche la sélection.
 Les sources Debian peuvent déjà déclarer les binaires retenus dans `pkgname` :
 les autres sorties amont nécessaires sont construites mais non publiées.
 
@@ -205,6 +209,12 @@ signatures de tags ne sont pas pris en charge.
 - [x] **Git Makefile** : debhelper compat 13, make, phases natives, préfixe
   `/usr`, `DESTDIR`, dossiers distincts pour les sorties scindées, fichiers
   déclarés, conffiles et dépendances de bibliothèques détectées nativement.
+- [x] **Git CMake** : dépendance de build CMake, configuration native et arguments
+  déclaratifs, dossier de build séparé, CTest avec respect de `nocheck`,
+  installation dans un dossier de préparation et mêmes contrôles Debian.
+- [x] **Git Autoconf** : Autoconf, Automake, libtool et dh-autoreconf en
+  dépendances de build ; régénération des entrées en sous-dossier, puis
+  configuration, compilation et installation via les helpers Debian.
 - [x] **Git Cargo** : Cargo.toml et verrou exigés, acquisition préalable des
   dépendances sans privilèges, build/test/install `--release` ou `--frozen`
   selon la commande, installation des binaires sans suivi Cargo, `CI_VERSION`.
@@ -212,7 +222,8 @@ signatures de tags ne sont pas pris en charge.
 - [x] **Git DKMS** : paquet `Architecture: all`, `dh-sequence-dkms`, dépendance
   DKMS, configuration et version du module, sources et fichiers déclarés.
   Aucun module compilé ou installé sur l’hôte ; une sortie par recette.
-- [x] **Auto** : détecter Makefile ou Cargo uniquement sans ambiguïté.
+- [x] **Auto** : détecter Makefile, Cargo, CMake ou Autoconf sans ambiguïté.
+  Les entrées Autoconf et leur Makefile généré constituent un seul système.
 - [x] **Sources Debian** : sources nommées via les index signés de leur suite,
   `.dsc` local ou HTTPS, SHA256 et taille de tous les composants avant extraction
   sans privilèges. Empreinte exigée pour un descripteur HTTPS direct.
@@ -223,8 +234,20 @@ signatures de tags ne sont pas pris en charge.
   recette, avec clé vérifiée, deb822, préférences et métadonnées de découverte.
 
 Les archives de paquet source ne sont pas produites. Les niveaux de compatibilité
-debhelper autres que 13 et les sorties Git scindées partageant un dossier source
-restent à définir. Aucun backend CMake ou Autoconf n’est encore implémenté.
+debhelper autres que 13 restent à définir.
+
+- [x] Regrouper les sorties Makefile, CMake ou Autoconf d’un même dossier source
+  pour configurer, construire, tester et installer une seule fois.
+- [x] Déclarer `install_files` dans chaque section de paquet partageant le dossier.
+  Les chemins sont relatifs, littéraux, sans espaces ni motifs ; les dossiers
+  sont acceptés. Refuser les affectations absentes ou chevauchantes.
+- [x] Répartir le dossier de préparation avec `dh_install` et contrôler les
+  fichiers non affectés avec `dh_missing --fail-missing`.
+- [x] Ajouter `files` et `local_files` par paquet, avec les mêmes mappings que
+  les champs globaux, copies locales privées et empreintes vérifiées.
+  Les mappings globaux restent réservés aux recettes à une seule sortie.
+- [x] Supprimer les sorties Debian amont vérifiées mais non demandées du dossier
+  protégé, sans les publier ni faire échouer son nettoyage.
 
 ### Réglages des phases Git
 
@@ -234,11 +257,13 @@ La section `[overrides]` suit `backup` dans le sample et contient cinq champs :
   configuration. Aucune exécution à la lecture ni à la génération sur l’hôte.
 - [x] `configure`, `build`, `test`, `install` : arguments supplémentaires aux
   commandes standard du backend, protégés littéralement, dont espaces et dollars.
-- [x] `test` raccordé à Makefile et Cargo. Une liste absente ou vide conserve
+- [x] `test` raccordé à Makefile, CMake, Autoconf et Cargo. Une liste absente ou vide conserve
   les tests standard ; elle ne les désactive pas. Le nom retenu est `test`.
 - [x] Refuser les phases incompatibles plutôt que les ignorer. Makefile et
   Cargo n’ont pas de commande standard `configure` ; les arguments non vides
   sont refusés. DKMS accepte `prepare`, mais pas les arguments des autres phases.
+- [x] `configure` raccordé à CMake et Autoconf. Pour Autoconf, exécuter `prepare`
+  avant la régénération, toujours sans privilèges dans le chroot.
 
 Ces champs ne remplacent pas des fonctions shell complètes. `clean` et un
 réglage explicite de désactivation des tests ne sont pas implémentés. Les
@@ -246,7 +271,7 @@ exemples du modèle ne constituent pas une demande d’ajouter tous les backends
 
 ### systemd et scripts de maintenance
 
-- [x] `[systemd]` pour Git Makefile, Cargo et DKMS, avec deux booléens
+- [x] `[systemd]` pour Git Makefile, CMake, Autoconf, Cargo et DKMS, avec deux booléens
   indépendants `enable = false` et `start = false` par défaut, section absente
   comprise. L’activation au démarrage et le démarrage immédiat sont distincts.
 - [x] Générer `override_dh_installsystemd`, avec `--no-enable` et/ou `--no-start`
@@ -293,10 +318,11 @@ panne machine n’est pas garanti. Le chroot et les UID distincts ne constituent
 pas une isolation complète contre des sources hostiles.
 
 `--check-chroots` crée des environnements minimaux sans compiler ni installer
-les dépendances des recettes. Son parcours réutilise des archives et index avec
-la politique par défaut de 24 h, mais ne transmet pas encore les réglages TTL et
-`--refresh` de la CLI. Il ne configure pas non plus les dépôts tiers comme le
-worker de construction. Ces écarts doivent être corrigés avant validation commune.
+les dépendances des recettes. Il transmet les mêmes réglages TTL et `--refresh`
+que la construction et configure les dépôts tiers via la session commune.
+Un échec de mise à jour APT fait échouer le contrôle. Les index sont exportés
+dans un dossier vide puis remplacent l’ensemble précédent, sans conserver de
+fichiers parasites après un rafraîchissement.
 
 ### Contrôle et publication
 
@@ -307,7 +333,13 @@ worker de construction. Ces écarts doivent être corrigés avant validation com
 - [x] Publier tous les groupes par un renommage sans remplacement après réussite
   globale ; conserver les publications précédentes après un échec.
 - [x] Ajouter `--lintian` : outil natif sans privilèges dans la cible, échec sur
-  les erreurs avant publication. Le contrôle natif de cette option reste à faire.
+  les erreurs avant publication. Contrôle natif réalisé sur les paquets de dépôts.
+- [x] Corriger les erreurs révélées par Lintian : descriptions longues de repli
+  et horodatage reproductible au 1er janvier 2000 pour les paquets de dépôts.
+  Les exceptions Lintian ne couvrent que les chemins `.sources` et `.pref`
+  expressément installés par ces paquets de configuration, avec justification.
+- [x] Préfixer les champs personnalisés par `XB-` dans le contrôle source
+  (`XB-X-Debstall-*`) pour conserver les en-têtes `X-Debstall-*` dans les `.deb`.
 
 ## Recettes de référence et responsabilités des dépôts
 
@@ -354,7 +386,9 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
 
 ### État automatisé actuel
 
-- Dernière suite complète : **103 tests réussis, aucun échec, 7 ignorés**.
+- Dernière suite complète : **108 tests réussis, aucun échec, 10 ignorés**.
+  Ce compte exclut les deux exécutions supplémentaires d’auxiliaires en
+  sous-processus ; les anciens totaux additionnaient aussi ces résultats.
   Certains tests ignorés sont des auxiliaires de sous-processus ; tous ne sont
   pas des parcours natifs autonomes. Formatage et Clippy passent.
 - Couverture : schéma, erreurs, relations, graphes, sources et empreintes,
@@ -367,22 +401,43 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
 
 ### Validations natives déjà obtenues
 
+- Petits projets CMake, Autoconf, Makefile et source Debian dans une session
+  commune : arguments `configure`, préparation avant autoreconf, CTest,
+  installation unique par dossier et répartition de fichiers vérifiés.
+  La sélection publie cinq binaires, conserve une dépendance d’exécution
+  alternative construite et omet les autres sorties, dont un binaire amont DSC.
+  Un second appel ajoute volontairement un fichier sans affectation :
+  `dh_missing` refuse le build et la publication précédente reste inchangée.
 - Petites constructions Makefile simple et scindé : exécutables, dépendances
   détectées, paquet de données et conffiles inspectés dans les `.deb`.
 - Deux recettes dans un chroot partagé, puis environnement neuf au nouvel appel,
   prérequis installés dans l’ordre, absence de publication partielle sur échec,
-  SIGTERM réel et libération du verrou : validés sur une étape antérieure.
+  SIGTERM réel, suppression du chroot et libération du verrou : contrôlés
+  de nouveau sur le parcours corrigé.
 - Petit Cargo, DKMS de données, source Debian locale et paquet de dépôt dans
-  une même session : validés sur une étape antérieure aux derniers changements
-  de caches, de regroupement et de champs déclaratifs.
+  une même session : deux appels natifs successifs réussis. Le second réutilise
+  les index sans renouveler leur date de validité.
+- Index APT et dépôt signé supplémentaire : cinq sessions natives vérifient
+  la réutilisation, l’expiration, un fichier parasite et `--refresh`, avec
+  disparition du parasite après rafraîchissement. Les réglages de la CLI
+  `--check-chroots` sont également couverts par un test de propagation.
+- Les cinq vrais paquets Backports, Fast Forward, Brave, VSCodium et NVIDIA
+  sont construits avec `--lintian` dans une session trixie. Les archives sont
+  inspectées : préférences 100, configuration APT et en-têtes de type/moteur.
+  La variante NVIDIA bookworm est construite et contrôlée avec les outils
+  natifs Debian, sans créer un chroot bookworm ; sa clé et son URL sont vérifiées.
+  Un en-tête de dépôts requis est aussi vérifié dans le `.deb` final.
+- Le premier passage Lintian a bien bloqué la publication sur des erreurs de
+  métadonnées. Après correction, les six archives passent avec seulement les
+  exceptions APT ciblées, sans désactivation générale des autres erreurs.
 - Dernier contrôle ciblé : petit paquet de données généré par le code Rust,
   construit dans un conteneur Debian temporaire. Quatre scripts présents en
   mode exécutable dans le `.deb`, marqueurs remplacés, fragments systemd insérés,
   aucune activation ni démarrage demandés, aucun script de maintenance exécuté.
   Ce contrôle ciblé ne rejoue pas le cycle complet mmdebstrap.
-- Des états antérieurs ont compilé et passé leurs tests avec Rust 1.85.1.
-  Le dernier état complet reste à revalider avec cette version minimale ; la
-  toolchain temporaire utilisée précédemment n’est plus disponible.
+- L’état complet compile et passe les 108 tests ordinaires sous Rust 1.85.1,
+  avec les dépendances verrouillées. Les exécutables natifs utilisés ici ont
+  également été compilés avec cette version minimale.
 
 Les conteneurs créés pour ces contrôles ont été supprimés. Les journaux locaux
 sous `/tmp` sont des preuves temporaires, pas des artefacts durables garantis.
@@ -397,33 +452,33 @@ Aucun gros build n’a été nécessaire ni lancé pour les derniers contrôles.
 - [x] Corriger les aides anglaises et françaises : construction disponible,
   plan sans exécution, caches réels, prérequis natifs et options actuelles.
 - [x] Conserver explicitement les limites réelles plutôt que les annoncer
-  comme implémentées : configure, pacscript, contrôles natifs et intégration.
+  comme implémentées : pacscript, contrôles natifs restants et intégration.
 
 ### 2. Validation et stabilisation du parcours debscript
 
-- [ ] Transmettre les réglages TTL/refresh à `--check-chroots` et préciser ou
-  aligner sa vérification des dépôts tiers avec le parcours de construction.
-- [ ] Rejouer les petits parcours natifs sur le dernier code : backends partagés,
+- [x] Transmettre les réglages TTL/refresh à `--check-chroots` et partager
+  l’activation des dépôts tiers avec le parcours de construction.
+- [x] Rejouer les petits parcours natifs : backends partagés,
   prérequis, nouvelle commande, index frais/expirés/altérés, `--refresh`, échecs,
   interruptions et libération des verrous. Aucun gros build requis.
-- [ ] Construire et inspecter les cinq paquets réels de dépôts, dont variantes
+- [x] Construire et inspecter les cinq paquets réels de dépôts, dont variantes
   NVIDIA et préférences 100. Une validation de schéma ne suffit pas.
-- [ ] Exécuter `--lintian` nativement et auditer les métadonnées de licence.
-- [ ] Refaire les contrôles de compilation et tests avec Rust 1.85.1, puis
-  conserver ce contrôle lors des évolutions des dépendances.
+- [x] Terminer le contrôle natif de `--lintian` après correction des erreurs
+  révélées dans les paquets de dépôts.
+- [ ] Auditer les métadonnées de licence pour les autres familles de paquets.
+- [x] Refaire les contrôles de compilation et tests avec Rust 1.85.1.
+  Conserver ce contrôle lors des évolutions des dépendances.
 - [ ] Examiner les dépendances masquées par le chroot partagé et choisir une
   stratégie de détection sans recréer ni remettre à zéro le chroot entre recettes.
 
 ### 3. Compléments du modèle debscript
 
-- [ ] Définir les prochains backends avec une vraie phase `configure`, puis
-  raccorder ses arguments. Ne pas ajouter implicitement un backend à partir
-  d’un exemple de commande dans le sample.
-- [ ] Définir les fichiers et règles d’installation par sortie scindée quand
+- [x] Ajouter CMake et Autoconf et raccorder les arguments de `configure`.
+- [x] Définir les fichiers et règles d’installation par sortie scindée quand
   plusieurs sorties Git partagent un même dossier source.
-- [ ] Ajouter la sélection CLI d’un sous-ensemble des binaires déclarés.
-- [ ] Compléter la documentation des champs requis, défauts et limites par
-  backend, tout en conservant le sample comme guide des valeurs possibles.
+- [x] Ajouter la sélection CLI des binaires publiés avec leurs dépendances réelles.
+- [x] Ajouter [DEBSCRIPT.md](DEBSCRIPT.md), guide des champs requis, défauts et
+  limites par backend, en conservant le sample comme guide des valeurs possibles.
 - [ ] Définir les autres niveaux de compatibilité debhelper, restrictions
   d’architecture et profils de build des relations ajoutées par une recette.
 - [ ] Adapter explicitement la politique systemd des sources Debian en

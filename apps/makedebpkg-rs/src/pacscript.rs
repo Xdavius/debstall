@@ -26,7 +26,8 @@ pub fn build(
     if paths.iter().any(|path| {
         path.extension()
             .is_none_or(|extension| extension != "pacscript")
-    }) || config.lintian
+    }) || !config.selected_packages.is_empty()
+        || config.lintian
         || config.cache_explicit
         || config.backports
         || config.refresh

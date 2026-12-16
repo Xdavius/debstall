@@ -263,13 +263,13 @@ pub(crate) fn prepare_with_inputs(
     let payload = debian.join("payload");
     write_tree(path, recipe, suite, &payload)?;
     let mut control = format!(
-        "Source: {name}\nSection: admin\nPriority: optional\nMaintainer: {}\nBuild-Depends: debhelper-compat (= 13)\nRules-Requires-Root: no\n\nPackage: {name}\nArchitecture: all\nDepends: ${{misc:Depends}}\nX-Debstall-Kind: repository\n",
+        "Source: {name}\nSection: admin\nPriority: optional\nMaintainer: {}\nBuild-Depends: debhelper-compat (= 13)\nRules-Requires-Root: no\n\nPackage: {name}\nArchitecture: all\nDepends: ${{misc:Depends}}\nXB-X-Debstall-Kind: repository\n",
         recipe
             .maintainer
             .first()
             .map_or("Debstall Builder <debstall@localhost>", String::as_str)
     );
-    control.push_str("X-Debstall-Engine: makedebpkg-rs\n");
+    control.push_str("XB-X-Debstall-Engine: makedebpkg-rs\n");
     let mut dependencies = vec!["${misc:Depends}".to_string(), "ca-certificates".into()];
     for relation in &recipe.depends {
         dependencies.push(crate::dependencies::Relation::parse("depends", relation)?.to_string());
@@ -301,18 +301,44 @@ pub(crate) fn prepare_with_inputs(
             ));
         }
     }
+    let description = recipe.pkgdesc.as_deref().unwrap_or(name);
+    let description = if description.contains('\n') {
+        description.to_string()
+    } else {
+        format!(
+            "{description}\nInstalls APT repository configuration and its scoped signing key.\nRepository preferences, when declared, are installed with the configuration."
+        )
+    };
     control.push_str(&format!(
         "Description: {}\n",
-        crate::packaging::description_value(recipe.pkgdesc.as_deref().unwrap_or(name))
-            .replace('\n', "\n ")
+        crate::packaging::description_value(&description).replace('\n', "\n ")
     ));
     write(&debian, "control", control.as_bytes())?;
     write(&debian, "source/format", b"3.0 (quilt)\n")?;
-    write(&debian, "changelog", format!("{name} ({version}) {suite}; urgency=medium\n\n  * Package repository configuration from a debscript.\n\n -- {}  Thu, 01 Jan 1970 00:00:00 +0000\n", recipe.maintainer.first().map_or("Debstall Builder <debstall@localhost>", String::as_str)).as_bytes())?;
+    // A stable non-ancient epoch keeps generated data packages reproducible.
+    write(&debian, "changelog", format!("{name} ({version}) {suite}; urgency=medium\n\n  * Package repository configuration from a debscript.\n\n -- {}  Sat, 01 Jan 2000 00:00:00 +0000\n", recipe.maintainer.first().map_or("Debstall Builder <debstall@localhost>", String::as_str)).as_bytes())?;
     write(&debian, "copyright", b"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Repository configuration\nCopyright: 2026 Debstall contributors\nLicense: GPL-3+\n See /usr/share/common-licenses/GPL-3 for the full license.\n")?;
-    write(&debian, "rules", format!("#!/usr/bin/make -f\nexport SOURCE_DATE_EPOCH = 0\n%:\n\tdh $@\noverride_dh_auto_configure:\noverride_dh_auto_clean:\noverride_dh_auto_build:\noverride_dh_auto_test:\noverride_dh_auto_install:\n\tmkdir -p debian/{name}\n\tcp -a debian/payload/. debian/{name}/\n").as_bytes())?;
+    write(&debian, "rules", format!("#!/usr/bin/make -f\nexport SOURCE_DATE_EPOCH = 946684800\n%:\n\tdh $@\noverride_dh_auto_configure:\noverride_dh_auto_clean:\noverride_dh_auto_build:\noverride_dh_auto_test:\noverride_dh_auto_install:\n\tmkdir -p debian/{name}\n\tcp -a debian/payload/. debian/{name}/\n").as_bytes())?;
     fs::set_permissions(debian.join("rules"), fs::Permissions::from_mode(0o755))
         .map_err(|e| e.to_string())?;
+    let mut overrides = format!(
+        "# Explicit repository configuration is the purpose of this package.\n{name}: package-installs-apt-sources [etc/apt/sources.list.d/{name}.sources]\n"
+    );
+    if recipe
+        .repository
+        .as_ref()
+        .and_then(|repository| repository.pin_priority)
+        .is_some()
+    {
+        overrides.push_str(&format!(
+            "# Only the preferences declared by this repository recipe are installed.\n{name}: package-installs-apt-preferences [etc/apt/preferences.d/{name}.pref]\n"
+        ));
+    }
+    write(
+        &debian,
+        &format!("{name}.lintian-overrides"),
+        overrides.as_bytes(),
+    )?;
     crate::maintscripts::install(recipe, destination, inputs, &debian)?;
     Ok(GeneratedPackaging {
         directory: debian,

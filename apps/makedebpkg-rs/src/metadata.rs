@@ -158,6 +158,7 @@ pub fn candidate(path: &Path, recipe: &Recipe) -> String {
 }
 
 pub fn require_repositories(control: &Path, names: &[String]) -> Result<(), String> {
+    // XB- requests binary propagation; dpkg strips it, retaining X-Debstall-*.
     if names.is_empty() {
         return Ok(());
     }
@@ -168,7 +169,7 @@ pub fn require_repositories(control: &Path, names: &[String]) -> Result<(), Stri
         .map(|paragraph| {
             if paragraph.lines().any(|line| line.starts_with("Package: ")) {
                 format!(
-                    "{}\nX-Debstall-Required-Repositories: {}",
+                    "{}\nXB-X-Debstall-Required-Repositories: {}",
                     paragraph.trim_end(),
                     names.join(" ")
                 )

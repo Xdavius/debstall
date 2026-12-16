@@ -234,3 +234,28 @@ fn all_dependency_fields_and_split_overrides_use_the_relation_parser() {
         assert!(parse(&format!("{BASE}{suffix}")).is_err(), "{suffix}");
     }
 }
+
+#[test]
+fn native_backends_and_package_install_rules_are_declarative() {
+    for backend in ["cmake", "autoconf"] {
+        let recipe = parse(&format!("{BASE}buildsystem = '{backend}'\n[overrides]\nconfigure = ['--enable-example']\n[package.example]\ninstall_files = ['usr/bin/example', 'usr/share/example']\nfiles = ['README:/usr/share/doc/example/README']\nlocal_files = ['note:/usr/share/example/note']")).unwrap();
+        assert_eq!(recipe.package["example"].install_files.len(), 2);
+    }
+    for path in [
+        "../escape",
+        "/usr/bin/example",
+        ".",
+        "usr/*",
+        "usr/foo bar",
+        "usr/${name}",
+    ] {
+        assert!(
+            parse(&format!(
+                "{BASE}[package.example]\ninstall_files = ['{path}']"
+            ))
+            .is_err(),
+            "{path}"
+        );
+    }
+    assert!(parse("pkgname = 'example'\nsource = 'example'\nfrom = 'sid'\n[package.example]\ninstall_files = ['usr/bin/example']").is_err());
+}

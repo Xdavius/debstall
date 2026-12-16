@@ -22,10 +22,10 @@ use std::{
 struct Work {
     architecture: String,
     suite: String,
-    extra_repositories: bool,
     lintian: bool,
     cache_ttl_seconds: u64,
     refresh: bool,
+    selected_packages: Vec<String>,
     jobs: Vec<WorkJob>,
 }
 
@@ -114,10 +114,10 @@ pub fn run_with_sources(
         let mut work = Work {
             architecture: environment.architecture.clone(),
             suite: environment.suite.clone(),
-            extra_repositories: !environment.repositories.is_empty(),
             lintian: config.lintian,
             cache_ttl_seconds: policy.ttl.as_secs(),
             refresh: policy.force_refresh,
+            selected_packages: config.selected_packages.clone(),
             jobs: Vec::new(),
         };
         for (index, job) in jobs.iter().enumerate() {
@@ -311,22 +311,6 @@ pub fn run_with_sources(
         session
             .arguments
             .splice(position..position, hooks.into_iter().map(Into::into));
-        if !environment.repositories.is_empty() {
-            let tree = group.join("repositories");
-            for path in &environment.repositories {
-                let recipe = crate::debscript::Recipe::load(path).map_err(|e| e.to_string())?;
-                crate::repository::write_tree(path, &recipe, &environment.suite, &tree)?;
-            }
-            let position = session
-                .arguments
-                .iter()
-                .position(|argument| argument.to_string_lossy().contains("--session-worker"))
-                .expect("worker hook");
-            session.arguments.insert(
-                position,
-                format!("--customize-hook=sync-in {} /", shell_quote(&tree)?).into(),
-            );
-        }
         sessions.push(session);
         outputs.push(result);
     }
@@ -337,6 +321,22 @@ pub fn run_with_sources(
             t!("engine.building", index = index + 1, total = sessions.len())
         );
         session.run()?;
+    }
+    if !config.selected_packages.is_empty() {
+        let mut selected = Vec::new();
+        for group in outputs {
+            let records: Vec<Record> = serde_json::from_slice(
+                &fs::read(group.join("artifacts.json")).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            if !records.is_empty() {
+                selected.push(group);
+            }
+        }
+        if selected.is_empty() {
+            return Err(t!("engine.output_invalid").into_owned());
+        }
+        return crate::output::publish_checked(&selected, output, || cancellation.check());
     }
     crate::output::publish_checked(&outputs, output, || cancellation.check())
 }
@@ -376,13 +376,6 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
     let root = root.as_path();
     let work: Work = serde_json::from_slice(&fs::read(manifest).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    if work.extra_repositories && !root.join("build/apt-fresh").is_file() {
-        checked(target(root, "/usr/bin/apt-get").args([
-            "-o",
-            "APT::Update::Error-Mode=any",
-            "update",
-        ]))?;
-    }
     checked(target(root, "/usr/bin/apt-get").args([
         "-y",
         "--no-install-recommends",
@@ -403,6 +396,7 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
     }
     let mut built: Vec<Vec<PathBuf>> = Vec::new();
     let mut records = Vec::new();
+    let mut runtime_dependencies = std::collections::BTreeMap::new();
     for (index, job) in work.jobs.iter().enumerate() {
         let directory = format!("/build/{index}");
         let uid = (50000 + index).to_string();
@@ -585,6 +579,15 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             (true, artifacts.debug_packages),
         ] {
             for path in paths {
+                if !debug && !work.selected_packages.is_empty() {
+                    let name = path
+                        .file_name()
+                        .and_then(|value| value.to_str())
+                        .and_then(|value| value.split('_').next())
+                        .ok_or_else(|| t!("engine.output_invalid").into_owned())?;
+                    runtime_dependencies
+                        .insert(name.to_string(), binary_dependencies(root, &path)?);
+                }
                 let file = path
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -605,8 +608,12 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                 }
             }
         }
-        fs::remove_dir(&protected).map_err(|e| e.to_string())?;
+        // Native sources may also produce validated but unrequested binaries.
+        fs::remove_dir_all(&protected).map_err(|e| e.to_string())?;
         built.push(local);
+    }
+    if !work.selected_packages.is_empty() {
+        retain_selected(&mut records, &runtime_dependencies, &work.selected_packages);
     }
     fs::write(
         root.join("output/artifacts.json"),
@@ -614,6 +621,71 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn binary_dependencies(
+    root: &Path,
+    path: &Path,
+) -> Result<std::collections::BTreeSet<String>, String> {
+    let relative = Path::new("/").join(path.strip_prefix(root).map_err(|e| e.to_string())?);
+    let mut names = std::collections::BTreeSet::new();
+    for field in ["Depends", "Pre-Depends", "X-Debstall-Required-Repositories"] {
+        let output = target(root, "/usr/bin/dpkg-deb")
+            .arg("--field")
+            .arg(&relative)
+            .arg(field)
+            .stdout(Stdio::piped())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(t!("engine.output_invalid").into_owned());
+        }
+        let text = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+        if field == "X-Debstall-Required-Repositories" {
+            names.extend(text.split_whitespace().map(String::from));
+        } else {
+            for value in text.split(',').filter(|value| !value.trim().is_empty()) {
+                let relation = crate::dependencies::Relation::parse("depends", value.trim())?;
+                names.extend(
+                    relation
+                        .alternatives
+                        .into_iter()
+                        .map(|dependency| dependency.name),
+                );
+            }
+        }
+    }
+    Ok(names)
+}
+
+fn retain_selected(
+    records: &mut Vec<Record>,
+    dependencies: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    selected: &[String],
+) {
+    let mut names: std::collections::BTreeSet<_> = selected.iter().cloned().collect();
+    loop {
+        let before = names.len();
+        let extra: Vec<_> = names
+            .iter()
+            .filter_map(|name| dependencies.get(name))
+            .flatten()
+            .cloned()
+            .collect();
+        names.extend(extra);
+        if names.len() == before {
+            break;
+        }
+    }
+    records.retain(|record| {
+        let package = record.file.split('_').next().unwrap_or("");
+        let package = if record.debug {
+            package.strip_suffix("-dbgsym").unwrap_or(package)
+        } else {
+            package
+        };
+        names.contains(package)
+    });
 }
 
 fn merge_tree(source: &Path, destination: &Path) -> Result<(), String> {
@@ -670,4 +742,46 @@ fn unprivileged(
         .env("DEB_BUILD_OPTIONS", "parallel=1")
         .stdout(Stdio::from(std::io::stderr()));
     command
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn selected_outputs_keep_transitive_runtime_dependencies_and_matching_debug_only() {
+        let mut records: Vec<Record> = [
+            "app",
+            "app-dbgsym",
+            "library",
+            "library-dbgsym",
+            "repository-repo",
+            "build-tool",
+            "unused",
+            "unused-dbgsym",
+        ]
+        .into_iter()
+        .map(|name| Record {
+            file: format!("{name}_1_all.deb"),
+            sha256: "digest".into(),
+            debug: name.ends_with("-dbgsym"),
+        })
+        .collect();
+        let graph = [
+            ("app".into(), ["library".into()].into()),
+            (
+                "library".into(),
+                ["app".into(), "repository-repo".into()].into(),
+            ),
+        ]
+        .into();
+        retain_selected(&mut records, &graph, &["app".into()]);
+        assert_eq!(records.len(), 5);
+        assert!(
+            records
+                .iter()
+                .all(|record| !record.file.starts_with("unused")
+                    && !record.file.starts_with("build-tool"))
+        );
+    }
 }

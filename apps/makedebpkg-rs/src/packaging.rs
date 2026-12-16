@@ -50,35 +50,17 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         return Err(t!("packaging.exists").into_owned());
     }
     let names = recipe.pkgname.as_slice();
-    let backend = if recipe.kind.as_deref() == Some("dkms") {
-        "dkms"
-    } else {
-        match recipe.buildsystem.as_deref().unwrap_or("auto") {
-            "auto" => {
-                let directory = prepared
-                    .source
-                    .source_directory(recipe.sourcedir.as_deref().unwrap_or("."))?;
-                match (
-                    directory.join("Cargo.toml").is_file(),
-                    directory.join("Makefile").is_file()
-                        || directory.join("makefile").is_file()
-                        || directory.join("GNUmakefile").is_file(),
-                ) {
-                    (true, false) => "cargo",
-                    (false, true) => "makefile",
-                    _ => return Err(t!("backend.ambiguous").into_owned()),
-                }
-            }
-            "makefile" => "makefile",
-            "cargo" => "cargo",
-            _ => return Err(t!("backend.ambiguous").into_owned()),
-        }
-    };
+    let backend = crate::build::standard::detect(prepared)?;
     if matches!(backend, "makefile" | "cargo") && !recipe.overrides.configure.is_empty() {
         return Err(t!("recipe.no_configure", backend = backend).into_owned());
     }
-    if backend != "makefile" && names.len() != 1 {
+    if matches!(backend, "cargo" | "dkms") && names.len() != 1 {
         return Err(t!("backend.single").into_owned());
+    }
+    if matches!(backend, "cargo" | "dkms")
+        && recipe.package.values().any(|p| !p.install_files.is_empty())
+    {
+        return Err(t!("recipe.package_files").into_owned());
     }
     if names.len() > 1 && (!recipe.files.is_empty() || !recipe.local_files.is_empty()) {
         return Err(t!("packaging.split_files").into_owned());
@@ -167,6 +149,8 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
     for dependency in match backend {
         "cargo" => &["cargo", "rustc", "pkgconf"][..],
         "dkms" => &["dh-sequence-dkms"][..],
+        "cmake" => &["cmake"][..],
+        "autoconf" => &["autoconf", "automake", "libtool", "dh-autoreconf"][..],
         _ => &[][..],
     } {
         if !build_depends.iter().any(|value| {
@@ -191,7 +175,6 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
     if let Some(url) = &recipe.url {
         writeln!(control, "Homepage: {url}").unwrap();
     }
-    let mut directories = BTreeSet::new();
     for name in names {
         let package = recipe.package.get(name);
         let sourcedir = package
@@ -199,9 +182,6 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
             .or(recipe.sourcedir.as_deref())
             .unwrap_or(".");
         prepared.source.source_directory(sourcedir)?;
-        if !directories.insert(sourcedir.to_string()) && names.len() > 1 {
-            return Err(t!("packaging.split_directory").into_owned());
-        }
         let description = package
             .and_then(|p| p.pkgdesc.as_deref())
             .or(recipe.pkgdesc.as_deref())
@@ -267,47 +247,25 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
     std::fs::write(debian.join("control"), control).map_err(|e| e.to_string())?;
     std::fs::write(debian.join("source/format"), "3.0 (quilt)\n").map_err(|e| e.to_string())?;
     std::fs::write(debian.join("changelog"), format!("{base} ({version}) {suite}; urgency=medium\n\n  * Build Git commit {commit} from a debscript recipe.\n\n -- {maintainer}  {date}\n")).map_err(|e| e.to_string())?;
-    let mut rules = format!(
-        "#!/usr/bin/make -f\n\nexport SOURCE_DATE_EPOCH = {timestamp}\n\n%:\n\tdh $@\n\noverride_dh_auto_configure:\n"
-    );
-    if backend == "cargo" {
-        rules = crate::build::cargo::rules(prepared, timestamp, &upstream)?;
-    } else if backend == "dkms" {
-        rules = crate::build::dkms::rules(prepared, &debian, &version)?;
-    } else {
-        for phase in ["clean", "build", "test"] {
-            write!(rules, "\noverride_dh_auto_{phase}:\n").unwrap();
-            for directory in &directories {
-                let arguments = match phase {
-                    "build" => make_arguments(&recipe.overrides.build),
-                    "test" => make_arguments(&recipe.overrides.test),
-                    _ => String::new(),
-                };
-                writeln!(rules, "\tdh_auto_{phase} --buildsystem=makefile --sourcedirectory={} -- PREFIX=/usr prefix=/usr {arguments}", make_quote(directory)).unwrap();
-            }
-        }
-        rules.push_str("\noverride_dh_auto_install:\n");
-        for name in names {
-            let package = recipe.package.get(name);
-            let directory = package
-                .and_then(|p| p.sourcedir.as_deref())
-                .or(recipe.sourcedir.as_deref())
-                .unwrap_or(".");
-            writeln!(rules, "\tdh_auto_install --buildsystem=makefile --sourcedirectory={} --destdir=debian/{name} -- PREFIX=/usr prefix=/usr {}", make_quote(directory), make_arguments(&recipe.overrides.install)).unwrap();
-            let backup: BTreeSet<_> = recipe
-                .backup
-                .iter()
-                .chain(package.into_iter().flat_map(|p| &p.backup))
-                .filter(|path| !path.starts_with("etc/"))
-                .collect();
-            if !backup.is_empty() {
-                let text = backup
-                    .into_iter()
-                    .map(|path| format!("/{path}\n"))
-                    .collect::<String>();
-                std::fs::write(debian.join(format!("{name}.conffiles")), text)
-                    .map_err(|e| e.to_string())?;
-            }
+    let mut rules = match backend {
+        "cargo" => crate::build::cargo::rules(prepared, timestamp, &upstream)?,
+        "dkms" => crate::build::dkms::rules(prepared, &debian, &version)?,
+        _ => crate::build::standard::rules(prepared, backend, timestamp, &debian)?,
+    };
+    for name in names {
+        let backup: BTreeSet<_> = recipe
+            .backup
+            .iter()
+            .chain(recipe.package.get(name).into_iter().flat_map(|p| &p.backup))
+            .filter(|path| !path.starts_with("etc/"))
+            .collect();
+        if !backup.is_empty() {
+            let text = backup
+                .into_iter()
+                .map(|path| format!("/{path}\n"))
+                .collect::<String>();
+            std::fs::write(debian.join(format!("{name}.conffiles")), text)
+                .map_err(|e| e.to_string())?;
         }
     }
     if !recipe.overrides.prepare.is_empty() {
@@ -316,84 +274,21 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
             recipe.overrides.prepare.join("\n")
         );
         std::fs::write(debian.join("recipe-prepare.sh"), script).map_err(|e| e.to_string())?;
+        let target = if backend == "autoconf" {
+            "override_dh_autoreconf"
+        } else {
+            "override_dh_auto_configure"
+        };
         rules = rules.replacen(
-            "override_dh_auto_configure:\n",
+            &format!("{target}:\n"),
             &format!(
-                "override_dh_auto_configure:\n\t/bin/sh debian/recipe-prepare.sh {}\n",
+                "{target}:\n\t/bin/sh debian/recipe-prepare.sh {}\n",
                 make_quote(recipe.sourcedir.as_deref().unwrap_or("."))
             ),
             1,
         );
     }
-    // Recipe-level extra file mappings are unambiguous for a single output.
-    if names.len() == 1 {
-        for mapping in &recipe.files {
-            let (origin, destination) = mapping.split_once(':').expect("validated mapping");
-            let file = root
-                .join(origin)
-                .canonicalize()
-                .map_err(|e| e.to_string())?;
-            if !file.starts_with(&root) || !file.is_file() {
-                return Err(t!("packaging.input").into_owned());
-            }
-            let mode = if std::fs::metadata(&file)
-                .map_err(|e| e.to_string())?
-                .permissions()
-                .mode()
-                & 0o111
-                != 0
-            {
-                "755"
-            } else {
-                "644"
-            };
-            writeln!(
-                rules,
-                "\tinstall -Dm{mode} -- {} {}",
-                make_quote(origin),
-                make_quote(&format!("debian/{}{destination}", names[0]))
-            )
-            .unwrap();
-        }
-        for (index, mapping) in recipe.local_files.iter().enumerate() {
-            let (origin, destination) = mapping.split_once(':').expect("validated mapping");
-            let input = prepared
-                .inputs
-                .iter()
-                .find(|input| input.field == "local_files" && input.declared == origin)
-                .ok_or_else(|| t!("packaging.input").into_owned())?;
-            let input_path = prepared
-                .root
-                .join(&input.snapshot)
-                .canonicalize()
-                .map_err(|e| e.to_string())?;
-            let input_root = prepared
-                .root
-                .join("inputs")
-                .canonicalize()
-                .map_err(|e| e.to_string())?;
-            if !input_path.starts_with(&input_root) || !input_path.is_file() {
-                return Err(t!("packaging.input").into_owned());
-            }
-            std::fs::create_dir_all(debian.join("local-files")).map_err(|e| e.to_string())?;
-            copy_verified(
-                &input_path,
-                &debian.join(format!("local-files/{index}")),
-                &input.sha256,
-            )?;
-            let mode = if input.mode & 0o111 != 0 {
-                "755"
-            } else {
-                "644"
-            };
-            writeln!(
-                rules,
-                "\tinstall -Dm{mode} -- debian/local-files/{index} {}",
-                make_quote(&format!("debian/{}{destination}", names[0]))
-            )
-            .unwrap();
-        }
-    }
+    append_file_mappings(prepared, &debian, &mut rules)?;
     crate::maintscripts::install(recipe, &prepared.root, &prepared.inputs, &debian)?;
     let systemd = recipe.systemd.clone().unwrap_or_default();
     rules.push_str("\noverride_dh_installsystemd:\n\tdh_installsystemd");
@@ -496,5 +391,115 @@ fn copy_verified(
     if format!("{:x}", digest.finalize()) != expected {
         return Err(t!("packaging.input").into_owned());
     }
+    Ok(())
+}
+
+fn append_file_mappings(
+    prepared: &PreparedRecipe,
+    debian: &std::path::Path,
+    rules: &mut String,
+) -> Result<(), String> {
+    let recipe = &prepared.recipe;
+    let root = &prepared.source.directory;
+    let mut commands = String::new();
+    for name in recipe.pkgname.as_slice() {
+        let package = recipe.package.get(name);
+        let mut destinations = BTreeSet::new();
+        for mapping in recipe
+            .files
+            .iter()
+            .chain(package.into_iter().flat_map(|p| &p.files))
+        {
+            let (origin, destination) = mapping.split_once(':').expect("validated mapping");
+            if !destinations.insert(destination) {
+                return Err(t!("packaging.input").into_owned());
+            }
+            let file = root
+                .join(origin)
+                .canonicalize()
+                .map_err(|e| e.to_string())?;
+            if !file.starts_with(root) || !file.is_file() {
+                return Err(t!("packaging.input").into_owned());
+            }
+            let mode = if file
+                .metadata()
+                .map_err(|e| e.to_string())?
+                .permissions()
+                .mode()
+                & 0o111
+                != 0
+            {
+                "755"
+            } else {
+                "644"
+            };
+            writeln!(
+                commands,
+                "\tinstall -Dm{mode} -- {} {}",
+                make_quote(origin),
+                make_quote(&format!("debian/{name}{destination}"))
+            )
+            .unwrap();
+        }
+        for (index, (field, mapping)) in recipe
+            .local_files
+            .iter()
+            .map(|m| ("local_files", m))
+            .chain(
+                package
+                    .into_iter()
+                    .flat_map(|p| p.local_files.iter().map(|m| ("package.local_files", m))),
+            )
+            .enumerate()
+        {
+            let (origin, destination) = mapping.split_once(':').expect("validated mapping");
+            if !destinations.insert(destination) {
+                return Err(t!("packaging.input").into_owned());
+            }
+            let input = prepared
+                .inputs
+                .iter()
+                .find(|input| input.field == field && input.declared == origin)
+                .ok_or_else(|| t!("packaging.input").into_owned())?;
+            let source = prepared
+                .root
+                .join(&input.snapshot)
+                .canonicalize()
+                .map_err(|e| e.to_string())?;
+            let input_root = prepared
+                .root
+                .join("inputs")
+                .canonicalize()
+                .map_err(|e| e.to_string())?;
+            if !source.starts_with(input_root) {
+                return Err(t!("packaging.input").into_owned());
+            }
+            std::fs::create_dir_all(debian.join("local-files")).map_err(|e| e.to_string())?;
+            let file = format!("{name}-{index}");
+            copy_verified(
+                &source,
+                &debian.join("local-files").join(&file),
+                &input.sha256,
+            )?;
+            let mode = if input.mode & 0o111 != 0 {
+                "755"
+            } else {
+                "644"
+            };
+            writeln!(
+                commands,
+                "\tinstall -Dm{mode} -- debian/local-files/{file} {}",
+                make_quote(&format!("debian/{name}{destination}"))
+            )
+            .unwrap();
+        }
+    }
+    let target = "override_dh_auto_install:\n";
+    let start = rules.find(target).expect("backend install phase") + target.len();
+    let end = rules[start..]
+        .find("\noverride_")
+        .map(|offset| start + offset)
+        .unwrap_or(rules.len());
+    rules.insert_str(end, &commands);
     Ok(())
 }

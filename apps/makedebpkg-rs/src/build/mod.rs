@@ -13,6 +13,7 @@ use crate::debscript::Recipe;
 pub mod cargo;
 pub mod debian;
 pub mod dkms;
+pub(crate) mod standard;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecipeFormat {
@@ -152,6 +153,15 @@ impl Plan {
                         .into_owned());
                     }
                 }
+            }
+        }
+        for name in &config.selected_packages {
+            if !groups
+                .values()
+                .flatten()
+                .any(|job| job.recipe.pkgname.as_slice().contains(name))
+            {
+                return Err(t!("plan.package_unknown", name = name).into_owned());
             }
         }
         Ok(Self { groups })

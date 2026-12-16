@@ -18,6 +18,7 @@ pub struct Config {
     pub refresh: bool,
     pub lintian: bool,
     pub cache_explicit: bool,
+    pub selected_packages: Vec<String>,
 }
 
 pub fn valid_target(value: &str) -> bool {

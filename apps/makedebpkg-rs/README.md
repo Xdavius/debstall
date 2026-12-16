@@ -2,6 +2,7 @@
 
 Rust package build engine for Debstall, under development.
 The [backend plan](plan-backend.md) records decisions and remaining work.
+The [debscript guide](DEBSCRIPT.md) explains required fields, defaults and backend limits.
 
 ## Build recipes
 
@@ -10,9 +11,9 @@ makedebpkg-rs --suite trixie --arch amd64 --output-dir ./packages recipe1.debscr
 makedebpkg-rs --suite trixie --arch amd64 --print0 recipe1.debscript
 ```
 
-Direct invocation supports Git Makefile and Cargo recipes, Git DKMS source
+Direct invocation supports Git Makefile, CMake, Autoconf and Cargo recipes, Git DKMS source
 packages, native Debian source packages and declarative repository packages.
-`buildsystem = "auto"` selects Makefile or Cargo only when unambiguous.
+`buildsystem = "auto"` selects one supported system only when unambiguous.
 It requires native `git`, `curl` for downloads, `mmdebstrap`, `unshare`, `chroot`, Debian archive
 keys and working user namespaces with subordinate UID/GID mappings.
 The control worker runs with the host filesystem root and invokes the
@@ -62,6 +63,12 @@ declared binaries, including local prerequisites, with newline separators
 or NUL separators under `--print0`. Debug package paths are excluded.
 Diagnostics and native build output go to stderr.
 
+Repeat `--package NAME` to publish a subset of declared binaries. All outputs
+are still built and checked; actual built runtime dependencies and required
+repository packages are retained transitively. Matching debug packages remain
+in the publication. Without this option, publication keeps all declared outputs.
+The option also works with `--plan`, which validates names before acquisition.
+
 SIGINT and SIGTERM are forwarded to native process groups. The engine waits
 for mmdebstrap cleanup and releases cache locks before returning an error.
 Failure stops the invocation and discards unpublished outputs. Session logs
@@ -69,7 +76,7 @@ are retained privately under the environment cache's `logs/` directory.
 Ordinary worker failures still export downloadable caches before the session
 fails. No packages or extra repositories are installed on the host.
 
-## Debian sources, Cargo and DKMS
+## Build systems and Debian sources
 
 Git phase settings are grouped under `[overrides]`, after general metadata
 in the sample. `prepare` lists preparation commands, run without privileges
@@ -79,8 +86,9 @@ array entry. These values do not replace the build process with recipe functions
 Arguments are quoted literally, and a backend without a requested phase reports
 an error. Makefile and Cargo currently have no standard configure command.
 
-`test` adds arguments to `dh_auto_test`'s underlying Makefile command or to
-`cargo test --release --frozen`. An omitted or empty list retains the standard
+`test` adds arguments to the Makefile/Autoconf test command, to CTest for CMake,
+or to `cargo test --release --frozen`. CMake tests respect `nocheck`.
+An omitted or empty list retains the standard
 tests; it does not disable them. DKMS data packaging rejects nonempty test
 arguments because it does not compile or test modules during package creation.
 
@@ -98,7 +106,7 @@ starting them on installation and restarting them on upgrade. Generated
 packaging uses `dh_installsystemd --no-enable` and/or `--no-start` for false
 values. Unit files must still be installed by the build system or recipe file
 mappings. No service is started on the build host. This policy applies to
-Makefile, Cargo and DKMS recipes; it does not manage user services.
+Makefile, CMake, Autoconf, Cargo and DKMS recipes; it does not manage user services.
 Native Debian sources retain their upstream service policy and reject an
 explicit `[systemd]` section, as do repository configuration recipes.
 See the [Debian helper documentation](https://manpages.debian.org/trixie/debhelper/dh_installsystemd.1.en.html).
@@ -397,11 +405,11 @@ Fresh index lists are reused for 24 hours by default, verified before use.
 Expired, modified or forced indexes are refreshed. Reads do not renew timestamps.
 Backports and declared third-party repositories are scoped to their groups.
 
-The build path applies `--cache-ttl-hours` and `--refresh`. The current
-`--check-chroots` path still uses the default 24-hour policy and does not apply
-these overrides. It checks base/Backports environments and does not yet activate
-the third-party repository configuration used by the build worker. Aligning
-these paths is tracked in the backend plan.
+Builds and `--check-chroots` apply the same `--cache-ttl-hours` and `--refresh`
+policy. Both install declared third-party repository configuration inside the
+temporary environment and refresh its indexes when necessary. Failed repository
+updates fail the check. Exported indexes replace the cache as a complete set,
+so stale or injected list files cannot survive a successful refresh.
 
 mmdebstrap owns normal cleanup and reports failures to the engine. SIGINT
 and SIGTERM are forwarded to its process group. A Rust-held native flock covers
@@ -415,8 +423,40 @@ permissions. It creates minimal environments without building recipes.
 cargo test --locked --test chroot native_sessions -- --ignored --nocapture
 ```
 
-Earlier snapshots were tested with Rust 1.85.1 in a temporary Debian container;
-the latest complete snapshot still needs that minimum-toolchain validation.
+The extended native index test adds a signed Debian security repository and
+checks fresh reuse, expiration, an unexpected cache file and forced refresh:
+
+```sh
+cargo test --locked --test chroot native_index_cache -- --ignored --nocapture
+```
+
+Run the native tests as an unprivileged user with subordinate UID/GID mappings.
+`MAKEDEBPKG_TEST_CACHE` can provide a persistent archive cache between tests;
+`MAKEDEBPKG_TEST_ENGINE` selects the engine executable when test binaries are
+copied into a Debian environment. These are test harness settings.
+
+The real repository package test requires `MAKEDEBPKG_RECIPES` to point to the
+recipes checkout. It builds all five trixie repository configuration packages
+through the engine with `--lintian` and inspects their keys and preference files.
+It also builds and inspects NVIDIA's bookworm data-package variant with native
+tools; this does not bootstrap or validate an entire bookworm environment.
+
+Generated repository packages use a stable 2000-01-01 epoch instead of Unix
+epoch zero, avoiding invalid ancient file dates while keeping their metadata
+reproducible. A short-only description receives a repository-specific long
+description. Their Lintian overrides cover only the exact `.sources` and, when
+declared, `.pref` paths that these configuration packages intentionally install.
+All other errors still fail publication. These exceptions address the general
+[APT sources rule](https://lintian.debian.org/tags/package-installs-apt-sources.html)
+and [APT preferences rule](https://lintian.debian.org/tags/package-installs-apt-preferences.html).
+Custom binary headers are declared as `XB-X-Debstall-*` in source control so
+dpkg propagates them as `X-Debstall-*` in the resulting `.deb`.
+
+```sh
+cargo test --locked --test backends native_real_repository -- --ignored --nocapture
+```
+
+Rust 1.85.1 validation uses a temporary Debian container and the locked dependency set.
 `ignore` is locked to 0.4.23 because 0.4.30 uses syntax unavailable in Rust 1.85
 while declaring a lower minimum. Keep the minimum-toolchain test when updating
 transitive dependencies.
@@ -488,18 +528,18 @@ Local file snapshots remain available independently of the recipe directory.
 They are not installed into the target filesystem during this preparation.
 Legacy prerequisite files are copied without execution or recursive resolution.
 
-This API is integrated with CLI builds and the Makefile packaging backend.
+This API is integrated with CLI builds and the generated Git packaging backends.
 It does not prepare Debian `.dsc` sources.
 The provenance format is internal and versioned for future evolution.
 
-## Makefile binary packaging
+## Generated Git binary packaging
 
-`packaging::generate_makefile` creates `debian/control`, `changelog`, `rules`,
+`packaging::generate` creates `debian/control`, `changelog`, `rules`,
 source-format metadata and conffile declarations in prepared Git sources.
 An existing `debian` path is preserved and reported as a conflict. The
 packaging directory is published only after generation succeeds.
 
-This first backend uses debhelper compatibility level 13. It adds `make`
+Generated Git packaging uses debhelper compatibility level 13. It adds `make`
 and `debhelper-compat (= 13)` to `Build-Depends`, together with normalized
 recipe `makedepends`. Other compatibility levels remain unsupported here.
 
@@ -513,8 +553,11 @@ must be handled explicitly before replacing installed packages.
 Makefile phases use `dh_auto_build`, `dh_auto_test`, `dh_auto_clean` and
 `dh_auto_install`, with `/usr` prefixes and per-package `DESTDIR` directories.
 Make and shell metacharacters in source paths are escaped separately.
-Split packages currently need distinct source directories. Extra file
-mappings for split packages still need per-package format definitions.
+Split outputs may share one source directory using per-package `install_files`.
+Their build and installation run once; native helpers split the staging tree
+and reject unassigned files. Per-package `files` and `local_files` add explicit
+file mappings to the chosen binary. Distinct source directories still use
+separate installations. See [the maintainer guide](DEBSCRIPT.md).
 
 Package descriptions and source directories override global values.
 Package dependencies and backup lists extend global values. Debhelper marks

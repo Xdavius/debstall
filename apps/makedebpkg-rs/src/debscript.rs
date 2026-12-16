@@ -50,6 +50,9 @@ pub struct Package {
     pub sourcedir: Option<String>,
     pub depends: Vec<String>,
     pub backup: Vec<String>,
+    pub install_files: Vec<String>,
+    pub files: Vec<String>,
+    pub local_files: Vec<String>,
     #[serde(default)]
     pub scripts: Scripts,
 }
@@ -317,8 +320,10 @@ impl Recipe {
             }
         }
         if let Some(system) = &self.buildsystem {
-            if !matches!(system.as_str(), "auto" | "cargo" | "makefile")
-                || !git
+            if !matches!(
+                system.as_str(),
+                "auto" | "cargo" | "makefile" | "cmake" | "autoconf"
+            ) || !git
                 || self.kind.is_some()
             {
                 return Err(t!("recipe.buildsystem").into());
@@ -421,6 +426,34 @@ impl Recipe {
             }
             for value in &package.backup {
                 relative_path(&format!("package.{name}.backup"), value)?;
+            }
+            for value in &package.install_files {
+                let field = format!("package.{name}.install_files");
+                relative_path(&field, value)?;
+                if value
+                    .chars()
+                    .any(|c| c.is_whitespace() || "*?[]{}$#\\".contains(c))
+                    || !Path::new(value)
+                        .components()
+                        .all(|c| matches!(c, Component::Normal(_)))
+                {
+                    return Err(t!("recipe.install_path", field = field).into_owned());
+                }
+            }
+            for (field, values) in [
+                ("files", &package.files),
+                ("local_files", &package.local_files),
+            ] {
+                for value in values {
+                    mapping(&format!("package.{name}.{field}"), value)?;
+                }
+            }
+            if (!package.install_files.is_empty()
+                || !package.files.is_empty()
+                || !package.local_files.is_empty())
+                && !git
+            {
+                return Err(t!("recipe.package_files").into_owned());
             }
         }
         for (field, value) in [("target", &self.target), ("from", &self.from)] {

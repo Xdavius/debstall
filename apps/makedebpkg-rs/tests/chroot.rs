@@ -125,6 +125,119 @@ fn native_sessions_share_one_root_then_recreate_it_with_cached_archives() {
     session.run().unwrap();
 }
 
+#[test]
+#[ignore = "requires native Debian, network and Linux namespace permissions"]
+fn native_index_cache_refresh_integrity_and_repository_checks() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let cache = std::env::var_os("MAKEDEBPKG_TEST_CACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.path().join("cache"));
+    let tool = root.path().join("mmdebstrap");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.arguments\"\nexec /usr/bin/mmdebstrap \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::copy(
+        "/usr/share/keyrings/debian-archive-keyring.gpg",
+        root.path().join("key.gpg"),
+    )
+    .unwrap();
+    let hash = makedebpkg_rs::output::digest(&root.path().join("key.gpg")).unwrap();
+    let repository = root.path().join("security.debscript");
+    std::fs::write(&repository, format!("pkgname = 'security-probe-repo'\npkgver = '1.0'\nsource = 'repository'\ntype = 'repository'\narch = ['all']\n[repository]\nuri = 'https://security.debian.org/debian-security'\nsuites = ['trixie-security']\ncomponents = ['main']\nkey = 'key.gpg'\nkey_sha256 = '{hash}'\n")).unwrap();
+    let mut target = environment(false);
+    target.repositories.push(repository);
+    let session = Session::check(&target, 2, &cache).unwrap();
+    let run = |session: &Session| {
+        session.run_with(&tool).unwrap();
+        std::fs::read_to_string(tool.with_extension("arguments")).unwrap()
+    };
+    assert!(!run(&session).contains("--skip=update"));
+    let lists = session.cache_directory.join("lists");
+    assert!(std::fs::read_dir(&lists).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("trixie-security")
+    }));
+    let stamp = session.cache_directory.join("metadata/indexes.success");
+    let before = std::fs::read(&stamp).unwrap();
+    assert!(run(&session).contains("--skip=update"));
+    assert_eq!(std::fs::read(&stamp).unwrap(), before);
+    std::fs::write(&stamp, "0\n").unwrap();
+    assert!(!run(&session).contains("--skip=update"));
+    std::fs::write(lists.join("unexpected-index"), "altered").unwrap();
+    assert!(!run(&session).contains("--skip=update"));
+    assert!(!lists.join("unexpected-index").exists());
+    let forced = Session::check(&target, 2, &cache).unwrap().with_policy(
+        makedebpkg_rs::cache::CachePolicy {
+            force_refresh: true,
+            ..Default::default()
+        },
+    );
+    assert!(!run(&forced).contains("--skip=update"));
+}
+
+#[test]
+fn check_cli_applies_cache_policy_and_prepares_declared_repositories() {
+    let directory = tempfile::tempdir().unwrap();
+    fake_tool(directory.path(), 0);
+    std::fs::write(directory.path().join("key.gpg"), "fixture key").unwrap();
+    let hash = makedebpkg_rs::output::digest(&directory.path().join("key.gpg")).unwrap();
+    std::fs::write(directory.path().join("mirror.debscript"), format!("pkgname = 'mirror-repo'\npkgver = '1.0'\nsource = 'repository'\ntype = 'repository'\narch = ['all']\n[repository]\nuri = 'https://example.invalid/debian'\nsuites = ['stable']\ncomponents = ['main']\nkey = 'key.gpg'\nkey_sha256 = '{hash}'\n")).unwrap();
+    let recipe = directory.path().join("probe.debscript");
+    std::fs::write(&recipe, "pkgname = 'probe'\nsource = 'https://example.invalid/probe.git'\nfrom = 'git'\nextramakedepends = ['mirror.debscript']\n").unwrap();
+    let run = |options: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_makedebpkg-rs"))
+            .args([
+                "--check-chroots",
+                "--suite",
+                "trixie",
+                "--arch",
+                "amd64",
+                "--cache-dir",
+            ])
+            .arg(directory.path().join("cache"))
+            .args(options)
+            .arg(&recipe)
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", directory.path().display()),
+            )
+            .env("XDG_CONFIG_HOME", directory.path())
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        // The fake bootstrap exports no lists; provide one checked payload.
+        let cache = std::fs::read_dir(directory.path().join("cache/apt"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        std::fs::write(cache.join("lists/fixture"), "verified index").unwrap();
+        makedebpkg_rs::cache::record_tree(&cache.join("lists")).unwrap();
+        std::fs::read_to_string(directory.path().join("mmdebstrap.arguments")).unwrap()
+    };
+    let first = run(&[]);
+    assert!(first.contains("makedebpkg-rs-repositories-"));
+    assert!(first.contains("APT::Update::Error-Mode=any update"));
+    assert!(!first.contains("--skip=update"));
+    assert!(run(&[]).contains("--skip=update"));
+    assert!(!run(&["--cache-ttl-hours", "0"]).contains("--skip=update"));
+    assert!(!run(&["--refresh"]).contains("--skip=update"));
+    assert!(run(&[]).contains("--skip=update"));
+}
+
 #[cfg(unix)]
 #[test]
 fn cache_writers_are_serialized_for_the_whole_bootstrap() {
