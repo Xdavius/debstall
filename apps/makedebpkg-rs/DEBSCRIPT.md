@@ -39,6 +39,19 @@ version tag, or a generated Git version. Generated Git and repository packages
 use `UPSTREAM-debscriptREVISION`. Existing Debian sources retain their original
 version and append `+debscriptREVISION`.
 
+`epoch` is an optional non-negative TOML integer, for example `epoch = 2`.
+It is a separate field from `pkgver`: `pkgver = "1.2"` with `epoch = 2`
+produces `2:1.2-debscript1`. Do not repeat an epoch inside `pkgver` when
+declaring this field. Existing inline epochs remain accepted if the field
+is absent. See [Debian's version format](https://www.debian.org/doc/debian-policy/ch-controlfields.html#version).
+
+For Debian source rebuilds, omitting `epoch` preserves the source's epoch;
+setting it explicitly replaces that epoch, including when set to zero.
+Zero is normalized to an omitted prefix, as reported by Debian's package tools.
+All binary outputs share the recipe's epoch. Cargo's upstream version and
+DKMS module paths/versions exclude this Debian package comparison prefix.
+Translated pacscripts use the same field and retain the `pacscript` suffix.
+
 `pkgdesc` supplies a short description, optionally followed by long paragraphs
 separated by blank lines. `[package.NAME].pkgdesc` overrides it for one binary.
 Provide meaningful long descriptions for packages checked with Lintian.
@@ -219,6 +232,8 @@ Use UTF-8 /bin/sh or /bin/bash scripts, optionally with `-e`, LF line endings an
 exactly one standalone `#DEBHELPER#` line so automatic maintenance fragments remain.
 Handle dpkg's arguments and error recovery and keep scripts idempotent.
 
-The future pacscript translator will preserve shell functions in the engine's
-internal representation. Declarative phase arguments do not implement that
-translator. Mixed formats and pacscript prerequisites remain future work.
+Pacscript translation belongs to the optional `pacstall` Cargo component.
+With that feature enabled, shell functions remain in the internal model and
+execute in the common target chroot. Mixed formats and PAC prerequisites use
+that same session. Without it, PAC files and prerequisites are rejected before
+downloads. Declarative phase arguments remain independent of this component.

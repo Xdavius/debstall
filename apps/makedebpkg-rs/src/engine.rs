@@ -58,23 +58,6 @@ pub fn run_with_sources(
 ) -> Result<Vec<PathBuf>, String> {
     // Reject unsupported recipes across all groups before any download/bootstrap.
     for jobs in plan.groups.values() {
-        for job in jobs {
-            for name in job
-                .recipe
-                .extramakedepends
-                .iter()
-                .chain(&job.recipe.extradepends)
-            {
-                match crate::build::RecipeFormat::from_path(Path::new(name))? {
-                    crate::build::RecipeFormat::Debscript => {}
-                    crate::build::RecipeFormat::Pacscript => {
-                        crate::pacscript::check_shared_prerequisite(
-                            &job.path.parent().expect("recipe parent").join(name),
-                        )?
-                    }
-                }
-            }
-        }
         if jobs.len() > 1000 {
             return Err(t!("engine.too_many").into_owned());
         }
@@ -153,14 +136,46 @@ pub fn run_with_sources(
                         recipe
                             .makedepends
                             .extend(dependency.recipe.pkgname.as_slice().iter().cloned());
-                    } else if job.recipe.from.as_deref() == Some("git") {
+                    } else if job.recipe.from.as_deref() == Some("git") || job.recipe.is_pacscript()
+                    {
                         recipe
                             .depends
                             .extend(dependency.recipe.pkgname.as_slice().iter().cloned());
                     }
                 }
             }
-            let (packaging, snapshots, cargo) = if job.recipe.from.as_deref() == Some("git") {
+            #[cfg(feature = "pacstall")]
+            let pacscript_prepared = if recipe.is_pacscript() {
+                if crate::debscript::Recipe::load(&job.path)
+                    .map_err(|e| e.to_string())?
+                    .for_target(&environment.suite, &environment.architecture)?
+                    != job.recipe
+                {
+                    return Err(t!("engine.recipe_changed", path = job.path.display()).into_owned());
+                }
+                let (packaging, snapshots) = crate::build::pacscript::prepare(
+                    &job.path,
+                    &recipe,
+                    &destination,
+                    &environment.suite,
+                    &environment.architecture,
+                    &cache,
+                    &policy,
+                )?;
+                Some((packaging, snapshots))
+            } else {
+                None
+            };
+            #[cfg(not(feature = "pacstall"))]
+            let pacscript_prepared: Option<(
+                GeneratedPackaging,
+                Vec<crate::sources::InputRecord>,
+            )> = None;
+            let (packaging, snapshots, cargo) = if let Some((packaging, snapshots)) =
+                pacscript_prepared
+            {
+                (Some(packaging), snapshots, false)
+            } else if job.recipe.from.as_deref() == Some("git") {
                 let source = source_for(job)?;
                 let mut prepared =
                     source.prepare_recipe(&job.path, &cache, &policy, &destination)?;
@@ -398,6 +413,10 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
     let mut records = Vec::new();
     let mut runtime_dependencies = std::collections::BTreeMap::new();
     for (index, job) in work.jobs.iter().enumerate() {
+        #[cfg(feature = "pacstall")]
+        if let Some(program) = &job.recipe.pacscript {
+            crate::pacscript_context::check_kernel(root, program)?;
+        }
         let directory = format!("/build/{index}");
         let uid = (50000 + index).to_string();
         let name = format!("builder-{index}");
@@ -505,6 +524,22 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
         ]))?;
         // A separate PID namespace kills all remaining descendants when its
         // init exits, without touching another session using the same UID map.
+        #[cfg(feature = "pacstall")]
+        if job.recipe.pacscript.is_some() {
+            crate::pacscript_sources::acquire(
+                root,
+                &directory,
+                &uid,
+                &job.recipe,
+                &job.inputs,
+                &work.architecture,
+                &work.suite,
+                &crate::cache::CachePolicy {
+                    ttl: std::time::Duration::from_secs(work.cache_ttl_seconds),
+                    force_refresh: work.refresh,
+                },
+            )?;
+        }
         if job.cargo {
             merge_tree(
                 &root.join("cargo-cache/registry/cache"),
@@ -720,7 +755,7 @@ fn merge_tree(source: &Path, destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn unprivileged(
+pub(crate) fn unprivileged(
     root: &Path,
     uid: &str,
     directory: &str,

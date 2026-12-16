@@ -13,6 +13,10 @@ pub fn shell(recipe: &Recipe) -> String {
     let names = recipe.pkgname.as_slice();
     let base = recipe.pkgbase.as_deref().unwrap_or(&names[0]);
     let mut output = String::new();
+    let epoch = recipe
+        .epoch
+        .map(|epoch| epoch.to_string())
+        .unwrap_or_default();
     for (name, value) in [
         ("debscript_pkgbase", base),
         ("pkgname", base),
@@ -35,6 +39,7 @@ pub fn shell(recipe: &Recipe) -> String {
             recipe.sourcedir.as_deref().unwrap_or("."),
         ),
         ("pkgver", recipe.pkgver.as_deref().unwrap_or("")),
+        ("epoch", epoch.as_str()),
         ("pkgrel", recipe.pkgrel.as_deref().unwrap_or("1")),
         ("pkgdesc", recipe.pkgdesc.as_deref().unwrap_or("")),
         ("url", recipe.url.as_deref().unwrap_or("")),
@@ -116,12 +121,7 @@ pub fn candidate(path: &Path, recipe: &Recipe) -> String {
             .filter(|version| crate::dependencies::valid_version(version))
     });
     let version = upstream
-        .map(|version| {
-            format!(
-                "{version}-debscript{}",
-                recipe.pkgrel.as_deref().unwrap_or("1")
-            )
-        })
+        .map(|version| recipe.generated_version(version))
         .unwrap_or_default();
     let source = if recipe.from.as_deref() == Some("git") {
         base

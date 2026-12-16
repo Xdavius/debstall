@@ -251,13 +251,11 @@ pub(crate) fn prepare_with_inputs(
 ) -> Result<GeneratedPackaging, String> {
     use std::os::unix::fs::PermissionsExt;
     let name = &recipe.pkgname.as_slice()[0];
-    let version = format!(
-        "{}-debscript{}",
+    let version = recipe.generated_version(
         recipe
             .pkgver
             .as_deref()
             .ok_or_else(|| t!("repository.invalid").into_owned())?,
-        recipe.pkgrel.as_deref().unwrap_or("1")
     );
     let debian = destination.join("source/debian");
     let payload = debian.join("payload");

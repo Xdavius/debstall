@@ -13,7 +13,18 @@ pub mod dependencies;
 pub mod engine;
 pub mod output;
 pub mod packaging;
+#[cfg(feature = "pacstall")]
 pub mod pacscript;
+#[cfg(feature = "pacstall")]
+mod pacscript_context;
+#[cfg(feature = "pacstall")]
+mod pacscript_git;
+#[cfg(feature = "pacstall")]
+mod pacscript_lfs;
+#[cfg(feature = "pacstall")]
+mod pacscript_sources;
+#[cfg(feature = "pacstall")]
+mod pacscript_values;
 pub mod patches;
 pub mod process;
 pub mod releases;

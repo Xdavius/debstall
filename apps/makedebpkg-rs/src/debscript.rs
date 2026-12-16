@@ -97,10 +97,14 @@ pub struct Systemd {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
+    #[cfg(feature = "pacstall")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pacscript: Option<crate::pacscript::Program>,
     pub pkgname: PackageNames,
     pub source: String,
     pub pkgbase: Option<String>,
     pub pkgver: Option<String>,
+    pub epoch: Option<u64>,
     pub pkgrel: Option<String>,
     pub pkgdesc: Option<String>,
     pub url: Option<String>,
@@ -171,6 +175,68 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    pub(crate) fn for_target(&self, _suite: &str, _architecture: &str) -> Result<Self, String> {
+        #[cfg(feature = "pacstall")]
+        if self.pacscript.is_some() {
+            return crate::pacscript_context::resolve(self, _suite, _architecture);
+        }
+        Ok(self.clone())
+    }
+    pub(crate) fn binary_architecture<'a>(&self, _name: &str, fallback: &'a str) -> &'a str {
+        #[cfg(feature = "pacstall")]
+        if let Some(program) = &self.pacscript {
+            return program.architecture(_name);
+        }
+        fallback
+    }
+
+    pub(crate) fn autodepends(&self, _name: &str) -> bool {
+        #[cfg(feature = "pacstall")]
+        if let Some(program) = &self.pacscript {
+            return program.autodepends(_name);
+        }
+        true
+    }
+
+    pub(crate) fn is_pacscript(&self) -> bool {
+        #[cfg(feature = "pacstall")]
+        {
+            self.pacscript.is_some()
+        }
+        #[cfg(not(feature = "pacstall"))]
+        {
+            false
+        }
+    }
+
+    /// Preserve a source epoch by default, or replace it when explicitly set.
+    pub fn version_with_epoch(&self, version: &str) -> String {
+        let without_epoch = version.split_once(':').map_or(version, |(_, rest)| rest);
+        match self.epoch {
+            Some(0) => without_epoch.into(),
+            Some(epoch) => format!("{epoch}:{without_epoch}"),
+            None if version
+                .split_once(':')
+                .is_some_and(|(epoch, _)| epoch.bytes().all(|c| c == b'0')) =>
+            {
+                without_epoch.into()
+            }
+            None => version.into(),
+        }
+    }
+
+    pub fn generated_version(&self, upstream: &str) -> String {
+        self.version_with_epoch(&format!(
+            "{upstream}-{}{}",
+            if self.is_pacscript() {
+                "pacscript"
+            } else {
+                "debscript"
+            },
+            self.pkgrel.as_deref().unwrap_or("1")
+        ))
+    }
+
     pub fn load(path: &Path) -> Result<Self, RecipeError> {
         let text = std::fs::read_to_string(path).map_err(|error| RecipeError {
             path: path.into(),
@@ -218,10 +284,32 @@ impl Recipe {
     }
 
     pub fn parse(path: &Path, text: &str) -> Result<Self, RecipeError> {
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "pacscript")
+        {
+            #[cfg(feature = "pacstall")]
+            return crate::pacscript::translate(path, text).map_err(|message| RecipeError {
+                path: path.into(),
+                message: t!("pacscript.translation", detail = message).into_owned(),
+            });
+            #[cfg(not(feature = "pacstall"))]
+            return Err(RecipeError {
+                path: path.into(),
+                message: t!("pacscript.disabled").into_owned(),
+            });
+        }
         let recipe: Self = toml::from_str(text).map_err(|error| RecipeError {
             path: path.into(),
             message: error.to_string(),
         })?;
+        #[cfg(feature = "pacstall")]
+        if recipe.pacscript.is_some() {
+            return Err(RecipeError {
+                path: path.into(),
+                message: "pacscript is an internal field".into(),
+            });
+        }
         recipe.validate().map_err(|message| RecipeError {
             path: path.into(),
             message,
@@ -229,7 +317,7 @@ impl Recipe {
         Ok(recipe)
     }
 
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         let names = self.pkgname.as_slice();
         if names.is_empty() {
             return Err(t!("recipe.package_required").into());
@@ -475,6 +563,14 @@ impl Recipe {
             .is_some_and(|s| !crate::dependencies::valid_version(s))
         {
             return Err(t!("recipe.version").into());
+        }
+        if self.epoch.is_some()
+            && self
+                .pkgver
+                .as_deref()
+                .is_some_and(|version| version.contains(':'))
+        {
+            return Err(t!("recipe.epoch_duplicate").into_owned());
         }
         if self
             .arch

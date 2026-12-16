@@ -457,10 +457,10 @@ pub fn adapt(
     if !crate::dependencies::valid_version(version) {
         return Err(t!("recipe.version").into_owned());
     }
-    let version = format!(
+    let version = recipe.version_with_epoch(&format!(
         "{version}+debscript{}",
         recipe.pkgrel.as_deref().unwrap_or("1")
-    );
+    ));
     let maintainer = recipe
         .maintainer
         .first()

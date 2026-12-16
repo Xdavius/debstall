@@ -19,10 +19,10 @@ fn local_inputs_are_resolved_without_executing_prerequisites() {
     let directory = tempfile::tempdir().unwrap();
     fs::write(directory.path().join("change.patch"), "patch content").unwrap();
     fs::write(directory.path().join("rule"), "udev rule").unwrap();
-    fs::write(directory.path().join("prereq.pacscript"), "exit 99").unwrap();
+    fs::write(directory.path().join("prereq.debscript"), "exit 99").unwrap();
     let path = write_recipe(
         directory.path(),
-        "patches = ['change.patch']\nlocal_files = ['rule:/usr/lib/udev/rules.d/rule']\nextramakedepends = ['prereq.pacscript']",
+        "patches = ['change.patch']\nlocal_files = ['rule:/usr/lib/udev/rules.d/rule']\nextramakedepends = ['prereq.debscript']",
     );
     let recipe = Recipe::load(&path).unwrap();
     let inputs = inspect_local_inputs(&path, &recipe).unwrap();

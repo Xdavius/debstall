@@ -68,12 +68,17 @@ fn incompatible_local_dependencies_fail_before_execution() {
 }
 
 #[test]
+#[cfg(feature = "pacstall")]
 fn extra_dependencies_select_the_format_by_extension_without_executing_pacscripts() {
     use makedebpkg_rs::build::{RecipeFormat, local_dependencies};
     let root = tempfile::tempdir().unwrap();
     let leaf = recipe(root.path(), "leaf", "");
     let imperative = root.path().join("helper.pacscript");
-    fs::write(&imperative, "touch must-not-exist\nexit 99\n").unwrap();
+    fs::write(
+        &imperative,
+        "pkgname=helper\npkgver=1\narch=(all)\npackage() { touch must-not-exist; }\n",
+    )
+    .unwrap();
     let top = recipe(
         root.path(),
         "top",
@@ -84,7 +89,7 @@ fn extra_dependencies_select_the_format_by_extension_without_executing_pacscript
     let jobs = plan.groups.values().next().unwrap();
     assert_eq!(
         jobs.iter().map(|job| &job.path).collect::<Vec<_>>(),
-        vec![&leaf, &top]
+        vec![&imperative, &leaf, &top]
     );
     let parsed = &jobs.last().unwrap().recipe;
     assert_eq!(
@@ -97,7 +102,7 @@ fn extra_dependencies_select_the_format_by_extension_without_executing_pacscript
     );
     assert_eq!(
         local_dependencies(&top, parsed).unwrap(),
-        vec![leaf.clone(), leaf]
+        vec![imperative.clone(), leaf.clone(), leaf, imperative.clone()]
     );
     let inputs = makedebpkg_rs::sources::inspect_local_inputs(&top, parsed).unwrap();
     assert!(
@@ -110,16 +115,13 @@ fn extra_dependencies_select_the_format_by_extension_without_executing_pacscript
             .iter()
             .any(|input| input.field == "extradepends" && input.declared == "helper.pacscript")
     );
-    let error = makedebpkg_rs::engine::run_with_sources(
-        &plan,
-        &options,
-        &root.path().join("output"),
-        Path::new("unused"),
-        |_| panic!("source acquisition must not start"),
-    )
-    .unwrap_err();
-    assert!(error.contains("helper.pacscript"));
-    assert!(error.contains("shared Rust session"));
+    fs::write(&imperative, "touch must-not-exist\n").unwrap();
+    assert!(
+        Plan::prepare(&[top], &options)
+            .unwrap_err()
+            .to_lowercase()
+            .contains("only static assignments")
+    );
     assert!(!root.path().join("cache").exists());
     assert!(!root.path().join("output").exists());
     assert!(!root.path().join("must-not-exist").exists());
@@ -132,7 +134,10 @@ fn extra_dependencies_reject_other_extensions_and_removed_fields() {
     for field in ["extramakedepends", "extradepends"] {
         for extension in ["debscript", "pacscript"] {
             let text = format!("{base}{field} = ['helper.{extension}']\n");
-            assert!(Recipe::parse(Path::new("probe.debscript"), &text).is_ok());
+            assert_eq!(
+                Recipe::parse(Path::new("probe.debscript"), &text).is_ok(),
+                extension == "debscript" || cfg!(feature = "pacstall")
+            );
         }
         for name in ["helper.sh", "helper.deb", "helper", "helper.debscript.bak"] {
             let text = format!("{base}{field} = ['{name}']\n");

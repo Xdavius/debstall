@@ -50,7 +50,11 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         return Err(t!("packaging.exists").into_owned());
     }
     let names = recipe.pkgname.as_slice();
-    let backend = crate::build::standard::detect(prepared)?;
+    let backend = if recipe.is_pacscript() {
+        "pacscript"
+    } else {
+        crate::build::standard::detect(prepared)?
+    };
     if matches!(backend, "makefile" | "cargo") && !recipe.overrides.configure.is_empty() {
         return Err(t!("recipe.no_configure", backend = backend).into_owned());
     }
@@ -66,19 +70,25 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         return Err(t!("packaging.split_files").into_owned());
     }
     let commit = &prepared.source.commit;
-    if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|c| c.is_ascii_hexdigit()) {
+    if backend != "pacscript"
+        && (!matches!(commit.len(), 40 | 64) || !commit.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
         return Err(t!("git.commit").into_owned());
     }
-    let dates = run_git(
-        Some(&root),
-        &[
-            "show".into(),
-            "--no-patch".into(),
-            "--format=%ct%n%cD".into(),
-            commit.into(),
-            "--".into(),
-        ],
-    )?;
+    let dates = if backend == "pacscript" {
+        b"946684800\nSat, 01 Jan 2000 00:00:00 +0000\n".to_vec()
+    } else {
+        run_git(
+            Some(&root),
+            &[
+                "show".into(),
+                "--no-patch".into(),
+                "--format=%ct%n%cD".into(),
+                commit.into(),
+                "--".into(),
+            ],
+        )?
+    };
     let dates = String::from_utf8(dates).map_err(|e| e.to_string())?;
     let mut dates = dates.lines();
     let timestamp: u64 = dates
@@ -101,10 +111,7 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
                 .map(String::from)
         })
         .unwrap_or_else(|| format!("0~git{timestamp}.{}", &commit[..12]));
-    let version = format!(
-        "{upstream}-debscript{}",
-        recipe.pkgrel.as_deref().unwrap_or("1")
-    );
+    let version = recipe.generated_version(&upstream);
     let base = recipe.pkgbase.as_deref().unwrap_or(&names[0]);
     let maintainer = recipe
         .maintainer
@@ -160,7 +167,12 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
             build_depends.push(dependency.to_string());
         }
     }
-    let architecture = if backend == "dkms" || recipe.arch.iter().any(|a| a == "all") {
+    let independent = recipe.arch.iter().any(|a| a == "all");
+    #[cfg(feature = "pacstall")]
+    let independent = recipe.pacscript.as_ref().map_or(independent, |p| {
+        names.iter().all(|n| p.architecture(n) == "all")
+    });
+    let architecture = if backend == "dkms" || independent {
         "all"
     } else {
         "any"
@@ -169,6 +181,25 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         "Source: {base}\nSection: utils\nPriority: optional\nMaintainer: {maintainer}\nBuild-Depends: {}\nRules-Requires-Root: no\n",
         build_depends.join(", ")
     );
+    #[cfg(feature = "pacstall")]
+    if let Some(program) = &recipe.pacscript {
+        let mut conflicts = std::collections::BTreeSet::new();
+        for metadata in std::iter::once(program.globals()).chain(program.package_maps().values()) {
+            for field in ["makeconflicts", "checkconflicts"] {
+                for value in crate::pacscript::values(metadata, field) {
+                    conflicts.insert(Relation::parse(field, &value)?.to_string());
+                }
+            }
+        }
+        if !conflicts.is_empty() {
+            writeln!(
+                control,
+                "Build-Conflicts: {}",
+                conflicts.into_iter().collect::<Vec<_>>().join(", ")
+            )
+            .unwrap();
+        }
+    }
     if recipe.maintainer.len() > 1 {
         writeln!(control, "Uploaders: {}", recipe.maintainer[1..].join(", ")).unwrap();
     }
@@ -176,6 +207,8 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         writeln!(control, "Homepage: {url}").unwrap();
     }
     for name in names {
+        let architecture = recipe.binary_architecture(name, architecture);
+        let autodepends = recipe.autodepends(name);
         let package = recipe.package.get(name);
         let sourcedir = package
             .and_then(|p| p.sourcedir.as_deref())
@@ -195,7 +228,7 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         if backend == "dkms" {
             depends.push("dkms".into());
         }
-        if architecture == "any" {
+        if architecture == "any" && autodepends {
             depends.push("${shlibs:Depends}".into());
         }
         for value in recipe
@@ -214,6 +247,31 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
             depends.join(", ")
         )
         .unwrap();
+        #[cfg(feature = "pacstall")]
+        if let Some(program) = &recipe.pacscript {
+            if let Some(url) = crate::pacscript::scalar(program.metadata(name), "url") {
+                writeln!(control, "Homepage: {url}").unwrap();
+            }
+            for (field, value) in crate::pacscript_context::custom_fields(program.metadata(name))? {
+                writeln!(control, "XB-{field}: {value}").unwrap();
+            }
+            if let Some(crate::pacscript::Value::Scalar(priority)) =
+                program.metadata(name).get("priority")
+            {
+                if !["required", "important", "standard", "optional", "extra"]
+                    .contains(&priority.as_str())
+                {
+                    return Err(t!("pacscript.priority").into_owned());
+                }
+                writeln!(control, "Priority: {priority}").unwrap();
+            }
+            if crate::pacscript::enabled(program.metadata(name), "coinstallable") {
+                if architecture == "all" {
+                    return Err(t!("pacscript.coinstallable").into_owned());
+                }
+                writeln!(control, "Multi-Arch: same").unwrap();
+            }
+        }
         for (field, values) in [
             ("Provides", &recipe.provides),
             ("Conflicts", &recipe.conflicts),
@@ -223,6 +281,12 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
             ("Suggests", &recipe.suggests),
             ("Enhances", &recipe.enhances),
         ] {
+            #[cfg(feature = "pacstall")]
+            let pac_values = recipe.pacscript.as_ref().map(|program| {
+                crate::pacscript::relations(program.metadata(name), &field.to_lowercase())
+            });
+            #[cfg(feature = "pacstall")]
+            let values = pac_values.as_ref().unwrap_or(values);
             if !values.is_empty() {
                 let values = values
                     .iter()
@@ -246,10 +310,47 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
     std::fs::create_dir_all(debian.join("source")).map_err(|e| e.to_string())?;
     std::fs::write(debian.join("control"), control).map_err(|e| e.to_string())?;
     std::fs::write(debian.join("source/format"), "3.0 (quilt)\n").map_err(|e| e.to_string())?;
-    std::fs::write(debian.join("changelog"), format!("{base} ({version}) {suite}; urgency=medium\n\n  * Build Git commit {commit} from a debscript recipe.\n\n -- {maintainer}  {date}\n")).map_err(|e| e.to_string())?;
+    let change = if backend == "pacscript" {
+        #[cfg(feature = "pacstall")]
+        {
+            let mut change = "Build translated pacscript recipe.".to_owned();
+            for input in crate::pacscript_git::prepared_inputs(&root)? {
+                write!(
+                    change,
+                    "\n  * Git source {}: {}.",
+                    input.directory, input.commit
+                )
+                .unwrap();
+                for module in input.submodules {
+                    write!(
+                        change,
+                        "\n  * Git submodule {}/{}: {}.",
+                        input.directory, module.directory, module.commit
+                    )
+                    .unwrap();
+                }
+            }
+            change
+        }
+        #[cfg(not(feature = "pacstall"))]
+        {
+            unreachable!("Pacstall component is absent")
+        }
+    } else {
+        format!("Build Git commit {commit} from a debscript recipe.")
+    };
+    std::fs::write(debian.join("changelog"), format!("{base} ({version}) {suite}; urgency=medium\n\n  * {change}\n\n -- {maintainer}  {date}\n")).map_err(|e| e.to_string())?;
     let mut rules = match backend {
+        #[cfg(feature = "pacstall")]
+        "pacscript" => crate::build::pacscript::rules(prepared, suite, &debian)?,
         "cargo" => crate::build::cargo::rules(prepared, timestamp, &upstream)?,
-        "dkms" => crate::build::dkms::rules(prepared, &debian, &version)?,
+        "dkms" => crate::build::dkms::rules(
+            prepared,
+            &debian,
+            version
+                .split_once(':')
+                .map_or(version.as_str(), |(_, rest)| rest),
+        )?,
         _ => crate::build::standard::rules(prepared, backend, timestamp, &debian)?,
     };
     for name in names {
@@ -304,7 +405,29 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         for name in names {
             writeln!(rules, "\tgrep -q '^shlibs:Depends=' debian/{name}.substvars 2>/dev/null || printf 'shlibs:Depends=\\n' >> debian/{name}.substvars").unwrap();
         }
-        rules.push_str("\tdh_shlibdeps\n");
+        #[cfg(feature = "pacstall")]
+        if let Some(program) = &recipe.pacscript {
+            for name in names {
+                if program.architecture(name) != "all" && program.autodepends(name) {
+                    write!(rules, "\tdh_shlibdeps -p{name}").unwrap();
+                    for directory in
+                        crate::pacscript::relations(program.globals(), "private_libdirs")
+                    {
+                        if std::path::Path::new(&directory)
+                            .components()
+                            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+                        {
+                            return Err(t!("pacscript.private_libdirs").into_owned());
+                        }
+                        write!(rules, " -l{}", make_quote(&format!("src/{directory}"))).unwrap();
+                    }
+                    rules.push('\n');
+                }
+            }
+        }
+        if !recipe.is_pacscript() {
+            rules.push_str("\tdh_shlibdeps\n");
+        }
     }
     std::fs::write(debian.join("rules"), rules).map_err(|e| e.to_string())?;
     std::fs::set_permissions(debian.join("rules"), std::fs::Permissions::from_mode(0o755))
@@ -330,13 +453,26 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         rustix::fs::RenameFlags::NOREPLACE,
     )
     .map_err(|e| e.to_string())?;
+    #[cfg(not(feature = "pacstall"))]
+    let binary_architectures = Default::default();
+    #[cfg(feature = "pacstall")]
+    let binary_architectures = recipe
+        .pacscript
+        .as_ref()
+        .map(|p| {
+            names
+                .iter()
+                .map(|n| (n.clone(), p.architecture(n).into()))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(GeneratedPackaging {
         directory: destination,
         source_name: base.into(),
         version,
         architecture: architecture.into(),
         binaries: names.to_vec(),
-        binary_architectures: Default::default(),
+        binary_architectures,
     })
 }
 

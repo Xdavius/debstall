@@ -140,22 +140,6 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
             eprintln!("makedebpkg-rs: {error}");
             return ExitCode::FAILURE;
         }
-        if mode == Mode::Build
-            && paths.iter().any(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == "pacscript")
-            })
-        {
-            return match crate::pacscript::build(&paths, &config, &output)
-                .and_then(|paths| crate::output::print_paths(&paths, print0))
-            {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("makedebpkg-rs: {error}");
-                    ExitCode::FAILURE
-                }
-            };
-        }
         return match crate::build::Plan::prepare(&paths, &config) {
             Ok(plan) => {
                 if mode == Mode::Build {
@@ -388,6 +372,14 @@ fn print_help() -> ExitCode {
             t!("cli.session_help"),
             t!("cli.hash_usage")
         )
+    );
+    println!(
+        "\n{}",
+        if cfg!(feature = "pacstall") {
+            t!("pacscript.enabled_help")
+        } else {
+            t!("pacscript.disabled_help")
+        }
     );
     ExitCode::SUCCESS
 }

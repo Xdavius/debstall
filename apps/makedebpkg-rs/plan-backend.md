@@ -17,18 +17,25 @@ reste une référence pour le comportement des clients et du moteur Bash.
   limites. Les anciens nombres de tests par étape ne décrivent plus l’état actuel.
 - Les travaux ouverts sont regroupés à la fin, dans l’ordre prévu. Ne pas
   réintroduire ailleurs une seconde liste contradictoire des mêmes tâches.
-- L’intégration aux clients et le traducteur pacscript sont des étapes futures.
-  Leur absence ne signifie pas que les backends debscript restent à écrire.
+- L’intégration aux clients reste future. Le traducteur pacscript couvre
+  le périmètre Debian retenu ; son contrat et ses exclusions figurent en section 4.
 
 ## Règles du moteur
 
 1. **Priorité aux `.debscript`.** Stabiliser d’abord le parcours déclaratif
    complet, de la lecture aux paquets vérifiés. Le traducteur pacscript vient
-   ensuite et réutilisera ce même moteur.
+   ensuite et réutilise ce même moteur. Le support Pacstall est un composant
+   optionnel à la compilation, désactivé par défaut et activé explicitement
+   dans sa recette de construction avec la feature Cargo `pacstall`.
 2. **Versions des paquets.** Toute construction debscript porte le marqueur
    `debscript` : `VERSION_AMONT-debscriptREVISION` pour les paquets Git et de
    dépôt, `VERSION_DEBIAN+debscriptREVISION` pour les sources Debian existantes.
-   Conserver l’origine pacscript et son marqueur lors de sa future traduction.
+   Conserver l’origine pacscript et son marqueur `pacscript` lors de la traduction.
+   `epoch` est un entier facultatif positif ou nul, distinct de `pkgver` ; il
+   préfixe la version Debian sous la forme `EPOCH:VERSION`. Pour une source
+   Debian, conserver son epoch si le champ est absent et le remplacer seulement
+   si la recette le déclare. Ne pas préfixer les versions amont Cargo ni DKMS.
+   Normaliser `epoch = 0` sans préfixe, conformément aux métadonnées de dpkg.
 3. **Dépendances minimales.** Limiter les dépendances d’exécution du moteur et
    des paquets. Utiliser les outils Debian natifs en dépendances de construction
    quand ils réalisent correctement le travail. Conserver toute dépendance
@@ -178,9 +185,9 @@ pendant la construction, pas pendant `--validate` ni `--plan`.
 - [x] Exporter les paquets des dépôts d’exécution avec les résultats et déclarer
   leurs identifiants dans `X-Debstall-Required-Repositories`.
 
-Les références pacscript sont inspectées et copiées sans exécution ni lecture
-TOML. Leur construction comme prérequis reste refusée avant téléchargement.
-L’adaptateur autonome actuel ne permet pas de mélanger les deux formats.
+Les références pacscript sont lues statiquement par le lecteur Rust, puis
+ordonnées avec les debscripts. Leurs fonctions restent isolées dans le chroot
+commun. La délégation à l’ancien moteur Bash a été supprimée.
 
 ### Sources Git, releases et intégrité
 
@@ -201,8 +208,9 @@ L’adaptateur autonome actuel ne permet pas de mélanger les deux formats.
   les chemins. Publier la préparation par renommage sans remplacement.
 
 Seul GitHub dispose actuellement d’un adaptateur pour `latest`. Les sélecteurs
-fixes utilisent Git natif. Sous-modules récursifs, Git LFS et vérification des
-signatures de tags ne sont pas pris en charge.
+fixes utilisent Git natif. Les debscripts n’acquièrent pas encore les sous-modules
+ni les objets LFS ; le traducteur PAC ajoute ces étapes, décrites en section 4.
+Les signatures de tags ne sont pas vérifiées.
 
 ### Backends de construction
 
@@ -355,8 +363,10 @@ Les recettes sont dans [recipes/packages](../../../recipes/packages/).
 - Les recettes Git existantes ont leurs empreintes ; la contrainte de version
   de la recette Debstall utilise maintenant le marqueur `debscript`.
 - Les cinq recettes Backports, Fast Forward, Brave, VSCodium et NVIDIA existent
-  en debscript. Les anciennes pacscripts restent disponibles pour les clients
-  installés. Les catalogues et lecteurs Bash n’ont pas été raccordés au Rust.
+  en debscript. Les copies pacscript ont été retirées pour ces dépôts, Debstall
+  et les trois prérequis de Mesa. Les recettes sans équivalent debscript restent
+  présentes. L’index du dépôt lit les métadonnées debscript avec le moteur Rust ;
+  les lecteurs et transactions des clients Bash restent à raccorder séparément.
 
 `[repository]` décrit URI, cibles, suites, composants, architectures du dépôt,
 clé locale et SHA256, priorité et logiciels proposés. Les variantes par cible
@@ -386,7 +396,8 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
 
 ### État automatisé actuel
 
-- Dernière suite complète : **108 tests réussis, aucun échec, 10 ignorés**.
+- Dernière matrice complète, Rust courant et Rust 1.85.1 : **114 tests réussis,
+  10 ignorés sans Pacstall ; 138 réussis, 12 ignorés avec Pacstall ; aucun échec**.
   Ce compte exclut les deux exécutions supplémentaires d’auxiliaires en
   sous-processus ; les anciens totaux additionnaient aussi ces résultats.
   Certains tests ignorés sont des auxiliaires de sous-processus ; tous ne sont
@@ -435,9 +446,22 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
   mode exécutable dans le `.deb`, marqueurs remplacés, fragments systemd insérés,
   aucune activation ni démarrage demandés, aucun script de maintenance exécuté.
   Ce contrôle ciblé ne rejoue pas le cycle complet mmdebstrap.
-- L’état complet compile et passe les 108 tests ordinaires sous Rust 1.85.1,
-  avec les dépendances verrouillées. Les exécutables natifs utilisés ici ont
-  également été compilés avec cette version minimale.
+- Traducteur PAC : trois petites recettes PAC et une recette de dépôt produisent
+  cinq `.deb` dans le même chroot. Helpers, dépendances locales, `limit_kver`,
+  suppression réelle de `hello` par `Build-Conflicts`, champ personnalisé dans
+  l’archive, Git HTTPS, `origin`, `git_pkgver` et changelog sont vérifiés.
+  Un second appel recrée son chroot et réutilise les caches ; un `check` en
+  échec interdit toute publication. La correction de capture de `uname` et
+  l’inspection des dépôts appartenant au build user sont incluses dans cet essai.
+- Sous-modules imbriqués : commits exacts, URLs relatives, cache commun et
+  checkouts indépendants vérifiés avec des dépôts locaux minuscules.
+- Git LFS natif : fichier de 26 octets, téléchargement depuis un dépôt local,
+  checkout, réutilisation sans fetch et remplacement d’un objet de cache corrompu.
+  Ce test supplémentaire réussit sous Rust 1.85.1 ; il ne valide pas un serveur
+  LFS HTTPS réel ni un gros build. L’intégration au worker est couverte par le
+  parcours Git sans pointeur LFS et les contrôles unitaires des objets.
+- Les exécutables natifs utilisés ici ont été compilés avec Rust 1.85.1,
+  avec les dépendances verrouillées.
 
 Les conteneurs créés pour ces contrôles ont été supprimés. Les journaux locaux
 sous `/tmp` sont des preuves temporaires, pas des artefacts durables garantis.
@@ -452,7 +476,8 @@ Aucun gros build n’a été nécessaire ni lancé pour les derniers contrôles.
 - [x] Corriger les aides anglaises et françaises : construction disponible,
   plan sans exécution, caches réels, prérequis natifs et options actuelles.
 - [x] Conserver explicitement les limites réelles plutôt que les annoncer
-  comme implémentées : pacscript, contrôles natifs restants et intégration.
+  comme implémentées : compatibilité pacscript complète, contrôles natifs
+  restants et intégration.
 
 ### 2. Validation et stabilisation du parcours debscript
 
@@ -473,6 +498,14 @@ Aucun gros build n’a été nécessaire ni lancé pour les derniers contrôles.
 
 ### 3. Compléments du modèle debscript
 
+- [x] Ajouter `epoch` au sample, au modèle commun et aux versions des paquets
+  Git, DKMS, dépôts, sources Debian et pacscripts traduits. Propager le champ
+  dans les métadonnées et les index candidats, conserver l’amont sans epoch et
+  vérifier les dépendances entre sorties PAC scindées avec leur epoch commun.
+  Validation : tests dédiés aux epochs, Clippy strict et formatage ;
+  deux minuscules paquets contrôlés avec `dpkg-deb` pour les epochs 2 et 0,
+  avec leurs versions issues de l’index candidat Rust. Vérifier la normalisation
+  de zéro, l’absence d’epoch dans le nom des archives et l’ordre avec `dpkg`.
 - [x] Ajouter CMake et Autoconf et raccorder les arguments de `configure`.
 - [x] Définir les fichiers et règles d’installation par sortie scindée quand
   plusieurs sorties Git partagent un même dossier source.
@@ -485,35 +518,141 @@ Aucun gros build n’a été nécessaire ni lancé pour les derniers contrôles.
   préservant les règles et scripts amont.
 - [ ] Décider, selon les besoins réels, des arguments `clean` et d’une option
   de désactivation des tests ; aucune de ces propositions n’est implémentée.
-- [ ] Définir politique réseau des builds/tests, isolation supplémentaire,
-  mode hors ligne et éviction physique des caches.
+- [x] Garder Internet accessible pendant téléchargements, builds et tests,
+  notamment pour Cargo. Aucune isolation réseau pilotée par une recette.
+- [ ] Définir l’isolation supplémentaire hors réseau et l’éviction physique
+  des caches. Un éventuel mode hors ligne reste hors périmètre actuel.
 - [ ] Étendre si nécessaire les caches Cargo aux index et dépendances Git,
-  les releases aux autres hébergeurs, et définir sous-modules, LFS et signatures.
+  les releases aux autres hébergeurs, et les debscripts aux sous-modules et LFS.
+  Le traducteur PAC dispose de ces acquisitions ; la vérification des signatures
+  de tags reste une extension distincte.
 
-### 4. Traducteur pacscript vers le moteur commun
+### 4. Traducteur pacscript vers le moteur commun — périmètre retenu terminé
 
-L’architecture retenue utilise un seul moteur de construction. Le lecteur
-pacscript traduira la recette vers le modèle debscript interne et réutilisera
-ses dépendances, groupes, caches et fabrication Debian.
+Références du format : [Pacscript 101](https://wiki.rhinolinux.org/dev/pacstall-101),
+[variables](https://wiki.rhinolinux.org/dev/pacstall-101/Variables) et
+[fonctions](https://wiki.rhinolinux.org/dev/pacstall-101/Functions).
+Le wiki définit le format attendu ; la liste suivante décrit le contrat Debian
+retenu et ses exclusions. L’ancien moteur Bash n’est appelé
+ni pour les métadonnées ni pour les constructions. Les capacités ci-dessous
+sont disponibles uniquement dans une compilation avec le composant `pacstall`.
 
-L’adaptateur actuel reste transitoire : il délègue un appel pacscript autonome
-au backend Bash batch puis utilise la publication atomique Rust. Il refuse les
-appels mixtes, le multiarchitecture et plusieurs réglages propres au Rust,
-notamment Lintian et les options de cache. Il n’est pas le traducteur prévu.
+- [x] Séparer le composant Pacstall du noyau Debian : feature `pacstall`,
+  `default = []`, modules et champ interne PAC sous compilation conditionnelle.
+  Sans cette feature, aucun parseur Bash ni dépendance Tree-sitter n’est compilé.
+  Refuser les fichiers et prérequis PAC avant acquisition et afficher l’état
+  du composant dans l’aide. Aucun réglage à l’exécution ne peut l’activer.
+- [x] Déclarer explicitement la feature dans les trois phases Cargo de la
+  recette Rust dédiée `recipes/packages/makedebpkg-rs/makedebpkg-rs.debscript`.
+  Garder la recette historique Debstall/Bash séparée. Le SHA256 épingle l’état
+  source local préparé ; publier cet état avant la construction depuis GitHub.
+  Matrice et preuves natives regroupées dans la section de validation.
+  Clippy strict dans les deux configurations. Le graphe du noyau ne contient
+  ni Tree-sitter ni son compilateur C ; `make check-all` vérifie les deux modes.
+- [x] Analyser la syntaxe Bash avec `tree-sitter` et `tree-sitter-bash`, intégrés
+  au binaire Rust. Leur compilation demande un compilateur C ; aucun interpréteur
+  Python ni lecteur shell externe n’est ajouté au moteur.
+- [x] Lire littéraux, tableaux et interpolations de variables déjà connues sans
+  exécuter la recette sur l’hôte. Refuser commandes et métadonnées dynamiques
+  au niveau global. Conserver intégralement fonctions auxiliaires et heredocs.
+- [x] Traduire les métadonnées vers `Recipe`, son validateur et la génération
+  Debian commune. Les fonctions shell restent une représentation interne ;
+  aucun champ supplémentaire n’est ajouté au guide public `sample.debscript`.
+- [x] Exécuter `prepare`, `build`, `check` et `package` dans cet ordre, en partant
+  de `srcdir` à chaque phase. Conserver l’état shell entre les trois premières
+  phases ; isoler chaque fonction de paquet dans un sous-processus Bash.
+  `configure` n’est pas une phase automatique du format PAC.
+- [x] Gérer `pkgname` simple ou multiple, `gives`, les descriptions et dépendances
+  statiques par sortie, les sorties `all`, `coinstallable`, `autodepends` et les
+  bibliothèques privées déclarées pour `dh_shlibdeps`.
+- [x] Conserver le marqueur `VERSION-pacscriptREVISION`, avec `epoch` facultatif.
+  Adapter les contraintes `-pacstall` entre sorties du même pacscript lorsque
+  ces contraintes désignent explicitement leurs noms de paquets.
+- [x] Générer les hooks Debian depuis `pre_install`, `pre_upgrade`, `post_install`,
+  `post_upgrade`, `pre_remove` et `post_remove`, avec le repli installation/upgrade.
+  La lecture et la fabrication ne lancent jamais ces hooks sur l’hôte.
+- [x] Acquérir les archives HTTPS et fichiers locaux, vérifier `sha256sums` ou
+  `SKIP`, gérer les variantes de sources par architecture et suite, `noextract`
+  et les renommages `nom::`, `@dossier::`, `nom@dossier::`. Extraire avec libarchive
+  sans privilèges dans le chroot. Les noms de renommage restent simples.
+- [x] Réutiliser le cache commun des sources vérifiées ; appliquer TTL et refresh
+  aux sources `SKIP`, sans renouveler leur fraîcheur lors d’une simple lecture.
+  Une source épinglée et toujours conforme à son SHA256 est immuable.
+- [x] Raccorder prérequis PAC et appels mixtes aux groupes, à APT, aux caches,
+  aux contrôles et à la publication atomique existants. Un nouvel appel recrée
+  son chroot ; plusieurs recettes compatibles du même appel le partagent.
+- [x] Cibler uniquement Debian. Ignorer les variantes Ubuntu explicites et
+  celles des suites Ubuntu reconnues, ainsi que leurs sélecteurs dans les listes
+  mixtes. Une recette déclarée uniquement compatible Ubuntu reste hors cible.
+  Les contraintes et variantes Debian restent applicables.
+- [x] Ignorer `external_connection` : Internet est disponible pendant les builds
+  et les tests, quelle que soit sa valeur. Conserver les autres isolations du chroot.
+- [x] Refuser définitivement `pacdeps`, dont le rôle build/runtime est ambigu.
+  Exiger des chemins explicites dans `extramakedepends` pour construire et
+  `extradepends` pour l’exécution. Aucune classification automatique ni prise
+  en charge future de `pacdeps` n’est prévue.
+- [x] Valider statiquement les cinq pacscripts restants du dépôt recipes.
+  Petit essai Debian réussi : trois pacscripts, un debscript de dépôt, cinq
+  paquets, dépendances locales, vérification des phases et architectures mixtes.
+  Le second appel recrée son chroot avec les caches existants ; un `check`
+  volontairement en échec bloque toute publication. Internet disponible même
+  avec `external_connection=false` et source Git HTTPS minuscule vérifiés dans
+  Debian, avec `origin`, `git_pkgver` et commit conservé dans le changelog.
+  Suite complète, contrôle Rust 1.85.1, Clippy strict et formatage réussis ;
+  les chiffres courants figurent dans la section de validation.
+  Aucun build réel de Rust, MangoHud ou autre gros projet n’a été lancé.
+- [x] Acquérir les sources Git PAC via le cache Git commun, sans seconde chaîne
+  de construction : HTTPS avec préfixe `git+` ou suffixe `.git`, HEAD, branches,
+  tags annotés et commits complets 40/64 chiffres. Réutiliser TTL, refresh,
+  verrouillage et objets partagés ; transmettre des checkouts superficiels
+  indépendants au chroot, avec leur dépôt `.git` et leur remote `origin`.
+- [x] Vérifier les Git PAC par le SHA256 canonique commun avant patches ou
+  accepter `SKIP` explicite dans `sha256sums`. Consigner les commits dans le
+  changelog et fournir `git_pkgver` en phase de build pour la première source
+  Git d’une recette `-git`. Le `pkgver` statique reste requis.
+- [x] Limiter définitivement les sommes PAC à SHA256 ou `SKIP`. Les autres
+  algorithmes restent refusés et ne font plus partie des travaux à réaliser.
+  La politique `sha256 = "skip"` des debscripts reste inchangée.
+- [x] Acquérir les sous-modules récursifs à leurs commits exacts via le cache Git
+  commun. Accepter HTTPS et URLs relatives ; borner profondeur, nombre et cycles.
+  `nosubmodules` omet explicitement la récursion d’une source. Consigner les
+  commits des sous-modules dans le changelog.
+- [x] Hydrater LFS avec `git-lfs`, dépendance de build des sources Git PAC,
+  sans filtre exécuté sur l’hôte. Vérifier pointeurs, tailles et SHA256 ; mettre
+  les objets immuables vérifiés en cache et remplacer les copies corrompues.
+  Le build user utilise un endpoint HTTPS, éventuellement fourni par `.lfsconfig`.
+- [x] Résoudre les variantes de métadonnées avant groupement : base, architecture,
+  Debian, suite, Debian/architecture, suite/architecture. Concaténer les tableaux,
+  remplacer les scalaires ; les sources des recettes `-deb` sont remplacées.
+  Appliquer ces règles aux sorties, relations, descriptions et autres champs
+  reconnus, sans faire varier l’identité source ni les chemins de prérequis locaux.
+- [x] Accepter plusieurs sélecteurs `compatible` et `incompatible`, les motifs
+  et les alias numériques Debian. Une exclusion est prioritaire ; vérifier la
+  suite réellement planifiée. Un seul sélecteur Debian exact peut fournir le défaut.
+- [x] Générer `Build-Conflicts` depuis `makeconflicts` et `checkconflicts`, résolus
+  par APT. Vérifier `limit_kver` avec les comparaisons Debian. Propager les
+  `custom_fields` dans le `.deb` via `XB-`, avec validation des noms, doublons,
+  champs réservés et continuations pour empêcher une injection de stanza.
+- [x] Fournir les helpers de messages, commandes, fonctions, tableaux,
+  téléchargement HTTPS et interrogation des paquets installés, sans interaction
+  ni élévation. `is_package_installed` exige aussi un marqueur de version
+  `pacscript` ou `pacstall` ; aucune base Pacstall séparée n’est créée.
+- [x] Étendre la lecture statique à `+=`, indices et propagation de tableaux,
+  valeurs de repli, longueurs, sous-chaînes, casse, retraits et remplacements.
+  Refuser expansions ambiguës de tableaux, calcul shell et commandes globales ;
+  conserver la logique exécutable dans les fonctions isolées. Les métadonnées
+  doivent rester déclaratives, y compris au début des fonctions de paquet.
+- [x] Traduire les diagnostics détaillés du lecteur et des acquisitions PAC
+  avec les catalogues en/fr ; vérifier les clés, paramètres et une erreur CLI
+  réellement affichée en français.
 
-- [ ] Définir la représentation des métadonnées, variables et fonctions shell,
-  ainsi que les constructions supportées et les erreurs pour cas non traduisibles.
-- [ ] Préserver le code des fonctions `prepare()`, `build()`, `check()` et
-  `package()`, leurs variables et auxiliaires ; traiter une phase `configure()`
-  seulement si le format la prévoit. Exécuter ces fonctions sans privilèges
-  dans le chroot, jamais lors de la lecture sur l’hôte.
-- [ ] Associer `check()` à `test` et la préparation des fichiers de `package()`
-  à la phase d’installation. Ne pas réduire des fonctions shell à des listes
-  d’arguments ni élargir implicitement les champs publics du sample.
-- [ ] Conserver l’origine pacscript et son marqueur de version dans le modèle
-  commun, puis remplacer l’adaptateur batch actuel.
-- [ ] Raccorder prérequis pacscript et appels mixtes aux groupes compatibles,
-  avec un seul chroot par groupe et aucune seconde chaîne de construction.
+Le contrat de ce traducteur est clos pour le périmètre décidé : Debian,
+métadonnées statiques, sources HTTPS ou locales et fonctions isolées. Ubuntu,
+`pacdeps`, `external_connection` comme restriction réseau, autres algorithmes
+de somme, transports supplémentaires, `mask` et helpers interactifs du client
+ne sont pas des tâches restantes de ce portage. Les transports supplémentaires
+pourront faire l’objet d’une décision distincte si une recette en a besoin.
+La référence précise du sous-ensemble Bash accepté figure dans [README.md](README.md).
 
 ### 5. Intégration future aux clients, hors portage actuel
 

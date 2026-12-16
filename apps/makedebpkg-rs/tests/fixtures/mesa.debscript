@@ -7,11 +7,11 @@ clean_build_on_disk = true
 arch = ["amd64", "i386"]
 
 extramakedepends = [
-  "venus-protocol/venus-protocol-backport.pacscript",
-  "wayland-protocols/wayland-protocols-backport.pacscript",
+  "venus-protocol/venus-protocol-backport.debscript",
+  "wayland-protocols/wayland-protocols-backport.debscript",
 ]
 extradepends = [
-  "libdrm/libdrm-backport.pacscript",
+  "libdrm/libdrm-backport.debscript",
 ]
 
 patches = ["trixie-toolchain.patch"]

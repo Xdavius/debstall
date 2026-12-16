@@ -1,0 +1,6 @@
+pkgname = "wayland-protocols-backport"
+source = "wayland-protocols"
+from = "sid"
+target = "trixie"
+arch = ["amd64", "i386"]
+debian_backports = true

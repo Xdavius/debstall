@@ -80,7 +80,7 @@ fn planning_groups_multiple_recipes_without_starting_builds() {
     assert_eq!(text.matches("Group ").count(), 1);
     assert!(text.contains("No chroot created"));
     assert!(text.contains("APT package resolution takes place during the build"));
-    assert!(text.contains("not resolved"));
+    assert!(text.contains("venus-protocol-backport"));
     for args in [
         vec!["--plan", "--suite"],
         vec![

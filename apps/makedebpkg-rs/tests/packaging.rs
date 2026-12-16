@@ -293,7 +293,7 @@ fn cargo_arguments_extend_the_locked_standard_commands() {
     let directory = tempfile::tempdir().unwrap();
     let mut prepared = prepared(
         directory.path(),
-        "pkgname = 'cargo-example'\npkgver = '1.0'",
+        "pkgname = 'cargo-example'\npkgver = '1.0'\nepoch = 7",
         false,
     );
     prepared.recipe.buildsystem = Some("cargo".into());
@@ -316,7 +316,10 @@ fn cargo_arguments_extend_the_locked_standard_commands() {
     )
     .unwrap();
     let generated = makedebpkg_rs::packaging::generate(&prepared, "trixie").unwrap();
+    assert_eq!(generated.version, "7:1.0-debscript1");
     let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
+    assert!(rules.contains("export CI_VERSION = 1.0\n"));
+    assert!(!rules.contains("7:1.0"));
     assert!(rules.contains("cargo build --release --frozen --bins '--features' 'example-feature'"));
     assert!(rules.contains(
         "cargo test --release --frozen '--features' 'example-feature' '--' 'name with spaces'"
@@ -682,4 +685,53 @@ fn automatic_detection_refuses_competing_manifests() {
             .unwrap()
             .contains(", cmake")
     );
+}
+
+#[test]
+fn generated_changelog_and_metadata_include_epoch_without_changing_upstream() {
+    let directory = tempfile::tempdir().unwrap();
+    let prepared = prepared(
+        directory.path(),
+        "pkgname = 'hello-native'\npkgver = '1.2.3'\npkgrel = '2'\nepoch = 3",
+        false,
+    );
+    let generated = generate_makefile(&prepared, "trixie").unwrap();
+    assert_eq!(generated.version, "3:1.2.3-debscript2");
+    assert!(
+        std::fs::read_to_string(generated.directory.join("changelog"))
+            .unwrap()
+            .starts_with("hello-native (3:1.2.3-debscript2)")
+    );
+    assert_eq!(prepared.recipe.pkgver.as_deref(), Some("1.2.3"));
+    assert!(makedebpkg_rs::metadata::shell(&prepared.recipe).contains("epoch='3'\n"));
+    assert_eq!(
+        makedebpkg_rs::metadata::candidate(Path::new("hello.debscript"), &prepared.recipe)
+            .split('|')
+            .nth(6),
+        Some("3:1.2.3-debscript2")
+    );
+    assert_eq!(serde_json::to_value(&prepared.recipe).unwrap()["epoch"], 3);
+}
+
+#[test]
+fn dkms_module_paths_and_versions_exclude_package_epoch() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut prepared = prepared(
+        directory.path(),
+        "pkgname = 'hello-dkms'\npkgver = '1.2'\nepoch = 4",
+        false,
+    );
+    prepared.recipe.kind = Some("dkms".into());
+    prepared.recipe.buildsystem = None;
+    std::fs::write(
+        prepared.source.directory.join("dkms.conf"),
+        "BUILT_MODULE_NAME[0]=hello\n",
+    )
+    .unwrap();
+    let generated = makedebpkg_rs::packaging::generate(&prepared, "trixie").unwrap();
+    assert_eq!(generated.version, "4:1.2-debscript1");
+    let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
+    assert!(rules.contains("usr/src/hello-1.2-debscript1"));
+    assert!(rules.contains("dh_dkms -V '1.2-debscript1'"));
+    assert!(!rules.contains("4:1.2"));
 }

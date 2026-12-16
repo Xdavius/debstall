@@ -4,6 +4,36 @@ Rust package build engine for Debstall, under development.
 The [backend plan](plan-backend.md) records decisions and remaining work.
 The [debscript guide](DEBSCRIPT.md) explains required fields, defaults and backend limits.
 
+## Optional Pacstall component
+
+The default Cargo build supports Debscript only. Pacstall compatibility is a
+compile-time component, enabled explicitly by the `pacstall` Cargo feature:
+
+```sh
+cargo build --locked --release --no-default-features
+cargo build --locked --release --no-default-features --features pacstall
+make CARGO_FEATURES=pacstall
+```
+
+Without this feature, the Bash parser, PAC source acquisition and PAC build
+adapter are not compiled. Tree-sitter and its Bash grammar are optional
+dependencies and are absent from the core dependency graph. Requests for
+`.pacscript` files, including local prerequisites, fail before downloads or
+bootstrap with a diagnostic explaining how to enable the component.
+`--help` reports whether this executable includes Pacstall support.
+
+The dedicated [Rust engine build recipe](../../../recipes/packages/makedebpkg-rs/makedebpkg-rs.debscript)
+explicitly passes `--no-default-features --features pacstall` to build, test
+and install. The three phases must select the same features. Core-only
+packages can remove `--features pacstall` from all three lists. The legacy
+Debstall/Bash build recipe remains separate. The new recipe pins the local
+source snapshot prepared for the `makedebpkg-rs` branch: publish that source
+commit before attempting to build the recipe from GitHub.
+
+Run `make check` for the selected `CARGO_FEATURES`, or `make check-all` to test
+both the core and Pacstall configurations. Enabling the component also compiles
+the C-based Bash grammar; core builds do not compile that grammar.
+
 ## Build recipes
 
 ```sh
@@ -41,16 +71,15 @@ extradepends = ["library.debscript", "library.pacscript"]
 ```
 
 Both fields accept either format; the filename extension selects its reader.
-The plan recursively resolves debscripts, deduplicates prerequisites and
+The plan recursively resolves both formats, deduplicates prerequisites and
 rejects cycles and incompatible target groups before starting a bootstrap.
 Prerequisites build first; their declared binaries are installed through APT
 before their consumer builds. `extramakedepends` adds binary names to
-`Build-Depends`; for Git recipes, `extradepends` adds ordinary prerequisite names
+`Build-Depends`; for Git and translated PAC recipes, `extradepends` adds ordinary prerequisite names
 to the consumer's `Depends`. Native Debian recipes retain upstream runtime
 relations instead of automatically depending on every prerequisite output.
 Version constraints can additionally be declared using the ordinary
-`makedepends` and `depends` fields. `.pacscript` prerequisites cannot
-be built by this backend yet and are rejected before downloads.
+`makedepends` and `depends` fields. Pacscript prerequisites use the same compatible build session.
 
 All groups must succeed before publication. Files are copied into protected
 storage, validated with the target's `dpkg-deb`, and checked again by SHA-256
@@ -202,14 +231,136 @@ future data-only client integration. Shell metadata quotes all values and never
 sources a debscript. Existing Bash clients and catalog scripts are unchanged.
 Handling installed packages with legacy version suffixes remains client work.
 
-## Pacscript transition
+## Pacscript translation
 
-Calls containing only `.pacscript` files delegate to the installed Bash
-`makedebpkg --batch` backend, then use Rust's checked atomic publication.
-No pacscript runs on the host for metadata inspection. Mixed formats,
-multiple architectures and Rust-specific cache or Lintian options require
-separate calls. This compatibility adapter preserves the existing imperative
-backend; replacing its worker remains separate work. It adds no Python dependency.
+This section applies when compiled with `--features pacstall`.
+
+The Rust reader follows [Pacscript 101](https://wiki.rhinolinux.org/dev/pacstall-101),
+including its [variables](https://wiki.rhinolinux.org/dev/pacstall-101/Variables)
+and [functions](https://wiki.rhinolinux.org/dev/pacstall-101/Functions).
+It parses Bash with an embedded Tree-sitter grammar, evaluates only static
+metadata, and translates it into the common recipe model. It never sources
+recipes on the host and never invokes the old `makedebpkg` executable.
+Compiling the grammar requires a C compiler, with no added Python dependency.
+
+`prepare`, `build`, `check`, then `package` or `package_NAME` run as the target
+build user. Each phase starts in `srcdir`. Shell state survives the first
+three phases; each package function receives its own `pkgdir` and `pacname`
+in a subshell. Helpers and heredocs are preserved verbatim. `configure` is
+an ordinary helper, not an automatic PAC phase. Metadata overrides must be
+literal assignments at the beginning of package functions. Global commands,
+command substitutions in metadata and later metadata changes are rejected.
+Static metadata accepts `+=`, earlier variable references, literal array indices,
+array spreading (`"${items[@]}"`), defaults/alternates, lengths, substrings,
+case conversion, prefix/suffix trimming and pattern replacement. These
+expansions never consult host files. Unquoted pathname, brace and tilde expansion,
+arithmetic, indirect expansion and executable metadata remain outside the contract.
+Put executable logic in phase/helper functions; declare dependency metadata statically.
+Quote interpolated array elements: expansions needing word splitting or pathname
+expansion are rejected. Quoted/escaped glob patterns inside parameter operators
+and Bash's special `&` replacement are outside this static subset.
+
+The implementation supports simple/split names, `gives`, package descriptions,
+ordinary relations, optional dependencies as `Suggests`, per-output `arch=all`,
+`coinstallable`, `autodepends`, `private_libdirs`, backups, and maintainer hooks.
+Versions use `UPSTREAM-pacscriptREVISION`, optionally prefixed by `epoch`.
+Matching `-pacstall` constraints between the recipe's own output packages
+are translated to the new suffix. Maintainer functions are converted to
+Debian install/upgrade/remove hooks; inspection never runs them on the host.
+
+Sources support Git over HTTPS, HTTPS archives and local files with `sha256sums`,
+including explicit `SKIP`, architecture/distribution source arrays, `noextract`,
+and download/extraction renaming. Local inputs are snapshotted. Downloads are
+verified before extraction by Debian libarchive inside the chroot. Pinned
+sources are reverified on reuse; `SKIP` sources follow the configured TTL and
+refresh policy. Rename destinations currently accept simple filenames only.
+Internet remains available during builds and tests, including Cargo downloads.
+`external_connection` is accepted for compatibility and has no engine effect.
+Declared downloads and APT preparation happen before the build phases.
+
+Git inputs accept `git+https://...` or an HTTPS URL ending in `.git`, with
+optional `#branch=NAME`, `#tag=NAME` or `#commit=FULL_HASH`. Omitting the selector
+tracks remote HEAD. Commits must use a full 40- or 64-digit hash. `name::`
+selects the checkout directory; otherwise the repository basename is used.
+PAC `@extraction` suffixes have no effect on Git directories.
+
+Git acquisition uses the common native Git cache during host preparation,
+with the configured TTL and `--refresh`. Objects are shared across recipes;
+each build gets an independent, shallow detached checkout with its own `.git` directory
+and `origin` remote. Source acquisition runs no recipe functions on the host.
+The worker receives these prepared inputs in the common target chroot.
+
+For Git, SHA256 checks the canonical committed paths, file modes and contents
+before patches, using the same calculation as Debscript Git sources. Obtain it
+with `makedebpkg-rs --git-sha256 CHECKOUT COMMIT`. PAC `sha256sums` accepts that
+64-digit checksum or explicit `SKIP`; other checksum algorithms are outside
+our compatibility scope and remain rejected. The stricter Debscript rules for
+`sha256 = "skip"` are unchanged. Git commits are recorded in the package
+changelog. A `-git` recipe whose first source is Git receives `git_pkgver`
+(the first eight commit digits) in its build phases; `pkgver` stays static.
+
+Submodules are acquired recursively at their committed Git link, with the same
+Git object cache and independent checkouts. HTTPS and relative submodule URLs
+are supported; relative URLs resolve against the declared parent remote.
+Cycles, invalid paths and missing module definitions are rejected; recursion is
+bounded to 16 repositories along a path and 1000 modules per source.
+Listing a checkout name in `nosubmodules` explicitly omits all its submodules.
+Submodule commits also appear in the changelog.
+
+Git LFS uses Debian's `git-lfs` as a build dependency for Git PAC sources.
+Pointers remain untouched during host preparation and SHA256 verification.
+The target build user hydrates them before recipe phases; the endpoint must use
+HTTPS (`.lfsconfig` may supply `lfs.url`). Object sizes and SHA256 are verified,
+including after checkout. Verified immutable objects share the persistent source
+cache and survive the ordinary 24-hour metadata TTL. Corrupt cached objects are
+downloaded again. No LFS executable or recipe filter runs on the host.
+
+Debian is the only supported distribution. Ubuntu-specific metadata variants
+and known Ubuntu release variants are ignored, including unsupported contents
+inside those variants. Ubuntu entries in mixed compatibility lists are ignored;
+a recipe declaring only Ubuntu compatibility remains outside the Debian target.
+Debian constraints and variants still apply. `compatible` and `incompatible`
+accept several distribution/release selectors and `*`, `?`, bracket patterns;
+an exclusion wins. Debian numeric releases match their codenames. A single exact
+Debian selector supplies the default suite; otherwise use `--suite` or the normal
+configuration. Compatibility is checked for the actual planned target.
+
+Supported arrays and scalars resolve variants in this order: base, `_ARCH`,
+`_debian`, `_SUITE`, `_debian_ARCH`, `_SUITE_ARCH`. Arrays append; scalars such as
+`gives` replace earlier values. For `-deb` recipes, source/checksum variants replace
+earlier arrays. This includes dependencies, package relations, descriptions,
+homepages, licenses, checks, conflicts and custom fields. Resolution happens
+before grouping and applies to each package's static metadata. Identity fields
+and local prerequisite paths cannot vary by target.
+
+`makeconflicts` and `checkconflicts` become native `Build-Conflicts`; APT removes
+conflicting packages before phases start in the shared chroot. `limit_kver`
+checks the actual build kernel using Debian version comparisons.
+`custom_fields=('Build-Note: value')` uses debhelper's `XB-` propagation into the
+binary control file. Names must use capitalized hyphen-separated words without
+digits; standard Debian fields and duplicates are rejected. Continuation lines
+are formatted as control-field data.
+
+Target-only helpers are `fancy_message`, `has_command`, `is_function`, `is_array`,
+`array.contains`, `download`, `is_apt_package_installed`, `is_package_installed`,
+plus `msg`, `msg2`, `warning`, `error`, `die`. Downloads use native curl over HTTPS.
+APT queries inspect installed Debian packages and support version constraints;
+`is_package_installed` additionally requires a `-pacscript` or legacy `-pacstall`
+version marker. There is no separate Pacstall database. Interactive prompts,
+privilege elevation and installation-client helpers are not provided.
+
+Both formats can share an invocation and local prerequisites, with the same
+fresh chroot per compatible group, persistent caches, checks and atomic
+publication. The supported contract is Debian recipes with static metadata,
+HTTPS/local sources and isolated shell phases, rather than arbitrary host-side
+Bash evaluation. Other source transports and client-side `mask` are outside
+that contract. Unsupported metadata/source features produce explicit errors.
+Detailed reader diagnostics, context and CLI help use the English/French catalogs.
+
+`pacdeps` is deliberately rejected and outside the compatibility scope because
+it does not distinguish build prerequisites from runtime dependencies. Use
+explicit recipe paths in `extramakedepends` or `extradepends`; the engine never
+guesses the dependency's role.
 
 ## Recipe validation
 
@@ -267,10 +418,9 @@ Without a concrete recipe target, it uses `--suite`, then the Debian suite
 identified in `/etc/os-release`. Provide explicit targets on other host
 distributions. Configuration files supply defaults as described below.
 
-Planning creates no chroots and downloads nothing. It orders local debscript
-dependencies; APT resolution happens only during builds. Local pacscript dependencies
-are reported in the output. Third-party repositories will extend grouping
-criteria when their recipe format is defined.
+Planning creates no chroots and downloads nothing. It orders local recipes
+of both formats; APT resolution happens only during builds. Declared repository
+profiles participate in compatibility grouping.
 
 ## Language and translations
 
@@ -471,7 +621,8 @@ used for native offline tests and is not accepted by recipe loading.
 
 The API supports a branch, a tag or remote HEAD and returns the exact commit,
 resolved reference and prepared source directory. Annotated tags are preserved.
-Tag signatures are not verified. Submodules and Git LFS are not implemented.
+Tag signatures are not verified. Debscript builds do not yet acquire submodules
+or LFS objects; the PAC adapter implements those extra steps as described above.
 
 A SHA-256 identity separates repositories in the cache. Objects are shared
 between references in a repository. Each requested reference has its own
@@ -544,6 +695,10 @@ and `debhelper-compat (= 13)` to `Build-Depends`, together with normalized
 recipe `makedepends`. Other compatibility levels remain unsupported here.
 
 Versions use `UPSTREAM-debscriptREVISION`, with revision 1 by default.
+The optional integer `epoch` prefixes the Debian package version, for example
+`epoch = 2` produces `2:UPSTREAM-debscriptREVISION`. Zero omits the prefix.
+Keep `pkgver` separate from `epoch`; upstream Cargo and DKMS versions exclude
+this prefix. Debian source rebuilds inherit the source epoch unless overridden.
 The upstream value comes from `pkgver`, then a valid numeric tag with an
 optional leading `v`. Branch builds otherwise use
 `0~gitCOMMIT_TIMESTAMP.SHORT_COMMIT`. Equal upstream versions with older

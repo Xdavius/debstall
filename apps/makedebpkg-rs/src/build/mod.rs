@@ -13,6 +13,8 @@ use crate::debscript::Recipe;
 pub mod cargo;
 pub mod debian;
 pub mod dkms;
+#[cfg(feature = "pacstall")]
+pub(crate) mod pacscript;
 pub(crate) mod standard;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +27,10 @@ impl RecipeFormat {
     pub fn from_path(path: &Path) -> Result<Self, String> {
         match path.extension().and_then(|extension| extension.to_str()) {
             Some("debscript") => Ok(Self::Debscript),
+            #[cfg(feature = "pacstall")]
             Some("pacscript") => Ok(Self::Pacscript),
+            #[cfg(not(feature = "pacstall"))]
+            Some("pacscript") => Err(t!("pacscript.disabled").into_owned()),
             _ => Err(t!("engine.dependency_format", path = path.display()).into_owned()),
         }
     }
@@ -92,14 +97,33 @@ impl Plan {
             if !seen.insert(canonical.clone()) {
                 return Err(t!("plan.duplicate", path = path.display()).into_owned());
             }
-            // Read once. A recipe's identity and metadata must be identical across architectures.
+            // Read once, then resolve declarative variants for each target.
             let text = std::fs::read_to_string(&canonical)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
             let recipe = Recipe::parse(path, &text).map_err(|e| e.to_string())?;
-            crate::sources::inspect_local_inputs(&canonical, &recipe)
-                .map_err(|message| format!("{}: {message}", path.display()))?;
             let suite = resolve_suite(path, &recipe, config)?;
             for architecture in &architectures {
+                let recipe = recipe.for_target(&suite, architecture)?;
+                crate::sources::inspect_local_inputs(&canonical, &recipe)
+                    .map_err(|message| format!("{}: {message}", path.display()))?;
+                #[cfg(feature = "pacstall")]
+                if let Some(program) = &recipe.pacscript {
+                    for metadata in program.package_maps().values() {
+                        let allowed = crate::pacscript::values(metadata, "arch");
+                        if !allowed.is_empty()
+                            && !allowed
+                                .iter()
+                                .any(|a| a == "all" || a == "any" || a == architecture)
+                        {
+                            return Err(t!(
+                                "plan.arch_conflict",
+                                path = path.display(),
+                                architecture = architecture
+                            )
+                            .into_owned());
+                        }
+                    }
+                }
                 if !recipe.arch.is_empty()
                     && !recipe
                         .arch
@@ -189,17 +213,6 @@ impl Plan {
                     job.path.display(),
                     job.recipe.pkgname.as_slice().join(", ")
                 );
-                if job
-                    .recipe
-                    .extramakedepends
-                    .iter()
-                    .chain(&job.recipe.extradepends)
-                    .any(|name| {
-                        RecipeFormat::from_path(Path::new(name)) == Ok(RecipeFormat::Pacscript)
-                    })
-                {
-                    println!("    {}", t!("plan.local_dependencies"));
-                }
             }
         }
         println!("{}", t!("plan.not_executed"));
@@ -239,11 +252,7 @@ fn extra_recipes(
         .iter()
         .filter(|_| !runtime_only)
         .chain(&recipe.extradepends)
-        .filter_map(|name| match RecipeFormat::from_path(Path::new(name)) {
-            Ok(RecipeFormat::Debscript) => Some(Ok(name)),
-            Ok(RecipeFormat::Pacscript) => None,
-            Err(error) => Some(Err(error)),
-        })
+        .map(|name| RecipeFormat::from_path(Path::new(name)).map(|_| name))
         .map(|name| {
             let name = name?;
             let path = path

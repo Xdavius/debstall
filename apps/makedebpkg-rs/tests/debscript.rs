@@ -259,3 +259,46 @@ fn native_backends_and_package_install_rules_are_declarative() {
     }
     assert!(parse("pkgname = 'example'\nsource = 'example'\nfrom = 'sid'\n[package.example]\ninstall_files = ['usr/bin/example']").is_err());
 }
+
+#[test]
+fn epoch_is_optional_unsigned_integer_and_separate_from_pkgver() {
+    assert_eq!(parse(BASE).unwrap().epoch, None);
+    for value in [0, 1, 42] {
+        let recipe = parse(&format!("{BASE}pkgver = '1.2'\nepoch = {value}\n")).unwrap();
+        assert_eq!(recipe.epoch, Some(value));
+        assert_eq!(
+            recipe.generated_version("1.2"),
+            if value == 0 {
+                "1.2-debscript1".into()
+            } else {
+                format!("{value}:1.2-debscript1")
+            }
+        );
+    }
+    for value in ["-1", "1.5", "true", "'1'", "[1]"] {
+        assert!(
+            parse(&format!("{BASE}epoch = {value}\n")).is_err(),
+            "{value}"
+        );
+    }
+    assert!(
+        parse(&format!("{BASE}pkgver = '2:1.2'\nepoch = 2\n"))
+            .unwrap_err()
+            .contains("epoch")
+    );
+    let mut recipe = parse(BASE).unwrap();
+    assert_eq!(
+        recipe.version_with_epoch("2:1.0-1+debscript1"),
+        "2:1.0-1+debscript1"
+    );
+    recipe.epoch = Some(3);
+    assert_eq!(
+        recipe.version_with_epoch("2:1.0-1+debscript1"),
+        "3:1.0-1+debscript1"
+    );
+    recipe.epoch = Some(0);
+    assert_eq!(
+        recipe.version_with_epoch("2:1.0-1+debscript1"),
+        "1.0-1+debscript1"
+    );
+}

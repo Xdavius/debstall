@@ -489,3 +489,53 @@ fn native_real_repository_packages_pass_lintian_and_preserve_configuration() {
         recipe.repository.unwrap().resolved("bookworm").key_sha256
     );
 }
+
+#[test]
+fn repository_versions_include_epoch() {
+    let root = tempfile::tempdir().unwrap();
+    let path = repository(root.path());
+    let mut recipe = Recipe::load(&path).unwrap();
+    recipe.epoch = Some(2);
+    let generated =
+        makedebpkg_rs::repository::prepare(&path, &recipe, "trixie", &root.path().join("output"))
+            .unwrap();
+    assert_eq!(generated.version, "2:1.0-debscript1");
+    assert!(
+        fs::read_to_string(generated.directory.join("changelog"))
+            .unwrap()
+            .starts_with("probe-repo (2:1.0-debscript1)")
+    );
+}
+
+#[test]
+fn debian_source_epoch_is_inherited_or_explicitly_replaced() {
+    for (index, epoch, expected) in [
+        (0, None, "2:1.0-1+debscript1"),
+        (1, Some(3), "3:1.0-1+debscript1"),
+        (2, Some(0), "1.0-1+debscript1"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("probe.debscript");
+        fs::write(&path, "pkgname = 'probe'\nsource = 'probe'\nfrom = 'sid'\n").unwrap();
+        let mut recipe = Recipe::load(&path).unwrap();
+        recipe.epoch = epoch;
+        let bundle = format!("bundle-{index}");
+        let debian = root.path().join(&bundle).join("source/debian");
+        fs::create_dir_all(&debian).unwrap();
+        fs::write(debian.join("control"), "Source: probe\nBuild-Depends: debhelper-compat (= 13)\n\nPackage: probe\nArchitecture: all\nDescription: Epoch fixture\n").unwrap();
+        fs::write(
+            debian.join("changelog"),
+            "probe (2:1.0-1) unstable; urgency=medium\n",
+        )
+        .unwrap();
+        let generated =
+            makedebpkg_rs::sources_debian::adapt(root.path(), &bundle, &recipe, &[], "trixie")
+                .unwrap();
+        assert_eq!(generated.version, expected);
+        assert!(
+            fs::read_to_string(debian.join("changelog"))
+                .unwrap()
+                .starts_with(&format!("probe ({expected})"))
+        );
+    }
+}

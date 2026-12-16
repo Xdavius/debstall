@@ -28,9 +28,10 @@ fn compatible_recipes_share_one_group_in_input_order() {
     let (environment, jobs) = plan.groups.first_key_value().unwrap();
     assert_eq!(environment.suite, "trixie");
     assert!(environment.backports);
-    assert_eq!(jobs.len(), 2);
-    assert_eq!(jobs[0].recipe.pkgbase.as_deref(), Some("mesa"));
-    assert_eq!(jobs[0].recipe.from.as_deref(), Some("sid"));
+    assert_eq!(jobs.len(), 5);
+    assert_eq!(jobs[3].recipe.pkgbase.as_deref(), Some("mesa"));
+    assert_eq!(jobs[3].recipe.from.as_deref(), Some("sid"));
+    assert_eq!(jobs[4].recipe.pkgname.as_slice(), ["xboxctl"]);
 }
 
 #[test]

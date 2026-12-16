@@ -29,6 +29,23 @@ pub fn inspect_local_inputs(
         .map_err(|error| format!("{}: {error}", recipe_path.display()))?;
     let directory = canonical.parent().expect("canonical recipe has a parent");
     let mut inputs = Vec::new();
+    #[cfg(feature = "pacstall")]
+    if let Some(program) = &recipe.pacscript {
+        for (name, value) in program.globals() {
+            if name == "source" || name.starts_with("source_") {
+                let sources = match value {
+                    crate::pacscript::Value::Scalar(s) => vec![s.clone()],
+                    crate::pacscript::Value::Array(a) => a.clone(),
+                };
+                for source in sources {
+                    let (_, location) = crate::pacscript_sources::source_parts(&source)?;
+                    if !location.contains("://") {
+                        inputs.push(check_file(directory, "pacscript.source", location)?);
+                    }
+                }
+            }
+        }
+    }
     for (field, values) in [
         ("patches", &recipe.patches),
         ("extramakedepends", &recipe.extramakedepends),
@@ -246,9 +263,9 @@ impl GitSource {
         })
     }
 
-    /// Acquire using the native git executable of the current environment.
-    /// The future build worker must call this inside its isolated session as
-    /// the unprivileged source/build user. This method never runs build commands.
+    /// Acquire with native Git and produce an independent checkout. The control
+    /// process prepares source data here; recipe build functions execute later
+    /// in the target chroot. This method never runs recipe commands.
     pub fn prepare(
         &self,
         cache: &crate::cache::Cache,

@@ -1,0 +1,6 @@
+pkgname = "libdrm-backport"
+source = "libdrm"
+from = "sid"
+target = "trixie"
+arch = ["amd64", "i386"]
+debian_backports = true
