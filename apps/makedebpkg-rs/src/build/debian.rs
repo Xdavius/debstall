@@ -120,8 +120,18 @@ pub fn collect(
         let Some(name) = fields.get("Package") else {
             return Err(t!("build.artifact", path = path.display()).into_owned());
         };
+        let declared_name = name.strip_suffix("-dbgsym").unwrap_or(name);
+        let package_architecture = if packaging
+            .binary_architectures
+            .get(declared_name)
+            .is_some_and(|architecture| architecture == "all")
+        {
+            "all"
+        } else {
+            architecture
+        };
         if fields.get("Version") != Some(&packaging.version.as_str())
-            || fields.get("Architecture") != Some(&architecture)
+            || fields.get("Architecture") != Some(&package_architecture)
         {
             return Err(t!("build.artifact", path = path.display()).into_owned());
         }
@@ -140,7 +150,7 @@ pub fn collect(
             .is_some_and(|base| expected.contains(base))
         {
             debug_packages.push(path);
-        } else {
+        } else if !packaging.binary_architectures.contains_key(declared_name) {
             return Err(t!("build.artifact", path = path.display()).into_owned());
         }
     }

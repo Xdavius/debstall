@@ -49,7 +49,7 @@ impl Drop for Cancellation {
 pub fn session(command: &mut Command) -> Result<ExitStatus, String> {
     managed(
         command.stdout(Stdio::from(std::io::stderr())),
-        |mut child| child.wait(),
+        |mut child, _| child.wait(),
     )
 }
 
@@ -59,13 +59,58 @@ pub fn output(command: &mut Command) -> Result<Output, String> {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped()),
-        Child::wait_with_output,
+        |child, _| child.wait_with_output(),
     )
+}
+
+pub fn paths(command: &mut Command) -> Result<Output, String> {
+    managed(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit()),
+        |child, _| child.wait_with_output(),
+    )
+}
+
+pub fn session_logged(command: &mut Command, log: std::fs::File) -> Result<ExitStatus, String> {
+    use std::{
+        io::{Read, Write},
+        os::{fd::OwnedFd, unix::net::UnixStream},
+    };
+    let (mut reader, writer) = UnixStream::pair().map_err(|e| e.to_string())?;
+    let stdout: OwnedFd = writer.try_clone().map_err(|e| e.to_string())?.into();
+    let stderr: OwnedFd = writer.into();
+    command
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr));
+    managed(command, |mut child, command| {
+        // Close the parent's writer copies; only descendants keep the stream.
+        command.stdout(Stdio::null()).stderr(Stdio::inherit());
+        let thread = std::thread::spawn(move || -> std::io::Result<()> {
+            let mut log = log;
+            let mut buffer = [0; 65536];
+            loop {
+                let count = reader.read(&mut buffer)?;
+                if count == 0 {
+                    break;
+                }
+                log.write_all(&buffer[..count])?;
+                let _ = std::io::stderr().write_all(&buffer[..count]);
+            }
+            log.flush()
+        });
+        let status = child.wait();
+        thread
+            .join()
+            .map_err(|_| std::io::Error::other("log reader failed"))??;
+        status
+    })
 }
 
 fn managed<T>(
     command: &mut Command,
-    wait: impl FnOnce(Child) -> std::io::Result<T>,
+    wait: impl FnOnce(Child, &mut Command) -> std::io::Result<T>,
 ) -> Result<T, String> {
     use signal_hook::{
         consts::{SIGINT, SIGTERM},
@@ -92,7 +137,7 @@ fn managed<T>(
             let _ = rustix::process::kill_process_group(pid, signal);
         }
     });
-    let result = wait(child).map_err(|e| e.to_string());
+    let result = wait(child, command).map_err(|e| e.to_string());
     handle.close();
     thread
         .join()

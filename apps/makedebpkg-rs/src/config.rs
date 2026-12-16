@@ -16,6 +16,8 @@ pub struct Config {
     pub cache_dir: Option<std::path::PathBuf>,
     pub cache_ttl_hours: Option<u64>,
     pub refresh: bool,
+    pub lintian: bool,
+    pub cache_explicit: bool,
 }
 
 pub fn valid_target(value: &str) -> bool {
@@ -117,6 +119,7 @@ impl Config {
         self.default_architectures = settings.arch;
         self.backports |= settings.backports;
         if self.cache_dir.is_none() {
+            self.cache_explicit |= settings.cache_dir.is_some();
             self.cache_dir = settings.cache_dir;
         }
         if self.cache_ttl_hours.is_none() {

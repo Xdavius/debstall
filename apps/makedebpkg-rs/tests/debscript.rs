@@ -11,6 +11,117 @@ const BASE: &str =
     "pkgname = 'example'\nsource = 'https://example.org/project.git'\nfrom = 'git'\n";
 
 #[test]
+fn systemd_policy_accepts_independent_booleans_and_defaults_to_false() {
+    assert!(parse(BASE).unwrap().systemd.is_none());
+    for (fields, enable, start) in [
+        ("", false, false),
+        ("enable = true", true, false),
+        ("start = true", false, true),
+        ("enable = true\nstart = true", true, true),
+        ("enable = false\nstart = false", false, false),
+    ] {
+        let recipe = parse(&format!("{BASE}[systemd]\n{fields}")).unwrap();
+        let policy = recipe.systemd.unwrap();
+        assert_eq!((policy.enable, policy.start), (enable, start));
+    }
+    for fields in ["enable = 'false'", "start = 1", "enabled = true"] {
+        assert!(parse(&format!("{BASE}[systemd]\n{fields}")).is_err());
+    }
+    let error =
+        parse("pkgname = 'example'\nsource = 'example'\nfrom = 'sid'\n[systemd]\nenable = false")
+            .unwrap_err();
+    assert!(error.contains("systemd"), "{error}");
+}
+
+#[test]
+fn maintainer_scripts_are_optional_local_paths_with_per_package_overrides() {
+    let recipe = parse(&format!("{BASE}[scripts]\npreinst = 'hooks/preinst'\npostinst = 'hooks/postinst'\nprerm = 'hooks/prerm'\npostrm = 'hooks/postrm'\n[package.example.scripts]\npostinst = 'hooks/custom-postinst'")).unwrap();
+    assert_eq!(recipe.scripts.preinst.as_deref(), Some("hooks/preinst"));
+    assert_eq!(recipe.scripts.postinst.as_deref(), Some("hooks/postinst"));
+    assert_eq!(recipe.scripts.prerm.as_deref(), Some("hooks/prerm"));
+    assert_eq!(recipe.scripts.postrm.as_deref(), Some("hooks/postrm"));
+    assert_eq!(
+        recipe.package["example"].scripts.postinst.as_deref(),
+        Some("hooks/custom-postinst")
+    );
+    for fields in [
+        "[scripts]\npostinst = ['commands']",
+        "[scripts]\npostinst = '../outside'",
+        "[scripts]\npostinst = '/absolute'",
+        "[scripts]\npostinst = ''",
+        "[scripts]\nunknown = 'script'",
+        "[package.example.scripts]\npostrm = '../outside'",
+        "[overrides]\npostinst = ['command']",
+    ] {
+        assert!(parse(&format!("{BASE}{fields}")).is_err(), "{fields}");
+    }
+}
+
+#[test]
+fn git_phases_are_optional_declarative_lists_and_descriptions_support_paragraphs() {
+    let recipe = parse(&format!("{BASE}pkgdesc = '''Short description\nLong description\n\nAnother paragraph'''\n[overrides]\nprepare = ['state=ready', 'printf ready']\nconfigure = ['--enable-feature']\nbuild = ['FEATURE=a b']\ninstall = ['EXTRA=value']\n[package.example]\npkgdesc = 'Package description'\n")).unwrap();
+    assert_eq!(recipe.overrides.prepare, ["state=ready", "printf ready"]);
+    assert_eq!(recipe.overrides.configure, ["--enable-feature"]);
+    assert_eq!(recipe.overrides.build, ["FEATURE=a b"]);
+    assert_eq!(recipe.overrides.install, ["EXTRA=value"]);
+    assert_eq!(
+        recipe.package["example"].pkgdesc.as_deref(),
+        Some("Package description")
+    );
+    assert!(parse(BASE).unwrap().overrides.prepare.is_empty());
+    assert!(parse(BASE).unwrap().overrides.test.is_empty());
+    let recipe = parse(&format!(
+        "{BASE}[overrides]\ntest = ['--features', 'tools']"
+    ))
+    .unwrap();
+    assert_eq!(recipe.overrides.test, ["--features", "tools"]);
+    for (field, invalid) in [
+        ("prepare", "'./autogen.sh'"),
+        ("configure", "true"),
+        ("build", "[1]"),
+        ("test", "['']"),
+        ("install", "['']"),
+    ] {
+        let error = parse(&format!("{BASE}[overrides]\n{field} = {invalid}")).unwrap_err();
+        assert!(error.contains(field), "{error}");
+    }
+    for field in ["prepare", "configure", "build", "test", "install"] {
+        let error = parse(&format!(
+            "pkgname = 'example'\nsource = 'example'\nfrom = 'sid'\n[overrides]\n{field} = ['command']"
+        ))
+        .unwrap_err();
+        assert!(error.contains(field), "{error}");
+        assert!(
+            parse(&format!("{BASE}{field} = []"))
+                .unwrap_err()
+                .contains(field)
+        );
+    }
+    assert!(
+        parse(&format!(
+            "{BASE}type = 'dkms'\n[overrides]\ntest = ['option']"
+        ))
+        .is_err()
+    );
+    assert!(
+        parse(&format!("{BASE}[overrides]\nunknown = []"))
+            .unwrap_err()
+            .contains("unknown")
+    );
+    for suffix in [
+        "pkgdesc = ''",
+        "pkgdesc = \"\\nLong\"",
+        "[package.example]\npkgdesc = ''",
+    ] {
+        assert!(
+            parse(&format!("{BASE}{suffix}"))
+                .unwrap_err()
+                .contains("pkgdesc")
+        );
+    }
+}
+
+#[test]
 fn existing_recipe_families_are_readable() {
     for (name, text) in [
         ("mesa", include_str!("fixtures/mesa.debscript")),

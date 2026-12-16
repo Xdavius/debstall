@@ -30,11 +30,15 @@ fn recipe(root: &Path, name: &str, extra: &str) -> PathBuf {
 fn local_graph_orders_deduplicates_and_rejects_cycles() {
     let root = tempfile::tempdir().unwrap();
     let leaf = recipe(root.path(), "leaf", "");
-    let middle = recipe(root.path(), "middle", "build_recipes = ['leaf.debscript']");
+    let middle = recipe(
+        root.path(),
+        "middle",
+        "extramakedepends = ['leaf.debscript']",
+    );
     let top = recipe(
         root.path(),
         "top",
-        "runtime_recipes = ['middle.debscript', 'leaf.debscript']",
+        "extradepends = ['middle.debscript', 'leaf.debscript']",
     );
     let plan = Plan::prepare(&[top.clone(), leaf.clone()], &config(root.path())).unwrap();
     let jobs = plan.groups.values().next().unwrap();
@@ -42,7 +46,7 @@ fn local_graph_orders_deduplicates_and_rejects_cycles() {
         jobs.iter().map(|job| &job.path).collect::<Vec<_>>(),
         vec![&leaf, &middle, &top]
     );
-    recipe(root.path(), "leaf", "runtime_recipes = ['top.debscript']");
+    recipe(root.path(), "leaf", "extradepends = ['top.debscript']");
     assert!(
         Plan::prepare(&[top], &config(root.path()))
             .unwrap_err()
@@ -54,13 +58,106 @@ fn local_graph_orders_deduplicates_and_rejects_cycles() {
 fn incompatible_local_dependencies_fail_before_execution() {
     let root = tempfile::tempdir().unwrap();
     recipe(root.path(), "leaf", "debian_backports = true");
-    let top = recipe(root.path(), "top", "build_recipes = ['leaf.debscript']");
+    let top = recipe(root.path(), "top", "extramakedepends = ['leaf.debscript']");
     assert!(
         Plan::prepare(&[top], &config(root.path()))
             .unwrap_err()
             .contains("same suite")
     );
     assert!(!root.path().join("cache").exists());
+}
+
+#[test]
+fn extra_dependencies_select_the_format_by_extension_without_executing_pacscripts() {
+    use makedebpkg_rs::build::{RecipeFormat, local_dependencies};
+    let root = tempfile::tempdir().unwrap();
+    let leaf = recipe(root.path(), "leaf", "");
+    let imperative = root.path().join("helper.pacscript");
+    fs::write(&imperative, "touch must-not-exist\nexit 99\n").unwrap();
+    let top = recipe(
+        root.path(),
+        "top",
+        "extramakedepends = ['helper.pacscript', 'leaf.debscript']\nextradepends = ['leaf.debscript', 'helper.pacscript']",
+    );
+    let options = config(root.path());
+    let plan = Plan::prepare(std::slice::from_ref(&top), &options).unwrap();
+    let jobs = plan.groups.values().next().unwrap();
+    assert_eq!(
+        jobs.iter().map(|job| &job.path).collect::<Vec<_>>(),
+        vec![&leaf, &top]
+    );
+    let parsed = &jobs.last().unwrap().recipe;
+    assert_eq!(
+        RecipeFormat::from_path(Path::new(&parsed.extramakedepends[0])).unwrap(),
+        RecipeFormat::Pacscript
+    );
+    assert_eq!(
+        RecipeFormat::from_path(Path::new(&parsed.extramakedepends[1])).unwrap(),
+        RecipeFormat::Debscript
+    );
+    assert_eq!(
+        local_dependencies(&top, parsed).unwrap(),
+        vec![leaf.clone(), leaf]
+    );
+    let inputs = makedebpkg_rs::sources::inspect_local_inputs(&top, parsed).unwrap();
+    assert!(
+        inputs
+            .iter()
+            .any(|input| input.field == "extramakedepends" && input.declared == "helper.pacscript")
+    );
+    assert!(
+        inputs
+            .iter()
+            .any(|input| input.field == "extradepends" && input.declared == "helper.pacscript")
+    );
+    let error = makedebpkg_rs::engine::run_with_sources(
+        &plan,
+        &options,
+        &root.path().join("output"),
+        Path::new("unused"),
+        |_| panic!("source acquisition must not start"),
+    )
+    .unwrap_err();
+    assert!(error.contains("helper.pacscript"));
+    assert!(error.contains("shared Rust session"));
+    assert!(!root.path().join("cache").exists());
+    assert!(!root.path().join("output").exists());
+    assert!(!root.path().join("must-not-exist").exists());
+}
+
+#[test]
+fn extra_dependencies_reject_other_extensions_and_removed_fields() {
+    use makedebpkg_rs::debscript::Recipe;
+    let base = "pkgname = 'probe'\nsource = 'https://example.invalid/probe.git'\nfrom = 'git'\n";
+    for field in ["extramakedepends", "extradepends"] {
+        for extension in ["debscript", "pacscript"] {
+            let text = format!("{base}{field} = ['helper.{extension}']\n");
+            assert!(Recipe::parse(Path::new("probe.debscript"), &text).is_ok());
+        }
+        for name in ["helper.sh", "helper.deb", "helper", "helper.debscript.bak"] {
+            let text = format!("{base}{field} = ['{name}']\n");
+            let error = Recipe::parse(Path::new("probe.debscript"), &text)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(field), "{error}");
+            assert!(error.contains(name), "{error}");
+        }
+    }
+    for removed in [
+        "pacbuilddeps",
+        "pacdeps",
+        "build_recipes",
+        "runtime_recipes",
+        "build_repositories",
+        "runtime_repositories",
+        "extrabuilddepends",
+    ] {
+        let text = format!("{base}{removed} = []\n");
+        let error = Recipe::parse(Path::new("probe.debscript"), &text)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(removed), "{error}");
+    }
 }
 
 fn artifacts(root: &Path, name: &str, content: &[u8]) -> PathBuf {
@@ -173,6 +270,7 @@ fn native_session_signal_helper() {
         suite: "trixie".into(),
         architecture: "amd64".into(),
         backports: false,
+        repositories: Vec::new(),
     };
     let mut session =
         makedebpkg_rs::chroot::Session::check(&environment, 1, &root.join("cache")).unwrap();
@@ -271,7 +369,7 @@ fn native_shared_session_dependencies_fresh_roots_and_transaction_failure() {
     let second = recipe(
         root.path(),
         "rs-second",
-        "sourcedir = 'second'\nruntime_recipes = ['rs-first.debscript']",
+        "sourcedir = 'second'\nextradepends = ['rs-first.debscript']",
     );
     let config = config(root.path());
     let output = root.path().join("published");
@@ -365,7 +463,7 @@ fn native_shared_session_dependencies_fresh_roots_and_transaction_failure() {
     let broken = recipe(
         root.path(),
         "rs-broken",
-        "sourcedir = 'broken'\nbuild_recipes = ['rs-first.debscript']",
+        "sourcedir = 'broken'\nextramakedepends = ['rs-first.debscript']",
     );
     assert!(run(&[broken]).is_err());
     assert_eq!(fs::read_dir(output).unwrap().count(), 2);

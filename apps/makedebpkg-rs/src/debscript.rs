@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::dependencies::package_name;
 
@@ -27,7 +27,7 @@ impl fmt::Display for RecipeError {
 impl std::error::Error for RecipeError {}
 
 /// The format allows one package name or a list of binary package names.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum PackageNames {
     One(String),
@@ -43,16 +43,55 @@ impl PackageNames {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Package {
     pub pkgdesc: Option<String>,
     pub sourcedir: Option<String>,
     pub depends: Vec<String>,
     pub backup: Vec<String>,
+    #[serde(default)]
+    pub scripts: Scripts,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scripts {
+    pub preinst: Option<String>,
+    pub postinst: Option<String>,
+    pub prerm: Option<String>,
+    pub postrm: Option<String>,
+}
+
+impl Scripts {
+    pub fn entries(&self) -> [(&'static str, Option<&str>); 4] {
+        [
+            ("preinst", self.preinst.as_deref()),
+            ("postinst", self.postinst.as_deref()),
+            ("prerm", self.prerm.as_deref()),
+            ("postrm", self.postrm.as_deref()),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Overrides {
+    pub prepare: Vec<String>,
+    pub configure: Vec<String>,
+    pub build: Vec<String>,
+    pub test: Vec<String>,
+    pub install: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Systemd {
+    pub enable: bool,
+    pub start: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recipe {
     pub pkgname: PackageNames,
@@ -81,6 +120,11 @@ pub struct Recipe {
     pub buildsystem: Option<String>,
     pub sourcedir: Option<String>,
     pub dkms_name: Option<String>,
+    #[serde(default)]
+    pub overrides: Overrides,
+    pub systemd: Option<Systemd>,
+    #[serde(default)]
+    pub scripts: Scripts,
     pub dkms_config: Option<String>,
     #[serde(default)]
     pub dkms_sources: Vec<String>,
@@ -97,13 +141,10 @@ pub struct Recipe {
     #[serde(default)]
     pub depends: Vec<String>,
     #[serde(default)]
-    pub pacbuilddeps: Vec<String>,
+    pub extramakedepends: Vec<String>,
     #[serde(default)]
-    pub pacdeps: Vec<String>,
-    #[serde(default)]
-    pub build_recipes: Vec<String>,
-    #[serde(default)]
-    pub runtime_recipes: Vec<String>,
+    pub extradepends: Vec<String>,
+    pub repository: Option<crate::repository::Repository>,
     #[serde(default)]
     pub provides: Vec<String>,
     #[serde(default)]
@@ -149,6 +190,27 @@ impl Recipe {
                 }
             })?;
         }
+        if let Some(repository) = &recipe.repository {
+            for candidate in std::iter::once(repository.clone()).chain(
+                repository
+                    .variants
+                    .keys()
+                    .map(|suite| repository.resolved(suite)),
+            ) {
+                let key = inputs
+                    .iter()
+                    .find(|input| {
+                        input.field == "repository.key" && input.declared == candidate.key
+                    })
+                    .expect("inspected key");
+                crate::sources::verify_file_sha256(&key.path, &candidate.key_sha256).map_err(
+                    |message| RecipeError {
+                        path: path.into(),
+                        message,
+                    },
+                )?;
+            }
+        }
         Ok(recipe)
     }
 
@@ -186,11 +248,19 @@ impl Recipe {
             return Err(t!("recipe.empty_source").into());
         }
         let git = self.from.as_deref() == Some("git");
+        if self.repository.is_some() && self.kind.as_deref() != Some("repository") {
+            return Err(t!("repository.invalid").into_owned());
+        }
         if git {
             if !self.source.starts_with("https://") || self.source.len() <= 8 {
                 return Err(t!("recipe.git_https").into());
             }
+        } else if self.kind.as_deref() == Some("repository") {
+            crate::repository::validate(self)?;
         } else if self.source.ends_with(".dsc") {
+            if self.source.starts_with("http://") {
+                return Err(t!("debian.https").into_owned());
+            }
             if self.from.is_some() {
                 return Err(t!("recipe.dsc_from").into());
             }
@@ -242,7 +312,7 @@ impl Recipe {
             }
         }
         if let Some(kind) = &self.kind {
-            if kind != "dkms" || !git {
+            if !(kind == "dkms" && git || kind == "repository" && !git) {
                 return Err(t!("recipe.dkms_type").into());
             }
         }
@@ -252,6 +322,48 @@ impl Recipe {
                 || self.kind.is_some()
             {
                 return Err(t!("recipe.buildsystem").into());
+            }
+        }
+        if self.systemd.is_some() && !git {
+            return Err(t!("recipe.systemd_git").into_owned());
+        }
+        for (field, values) in [
+            ("prepare", &self.overrides.prepare),
+            ("configure", &self.overrides.configure),
+            ("build", &self.overrides.build),
+            ("test", &self.overrides.test),
+            ("install", &self.overrides.install),
+        ] {
+            if !values.is_empty()
+                && (!git || self.kind.as_deref() == Some("dkms") && field != "prepare")
+            {
+                return Err(t!("recipe.git_phase", field = field).into_owned());
+            }
+            for value in values {
+                if value.trim().is_empty()
+                    || value.chars().any(|c| {
+                        c.is_control() && !(field == "prepare" && matches!(c, '\n' | '\t'))
+                    })
+                {
+                    return Err(t!("recipe.phase_value", field = field).into_owned());
+                }
+            }
+        }
+        if matches!(self.buildsystem.as_deref(), Some("makefile" | "cargo"))
+            && !self.overrides.configure.is_empty()
+        {
+            return Err(t!(
+                "recipe.no_configure",
+                backend = self.buildsystem.as_deref().unwrap()
+            )
+            .into_owned());
+        }
+        if let Some(description) = &self.pkgdesc {
+            validate_description("pkgdesc", description)?;
+        }
+        for (name, package) in &self.package {
+            if let Some(description) = &package.pkgdesc {
+                validate_description(&format!("package.{name}.pkgdesc"), description)?;
             }
         }
         if self.kind.as_deref() != Some("dkms")
@@ -269,28 +381,40 @@ impl Recipe {
                 relative_path(field, value)?;
             }
         }
+        for (name, value) in self.scripts.entries() {
+            if let Some(value) = value {
+                relative_path(&format!("scripts.{name}"), value)?;
+            }
+        }
         for (field, values) in [
             ("patches", &self.patches),
             ("local_files", &self.local_files),
             ("files", &self.files),
             ("backup", &self.backup),
             ("dkms_sources", &self.dkms_sources),
-            ("pacbuilddeps", &self.pacbuilddeps),
-            ("pacdeps", &self.pacdeps),
-            ("build_recipes", &self.build_recipes),
-            ("runtime_recipes", &self.runtime_recipes),
+            ("extramakedepends", &self.extramakedepends),
+            ("extradepends", &self.extradepends),
         ] {
             for value in values {
                 if matches!(field, "files" | "local_files") {
                     mapping(field, value)?;
                 } else {
                     relative_path(field, value)?;
+                    if matches!(field, "extramakedepends" | "extradepends") {
+                        crate::build::RecipeFormat::from_path(Path::new(value))
+                            .map_err(|message| format!("{field}: {message}"))?;
+                    }
                 }
             }
         }
         for (name, package) in &self.package {
             if !names.contains(name) {
                 return Err(t!("recipe.unlisted_package", name = name).into_owned());
+            }
+            for (script, value) in package.scripts.entries() {
+                if let Some(value) = value {
+                    relative_path(&format!("package.{name}.scripts.{script}"), value)?;
+                }
             }
             if let Some(value) = &package.sourcedir {
                 relative_path(&format!("package.{name}.sourcedir"), value)?;
@@ -388,6 +512,18 @@ impl Recipe {
         }
         Ok(())
     }
+}
+
+fn validate_description(field: &str, description: &str) -> Result<(), String> {
+    if description
+        .lines()
+        .next()
+        .is_none_or(|line| line.trim().is_empty())
+        || description.chars().any(|c| c.is_control() && c != '\n')
+    {
+        return Err(t!("recipe.description", field = field).into_owned());
+    }
+    Ok(())
 }
 
 fn relative_path(field: &str, value: &str) -> Result<(), String> {

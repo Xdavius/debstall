@@ -6,11 +6,11 @@ debian_backports = true
 clean_build_on_disk = true
 arch = ["amd64", "i386"]
 
-pacbuilddeps = [
+extramakedepends = [
   "venus-protocol/venus-protocol-backport.pacscript",
   "wayland-protocols/wayland-protocols-backport.pacscript",
 ]
-pacdeps = [
+extradepends = [
   "libdrm/libdrm-backport.pacscript",
 ]
 

@@ -20,18 +20,24 @@ pub struct GeneratedPackaging {
     pub version: String,
     pub architecture: String,
     pub binaries: Vec<String>,
+    #[serde(default)]
+    pub binary_architectures: std::collections::BTreeMap<String, String>,
 }
 
 pub fn generate_makefile(
     prepared: &PreparedRecipe,
     suite: &str,
 ) -> Result<GeneratedPackaging, String> {
-    let recipe = &prepared.recipe;
-    if recipe.buildsystem.as_deref() != Some("makefile")
-        || recipe.kind.is_some()
-        || !crate::config::valid_target(suite)
-        || suite == "all"
+    if prepared.recipe.buildsystem.as_deref() != Some("makefile") || prepared.recipe.kind.is_some()
     {
+        return Err(t!("packaging.makefile").into_owned());
+    }
+    generate(prepared, suite)
+}
+
+pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPackaging, String> {
+    let recipe = &prepared.recipe;
+    if !crate::config::valid_target(suite) || suite == "all" {
         return Err(t!("packaging.makefile").into_owned());
     }
     let root = prepared
@@ -44,6 +50,36 @@ pub fn generate_makefile(
         return Err(t!("packaging.exists").into_owned());
     }
     let names = recipe.pkgname.as_slice();
+    let backend = if recipe.kind.as_deref() == Some("dkms") {
+        "dkms"
+    } else {
+        match recipe.buildsystem.as_deref().unwrap_or("auto") {
+            "auto" => {
+                let directory = prepared
+                    .source
+                    .source_directory(recipe.sourcedir.as_deref().unwrap_or("."))?;
+                match (
+                    directory.join("Cargo.toml").is_file(),
+                    directory.join("Makefile").is_file()
+                        || directory.join("makefile").is_file()
+                        || directory.join("GNUmakefile").is_file(),
+                ) {
+                    (true, false) => "cargo",
+                    (false, true) => "makefile",
+                    _ => return Err(t!("backend.ambiguous").into_owned()),
+                }
+            }
+            "makefile" => "makefile",
+            "cargo" => "cargo",
+            _ => return Err(t!("backend.ambiguous").into_owned()),
+        }
+    };
+    if matches!(backend, "makefile" | "cargo") && !recipe.overrides.configure.is_empty() {
+        return Err(t!("recipe.no_configure", backend = backend).into_owned());
+    }
+    if backend != "makefile" && names.len() != 1 {
+        return Err(t!("backend.single").into_owned());
+    }
     if names.len() > 1 && (!recipe.files.is_empty() || !recipe.local_files.is_empty()) {
         return Err(t!("packaging.split_files").into_owned());
     }
@@ -128,7 +164,19 @@ pub fn generate_makefile(
     }) {
         build_depends.push("make".into());
     }
-    let architecture = if recipe.arch.iter().any(|a| a == "all") {
+    for dependency in match backend {
+        "cargo" => &["cargo", "rustc", "pkgconf"][..],
+        "dkms" => &["dh-sequence-dkms"][..],
+        _ => &[][..],
+    } {
+        if !build_depends.iter().any(|value| {
+            Relation::parse("makedepends", value)
+                .is_ok_and(|r| r.alternatives.iter().any(|d| d.name == *dependency))
+        }) {
+            build_depends.push(dependency.to_string());
+        }
+    }
+    let architecture = if backend == "dkms" || recipe.arch.iter().any(|a| a == "all") {
         "all"
     } else {
         "any"
@@ -164,6 +212,9 @@ pub fn generate_makefile(
             return Err(t!("packaging.description").into_owned());
         }
         let mut depends = vec!["${misc:Depends}".to_string()];
+        if backend == "dkms" {
+            depends.push("dkms".into());
+        }
         if architecture == "any" {
             depends.push("${shlibs:Depends}".into());
         }
@@ -219,34 +270,60 @@ pub fn generate_makefile(
     let mut rules = format!(
         "#!/usr/bin/make -f\n\nexport SOURCE_DATE_EPOCH = {timestamp}\n\n%:\n\tdh $@\n\noverride_dh_auto_configure:\n"
     );
-    for phase in ["clean", "build", "test"] {
-        write!(rules, "\noverride_dh_auto_{phase}:\n").unwrap();
-        for directory in &directories {
-            writeln!(rules, "\tdh_auto_{phase} --buildsystem=makefile --sourcedirectory={} -- PREFIX=/usr prefix=/usr", make_quote(directory)).unwrap();
+    if backend == "cargo" {
+        rules = crate::build::cargo::rules(prepared, timestamp, &upstream)?;
+    } else if backend == "dkms" {
+        rules = crate::build::dkms::rules(prepared, &debian, &version)?;
+    } else {
+        for phase in ["clean", "build", "test"] {
+            write!(rules, "\noverride_dh_auto_{phase}:\n").unwrap();
+            for directory in &directories {
+                let arguments = match phase {
+                    "build" => make_arguments(&recipe.overrides.build),
+                    "test" => make_arguments(&recipe.overrides.test),
+                    _ => String::new(),
+                };
+                writeln!(rules, "\tdh_auto_{phase} --buildsystem=makefile --sourcedirectory={} -- PREFIX=/usr prefix=/usr {arguments}", make_quote(directory)).unwrap();
+            }
+        }
+        rules.push_str("\noverride_dh_auto_install:\n");
+        for name in names {
+            let package = recipe.package.get(name);
+            let directory = package
+                .and_then(|p| p.sourcedir.as_deref())
+                .or(recipe.sourcedir.as_deref())
+                .unwrap_or(".");
+            writeln!(rules, "\tdh_auto_install --buildsystem=makefile --sourcedirectory={} --destdir=debian/{name} -- PREFIX=/usr prefix=/usr {}", make_quote(directory), make_arguments(&recipe.overrides.install)).unwrap();
+            let backup: BTreeSet<_> = recipe
+                .backup
+                .iter()
+                .chain(package.into_iter().flat_map(|p| &p.backup))
+                .filter(|path| !path.starts_with("etc/"))
+                .collect();
+            if !backup.is_empty() {
+                let text = backup
+                    .into_iter()
+                    .map(|path| format!("/{path}\n"))
+                    .collect::<String>();
+                std::fs::write(debian.join(format!("{name}.conffiles")), text)
+                    .map_err(|e| e.to_string())?;
+            }
         }
     }
-    rules.push_str("\noverride_dh_auto_install:\n");
-    for name in names {
-        let package = recipe.package.get(name);
-        let directory = package
-            .and_then(|p| p.sourcedir.as_deref())
-            .or(recipe.sourcedir.as_deref())
-            .unwrap_or(".");
-        writeln!(rules, "\tdh_auto_install --buildsystem=makefile --sourcedirectory={} --destdir=debian/{name} -- PREFIX=/usr prefix=/usr", make_quote(directory)).unwrap();
-        let backup: BTreeSet<_> = recipe
-            .backup
-            .iter()
-            .chain(package.into_iter().flat_map(|p| &p.backup))
-            .filter(|path| !path.starts_with("etc/"))
-            .collect();
-        if !backup.is_empty() {
-            let text = backup
-                .into_iter()
-                .map(|path| format!("/{path}\n"))
-                .collect::<String>();
-            std::fs::write(debian.join(format!("{name}.conffiles")), text)
-                .map_err(|e| e.to_string())?;
-        }
+    if !recipe.overrides.prepare.is_empty() {
+        let script = format!(
+            "#!/bin/sh\nset -eu\ncd -- \"$1\"\n{}\n",
+            recipe.overrides.prepare.join("\n")
+        );
+        std::fs::write(debian.join("recipe-prepare.sh"), script).map_err(|e| e.to_string())?;
+        rules = rules.replacen(
+            "override_dh_auto_configure:\n",
+            &format!(
+                "override_dh_auto_configure:\n\t/bin/sh debian/recipe-prepare.sh {}\n",
+                make_quote(recipe.sourcedir.as_deref().unwrap_or("."))
+            ),
+            1,
+        );
     }
     // Recipe-level extra file mappings are unambiguous for a single output.
     if names.len() == 1 {
@@ -317,6 +394,16 @@ pub fn generate_makefile(
             .unwrap();
         }
     }
+    crate::maintscripts::install(recipe, &prepared.root, &prepared.inputs, &debian)?;
+    let systemd = recipe.systemd.clone().unwrap_or_default();
+    rules.push_str("\noverride_dh_installsystemd:\n\tdh_installsystemd");
+    if !systemd.enable {
+        rules.push_str(" --no-enable");
+    }
+    if !systemd.start {
+        rules.push_str(" --no-start");
+    }
+    rules.push('\n');
     if architecture == "any" {
         rules.push_str("\noverride_dh_shlibdeps:\n");
         for name in names {
@@ -354,12 +441,36 @@ pub fn generate_makefile(
         version,
         architecture: architecture.into(),
         binaries: names.to_vec(),
+        binary_architectures: Default::default(),
     })
 }
 
 /// Escape for both GNU make expansion and the recipe's POSIX shell.
-fn make_quote(value: &str) -> String {
+pub(crate) fn make_quote(value: &str) -> String {
     format!("'{}'", value.replace('$', "$$").replace('\'', "'\\''"))
+}
+
+pub(crate) fn make_arguments(arguments: &[String]) -> String {
+    arguments
+        .iter()
+        .map(|argument| make_quote(argument))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) fn description_value(description: &str) -> String {
+    description
+        .split('\n')
+        .enumerate()
+        .map(|(index, line)| {
+            if index != 0 && line.is_empty() {
+                "."
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn copy_verified(

@@ -100,6 +100,231 @@ fn makefile_metadata_uses_debscript_versions_and_native_dependency_fields() {
 }
 
 #[test]
+fn systemd_rules_keep_enable_and_start_independent_without_running_services() {
+    use std::os::unix::fs::PermissionsExt;
+    for (settings, expected) in [
+        ("", vec!["--no-enable", "--no-start"]),
+        (
+            "[systemd]\nenable = false\nstart = false",
+            vec!["--no-enable", "--no-start"],
+        ),
+        ("[systemd]\nenable = true", vec!["--no-start"]),
+        ("[systemd]\nstart = true", vec!["--no-enable"]),
+        ("[systemd]\nenable = true\nstart = true", vec![]),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let prepared = prepared(
+            directory.path(),
+            &format!("pkgname = 'hello-native'\npkgver = '1.0'\n{settings}"),
+            false,
+        );
+        let generated = generate_makefile(&prepared, "trixie").unwrap();
+        let helpers = directory.path().join("helpers");
+        std::fs::create_dir(&helpers).unwrap();
+        let helper = helpers.join("dh_installsystemd");
+        std::fs::write(&helper, "#!/bin/sh\nset -eu\n: > \"$SYSTEMD_ARGUMENTS\"\nfor argument do\n printf '%s\\n' \"$argument\" >> \"$SYSTEMD_ARGUMENTS\"\ndone\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let recorded = directory.path().join("arguments");
+        let path = std::env::join_paths(
+            std::iter::once(helpers)
+                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+        )
+        .unwrap();
+        let output = Command::new("make")
+            .args(["-f", "debian/rules", "override_dh_installsystemd"])
+            .current_dir(generated.directory.parent().unwrap())
+            .env("PATH", path)
+            .env("SYSTEMD_ARGUMENTS", &recorded)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let arguments = std::fs::read_to_string(recorded).unwrap();
+        assert_eq!(
+            arguments.lines().collect::<Vec<_>>(),
+            expected,
+            "{settings}"
+        );
+    }
+}
+
+#[test]
+fn maintainer_scripts_use_verified_snapshots_and_package_overrides() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    for name in ["preinst", "postinst", "prerm", "postrm", "custom"] {
+        std::fs::write(
+            directory.path().join(name),
+            format!("#!/bin/sh\nset -e\n# {name}\ntouch SHOULD_NOT_EXIST\n#DEBHELPER#\nexit 0\n"),
+        )
+        .unwrap();
+    }
+    let prepared = prepared(
+        directory.path(),
+        "pkgname = ['hello-native', 'hello-data']\npkgver = '1.0'\n[scripts]\npreinst = 'preinst'\npostinst = 'postinst'\nprerm = 'prerm'\npostrm = 'postrm'\n[package.hello-native]\nsourcedir = 'app'\n[package.hello-data]\nsourcedir = 'data'\n[package.hello-data.scripts]\npostinst = 'custom'",
+        true,
+    );
+    std::fs::write(directory.path().join("postinst"), "modified after snapshot").unwrap();
+    let generated = generate_makefile(&prepared, "trixie").unwrap();
+    for package in ["hello-native", "hello-data"] {
+        for script in ["preinst", "postinst", "prerm", "postrm"] {
+            let path = generated.directory.join(format!("{package}.{script}"));
+            let content = std::fs::read_to_string(&path).unwrap();
+            let expected = if package == "hello-data" && script == "postinst" {
+                "custom"
+            } else {
+                script
+            };
+            assert!(content.contains(&format!("# {expected}\n")));
+            assert!(content.contains("#DEBHELPER#"));
+            assert_eq!(
+                std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
+        }
+    }
+    assert!(!prepared.source.directory.join("SHOULD_NOT_EXIST").exists());
+
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("postinst"),
+        "#!/bin/sh\n#DEBHELPER#\n",
+    )
+    .unwrap();
+    let prepared = self::prepared(
+        directory.path(),
+        "pkgname = 'hello-native'\npkgver = '1.0'\n[scripts]\npostinst = 'postinst'",
+        false,
+    );
+    std::fs::write(
+        prepared.root.join(&prepared.inputs[0].snapshot),
+        "#!/bin/sh\n# changed\n#DEBHELPER#\n",
+    )
+    .unwrap();
+    assert!(generate_makefile(&prepared, "trixie").is_err());
+    assert!(!prepared.source.directory.join("debian").exists());
+}
+
+#[test]
+fn phase_arguments_stay_literal_and_prepare_precedes_standard_build_commands() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let prepared = prepared(
+        directory.path(),
+        r#"pkgname = 'hello-native'
+pkgver = '1.0'
+[overrides]
+prepare = ['state=ready', 'printf "%s" "$state" > prepared-status']
+build = ['FEATURE=a b', 'LITERAL=$(touch SHOULD_NOT_EXIST)', "QUOTE=it's"]
+test = ['CHECK=value with spaces', 'LITERAL=$(touch SHOULD_NOT_EXIST)', "QUOTE=it's"]
+install = ['EXTRA_INSTALL=value with spaces']
+"#,
+        false,
+    );
+    let generated = generate_makefile(&prepared, "trixie").unwrap();
+    assert!(
+        !prepared.source.directory.join("prepared-status").exists(),
+        "packaging must not execute preparation on the host"
+    );
+    let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
+    assert!(rules.contains("dh_auto_build --buildsystem=makefile"));
+    assert!(rules.contains("--destdir=debian/hello-native"));
+    assert!(rules.contains("/bin/sh debian/recipe-prepare.sh '.'"));
+    let tools = directory.path().join("tools");
+    let captured = directory.path().join("captured");
+    std::fs::create_dir(&tools).unwrap();
+    std::fs::create_dir(&captured).unwrap();
+    for program in ["dh_auto_build", "dh_auto_test", "dh_auto_install"] {
+        let path = tools.join(program);
+        // Exercise only controlled test commands, never the upstream build.
+        std::fs::write(&path, "#!/bin/sh\nset -eu\ntest \"$(cat prepared-status)\" = ready\nprintf '%s\\000' \"$@\" > \"$TEST_CAPTURE/${0##*/}\"\n").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let status = Command::new("make")
+        .args([
+            "-s",
+            "-f",
+            "debian/rules",
+            "override_dh_auto_configure",
+            "override_dh_auto_build",
+            "override_dh_auto_test",
+            "override_dh_auto_install",
+        ])
+        .current_dir(&prepared.source.directory)
+        .env("TEST_CAPTURE", &captured)
+        .env(
+            "PATH",
+            format!("{}:{}", tools.display(), std::env::var("PATH").unwrap()),
+        )
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let arguments = std::fs::read(captured.join("dh_auto_build")).unwrap();
+    let arguments: Vec<_> = arguments
+        .split(|byte| *byte == 0)
+        .filter(|bytes| !bytes.is_empty())
+        .map(|bytes| std::str::from_utf8(bytes).unwrap())
+        .collect();
+    assert!(arguments.contains(&"FEATURE=a b"));
+    assert!(arguments.contains(&"LITERAL=$(touch SHOULD_NOT_EXIST)"));
+    assert!(arguments.contains(&"QUOTE=it's"));
+    assert!(!prepared.source.directory.join("SHOULD_NOT_EXIST").exists());
+    let test = std::fs::read(captured.join("dh_auto_test")).unwrap();
+    let test: Vec<_> = test
+        .split(|byte| *byte == 0)
+        .filter(|bytes| !bytes.is_empty())
+        .collect();
+    assert!(test.contains(&b"CHECK=value with spaces".as_slice()));
+    assert!(test.contains(&b"LITERAL=$(touch SHOULD_NOT_EXIST)".as_slice()));
+    assert!(test.contains(&b"QUOTE=it's".as_slice()));
+    let install = std::fs::read(captured.join("dh_auto_install")).unwrap();
+    assert!(
+        install
+            .split(|byte| *byte == 0)
+            .any(|argument| argument == b"EXTRA_INSTALL=value with spaces")
+    );
+}
+
+#[test]
+fn cargo_arguments_extend_the_locked_standard_commands() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut prepared = prepared(
+        directory.path(),
+        "pkgname = 'cargo-example'\npkgver = '1.0'",
+        false,
+    );
+    prepared.recipe.buildsystem = Some("cargo".into());
+    prepared.recipe.overrides.build = vec!["--features".into(), "example-feature".into()];
+    prepared.recipe.overrides.test = vec![
+        "--features".into(),
+        "example-feature".into(),
+        "--".into(),
+        "name with spaces".into(),
+    ];
+    prepared.recipe.overrides.install = vec!["--no-default-features".into()];
+    std::fs::write(
+        prepared.source.directory.join("Cargo.toml"),
+        "[package]\nname = 'cargo-example'\nversion = '1.0.0'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        prepared.source.directory.join("Cargo.lock"),
+        "version = 3\n",
+    )
+    .unwrap();
+    let generated = makedebpkg_rs::packaging::generate(&prepared, "trixie").unwrap();
+    let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
+    assert!(rules.contains("cargo build --release --frozen --bins '--features' 'example-feature'"));
+    assert!(rules.contains(
+        "cargo test --release --frozen '--features' 'example-feature' '--' 'name with spaces'"
+    ));
+    assert!(rules.contains("--root $(CURDIR)/debian/cargo-example/usr --frozen --no-track --bins '--no-default-features'"));
+}
+
+#[test]
 fn split_packages_use_separate_destinations_and_package_metadata() {
     let directory = tempfile::tempdir().unwrap();
     let prepared = prepared(
@@ -216,9 +441,12 @@ fn native_makefile_build_produces_inspectable_split_debs() {
         );
     }
     let directory = tempfile::tempdir().unwrap();
+    for script in ["preinst", "postinst", "prerm", "postrm"] {
+        std::fs::write(directory.path().join(script), format!("#!/bin/sh\nset -e\n# fixture-{script}\ntouch /tmp/MAINTAINER_SCRIPT_WAS_EXECUTED\n#DEBHELPER#\nexit 0\n")).unwrap();
+    }
     let prepared = prepared(
         directory.path(),
-        "pkgbase = 'hello-source'\npkgname = ['hello-native', 'hello-data']\npkgver = '1.0'\nmakedepends = ['gcc']\n[package.hello-native]\nsourcedir = 'app'\nbackup = ['etc/example.conf', 'usr/share/hello-debscript/settings.conf']\n[package.hello-data]\nsourcedir = 'data'",
+        "pkgbase = 'hello-source'\npkgname = ['hello-native', 'hello-data']\npkgver = '1.0'\nmakedepends = ['gcc']\n[scripts]\npreinst = 'preinst'\npostinst = 'postinst'\nprerm = 'prerm'\npostrm = 'postrm'\n[package.hello-native]\nsourcedir = 'app'\nbackup = ['etc/example.conf', 'usr/share/hello-debscript/settings.conf']\n[package.hello-data]\nsourcedir = 'data'",
         true,
     );
     let generated = generate_makefile(&prepared, "trixie").unwrap();
@@ -258,6 +486,11 @@ fn native_makefile_build_produces_inspectable_split_debs() {
             .success()
     );
     let conffiles = std::fs::read_to_string(control.join("conffiles")).unwrap();
+    for script in ["preinst", "postinst", "prerm", "postrm"] {
+        let content = std::fs::read_to_string(control.join(script)).unwrap();
+        assert!(content.contains(&format!("# fixture-{script}")));
+        assert!(!content.contains("#DEBHELPER#"));
+    }
     assert_eq!(
         conffiles
             .lines()

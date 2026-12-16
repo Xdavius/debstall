@@ -14,11 +14,28 @@ pub mod cargo;
 pub mod debian;
 pub mod dkms;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecipeFormat {
+    Debscript,
+    Pacscript,
+}
+
+impl RecipeFormat {
+    pub fn from_path(path: &Path) -> Result<Self, String> {
+        match path.extension().and_then(|extension| extension.to_str()) {
+            Some("debscript") => Ok(Self::Debscript),
+            Some("pacscript") => Ok(Self::Pacscript),
+            _ => Err(t!("engine.dependency_format", path = path.display()).into_owned()),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Environment {
     pub suite: String,
     pub architecture: String,
     pub backports: bool,
+    pub repositories: Vec<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -66,7 +83,9 @@ impl Plan {
         };
         let mut groups: BTreeMap<Environment, Vec<Job>> = BTreeMap::new();
         let mut seen = BTreeSet::new();
-        for path in &ordered_paths(paths)? {
+        let paths = ordered_paths(paths)?;
+        let repositories = repository_profiles(&paths)?;
+        for path in &paths {
             let canonical = std::fs::canonicalize(path)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
             if !seen.insert(canonical.clone()) {
@@ -97,6 +116,7 @@ impl Plan {
                     suite: suite.clone(),
                     architecture: architecture.clone(),
                     backports: recipe.debian_backports || config.backports,
+                    repositories: repositories[&canonical].iter().cloned().collect(),
                 };
                 let jobs = groups.entry(environment).or_default();
                 for name in recipe.pkgname.as_slice() {
@@ -159,7 +179,15 @@ impl Plan {
                     job.path.display(),
                     job.recipe.pkgname.as_slice().join(", ")
                 );
-                if !job.recipe.pacbuilddeps.is_empty() || !job.recipe.pacdeps.is_empty() {
+                if job
+                    .recipe
+                    .extramakedepends
+                    .iter()
+                    .chain(&job.recipe.extradepends)
+                    .any(|name| {
+                        RecipeFormat::from_path(Path::new(name)) == Ok(RecipeFormat::Pacscript)
+                    })
+                {
                     println!("    {}", t!("plan.local_dependencies"));
                 }
             }
@@ -169,21 +197,92 @@ impl Plan {
 }
 
 pub fn local_dependencies(path: &Path, recipe: &Recipe) -> Result<Vec<PathBuf>, String> {
+    Ok(extra_recipes(path, recipe, false)?
+        .into_iter()
+        .filter(|(_, recipe)| recipe.kind.as_deref() != Some("repository"))
+        .map(|(path, _)| path)
+        .collect())
+}
+
+pub(crate) fn repository_dependencies(
+    path: &Path,
+    recipe: &Recipe,
+    runtime_only: bool,
+) -> Result<Vec<PathBuf>, String> {
+    extra_recipes(path, recipe, runtime_only)?
+        .into_iter()
+        .filter(|(_, recipe)| recipe.kind.as_deref() == Some("repository"))
+        .map(|(path, recipe)| {
+            crate::repository::validate(&recipe)?;
+            Ok(path)
+        })
+        .collect()
+}
+
+fn extra_recipes(
+    path: &Path,
+    recipe: &Recipe,
+    runtime_only: bool,
+) -> Result<Vec<(PathBuf, Recipe)>, String> {
     recipe
-        .build_recipes
+        .extramakedepends
         .iter()
-        .chain(&recipe.runtime_recipes)
+        .filter(|_| !runtime_only)
+        .chain(&recipe.extradepends)
+        .filter_map(|name| match RecipeFormat::from_path(Path::new(name)) {
+            Ok(RecipeFormat::Debscript) => Some(Ok(name)),
+            Ok(RecipeFormat::Pacscript) => None,
+            Err(error) => Some(Err(error)),
+        })
         .map(|name| {
-            if !name.ends_with(".debscript") {
-                return Err(t!("engine.dependency_format", path = name).into_owned());
-            }
-            path.parent()
+            let name = name?;
+            let path = path
+                .parent()
                 .expect("recipe parent")
                 .join(name)
                 .canonicalize()
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            let recipe = Recipe::load(&path).map_err(|e| e.to_string())?;
+            Ok((path, recipe))
         })
         .collect()
+}
+
+/// A recipe and its ordinary prerequisites share the repository configuration
+/// needed by their connected dependency graph, while independent jobs stay separate.
+fn repository_profiles(paths: &[PathBuf]) -> Result<BTreeMap<PathBuf, BTreeSet<PathBuf>>, String> {
+    let mut profiles = BTreeMap::<PathBuf, BTreeSet<PathBuf>>::new();
+    let mut edges = Vec::new();
+    for path in paths {
+        let recipe = Recipe::load(path).map_err(|e| e.to_string())?;
+        profiles.insert(
+            path.clone(),
+            repository_dependencies(path, &recipe, false)?
+                .into_iter()
+                .collect(),
+        );
+        for (dependency, _) in extra_recipes(path, &recipe, false)? {
+            if paths.contains(&dependency) {
+                edges.push((path.clone(), dependency));
+            }
+        }
+    }
+    loop {
+        let mut changed = false;
+        for (left, right) in &edges {
+            let combined: BTreeSet<_> = profiles[left].union(&profiles[right]).cloned().collect();
+            for path in [left, right] {
+                if profiles[path] != combined {
+                    profiles.insert(path.clone(), combined.clone());
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(profiles)
 }
 
 fn ordered_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {

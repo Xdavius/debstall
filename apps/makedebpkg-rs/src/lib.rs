@@ -19,7 +19,10 @@ pub mod process;
 pub mod releases;
 pub mod repository;
 pub mod sources;
+pub mod sources_debian;
 
 pub mod i18n;
+mod maintscripts;
+pub mod metadata;
 
 rust_i18n::i18n!("locales", fallback = "en");

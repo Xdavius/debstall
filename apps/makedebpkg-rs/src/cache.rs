@@ -10,10 +10,79 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rust_i18n::t;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CachePolicy {
     pub ttl: Duration,
     pub force_refresh: bool,
+}
+
+pub fn record_tree(root: &Path) -> Result<(), String> {
+    let mut records = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(root).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.file_name().is_some_and(|name| {
+            name == ".integrity" || name == "lock" || name == "partial" || name == "auxfiles"
+        }) {
+            continue;
+        }
+        if !path
+            .symlink_metadata()
+            .map_err(|e| e.to_string())?
+            .is_file()
+        {
+            return Err(t!("engine.output_invalid").into_owned());
+        }
+        records.insert(
+            path.file_name()
+                .expect("cache filename")
+                .to_string_lossy()
+                .into_owned(),
+            crate::output::digest(&path)?,
+        );
+    }
+    let bytes = serde_json::to_vec(&records).map_err(|e| e.to_string())?;
+    let temporary = tempfile::NamedTempFile::new_in(root).map_err(|e| e.to_string())?;
+    std::fs::write(temporary.path(), bytes).map_err(|e| e.to_string())?;
+    temporary
+        .persist(root.join(".integrity"))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn verify_tree(root: &Path) -> Result<(), String> {
+    let records: std::collections::BTreeMap<String, String> =
+        serde_json::from_slice(&std::fs::read(root.join(".integrity")).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    if records.is_empty() {
+        return Err(t!("engine.output_invalid").into_owned());
+    }
+    let expected: std::collections::BTreeSet<_> = records.keys().cloned().collect();
+    let actual: std::collections::BTreeSet<_> = std::fs::read_dir(root)
+        .map_err(|e| e.to_string())?
+        .map(|entry| {
+            entry
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .map_err(|e| e.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .filter(|name| ![".integrity", "lock", "partial", "auxfiles"].contains(&name.as_str()))
+        .collect();
+    if actual != expected {
+        return Err(t!("engine.output_invalid").into_owned());
+    }
+    for (name, expected) in records {
+        if Path::new(&name).components().count() != 1
+            || Path::new(&name)
+                .file_name()
+                .and_then(|value| value.to_str())
+                != Some(&name)
+            || crate::output::digest(&root.join(name))? != expected
+        {
+            return Err(t!("engine.output_invalid").into_owned());
+        }
+    }
+    Ok(())
 }
 
 impl Default for CachePolicy {

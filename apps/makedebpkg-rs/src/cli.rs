@@ -30,6 +30,33 @@ struct Options {
 pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     crate::i18n::initialize();
     let arguments: Vec<_> = arguments.into_iter().collect();
+    if arguments.first().is_some_and(|argument| {
+        argument == "--shell-metadata" || argument == "--candidate-row" || argument == "--metadata"
+    }) {
+        if arguments.len() != 2 {
+            return ExitCode::from(2);
+        }
+        let path = PathBuf::from(&arguments[1]);
+        return match crate::debscript::Recipe::load(&path) {
+            Ok(recipe) => {
+                if arguments[0] == "--shell-metadata" {
+                    print!("{}", crate::metadata::shell(&recipe));
+                } else if arguments[0] == "--candidate-row" {
+                    println!("{}", crate::metadata::candidate(&path, &recipe));
+                } else {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&recipe).expect("recipe serialization")
+                    );
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if arguments
         .first()
         .is_some_and(|argument| argument == "--session-worker")
@@ -44,7 +71,15 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("makedebpkg-rs: {error}");
-                ExitCode::FAILURE
+                let root = PathBuf::from(&arguments[1]);
+                if root != std::path::Path::new("/")
+                    && root.join("tmp/makedebpkg-rs-session-check").is_file()
+                    && std::fs::write(root.join("build/failed"), &error).is_ok()
+                {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                }
             }
         };
     }
@@ -104,6 +139,22 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
         if let Err(error) = load_config(config_path, &mut config) {
             eprintln!("makedebpkg-rs: {error}");
             return ExitCode::FAILURE;
+        }
+        if mode == Mode::Build
+            && paths.iter().any(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "pacscript")
+            })
+        {
+            return match crate::pacscript::build(&paths, &config, &output)
+                .and_then(|paths| crate::output::print_paths(&paths, print0))
+            {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("makedebpkg-rs: {error}");
+                    ExitCode::FAILURE
+                }
+            };
         }
         return match crate::build::Plan::prepare(&paths, &config) {
             Ok(plan) => {
@@ -247,6 +298,7 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
                         .map_err(|error| error.to_string())?
                         .join(value)
                 });
+                config.cache_explicit = true;
             }
         } else if !literal && argument == "--cache-ttl-hours" {
             let hours = arguments
@@ -261,6 +313,8 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
             }
         } else if !literal && argument == "--refresh" {
             config.refresh = true;
+        } else if !literal && argument == "--lintian" {
+            config.lintian = true;
         } else if !literal && argument == "--backports" {
             config.backports = true;
         } else if !literal && argument.to_string_lossy().starts_with('-') {
@@ -285,6 +339,7 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
             || config.cache_dir.is_some()
             || config.cache_ttl_hours.is_some()
             || config.refresh)
+        || mode == Mode::Validate && config.lintian
     {
         return Err(t!("cli.target_mode").into());
     }

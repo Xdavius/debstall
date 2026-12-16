@@ -31,13 +31,21 @@ pub fn inspect_local_inputs(
     let mut inputs = Vec::new();
     for (field, values) in [
         ("patches", &recipe.patches),
-        ("pacbuilddeps", &recipe.pacbuilddeps),
-        ("pacdeps", &recipe.pacdeps),
-        ("build_recipes", &recipe.build_recipes),
-        ("runtime_recipes", &recipe.runtime_recipes),
+        ("extramakedepends", &recipe.extramakedepends),
+        ("extradepends", &recipe.extradepends),
     ] {
         for value in values {
             inputs.push(check_file(directory, field, value)?);
+        }
+    }
+    if let Some(repository) = &recipe.repository {
+        for key in std::iter::once(&repository.key).chain(
+            repository
+                .variants
+                .values()
+                .filter_map(|variant| variant.key.as_ref()),
+        ) {
+            inputs.push(check_file(directory, "repository.key", key)?);
         }
     }
     for value in &recipe.local_files {
@@ -46,14 +54,77 @@ pub fn inspect_local_inputs(
             .ok_or_else(|| t!("recipe.mapping", field = "local_files").into_owned())?;
         inputs.push(check_file(directory, "local_files", source)?);
     }
+    for (scripts, package) in std::iter::once((&recipe.scripts, false)).chain(
+        recipe
+            .package
+            .values()
+            .map(|package| (&package.scripts, true)),
+    ) {
+        for (name, value) in scripts.entries() {
+            if let Some(value) = value {
+                let field = crate::maintscripts::input_field(name, package);
+                let input = check_file(directory, field, value)?;
+                let content = std::fs::read(&input.path).map_err(|e| e.to_string())?;
+                crate::maintscripts::validate(field, &content)?;
+                inputs.push(input);
+            }
+        }
+    }
     if recipe.from.as_deref() != Some("git")
         && recipe.source.ends_with(".dsc")
         && !recipe.source.starts_with("https://")
         && !recipe.source.starts_with("http://")
     {
         inputs.push(check_file(directory, "source", &recipe.source)?);
+        let descriptor =
+            std::fs::read_to_string(directory.join(&recipe.source)).map_err(|e| e.to_string())?;
+        for component in crate::sources_debian::components(&descriptor).unwrap_or_default() {
+            let relative = Path::new(&recipe.source)
+                .parent()
+                .unwrap_or(Path::new(""))
+                .join(&component.file);
+            if directory.join(&relative).exists() {
+                inputs.push(check_file(
+                    directory,
+                    "source_component",
+                    relative.to_str().ok_or_else(|| {
+                        t!("source.snapshot", path = relative.display()).into_owned()
+                    })?,
+                )?);
+            }
+        }
     }
     Ok(inputs)
+}
+
+/// Snapshot non-Git recipes before entering the privileged bootstrap.
+pub fn snapshot_recipe(
+    path: &Path,
+    recipe: &Recipe,
+    destination: &Path,
+) -> Result<Vec<InputRecord>, String> {
+    std::fs::create_dir_all(destination.join("inputs")).map_err(|e| e.to_string())?;
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    let directory = path.parent().expect("recipe parent");
+    let directory_fd = std::fs::File::open(directory).map_err(|e| e.to_string())?;
+    let mut records = Vec::new();
+    for (index, input) in inspect_local_inputs(&path, recipe)?.iter().enumerate() {
+        let relative = PathBuf::from(format!("inputs/{index}.input"));
+        let (sha256, mode) = snapshot_input(
+            directory,
+            &directory_fd,
+            input,
+            &destination.join(&relative),
+        )?;
+        records.push(InputRecord {
+            field: input.field.into(),
+            declared: input.declared.clone(),
+            snapshot: relative,
+            sha256,
+            mode,
+        });
+    }
+    Ok(records)
 }
 
 fn check_file(directory: &Path, field: &'static str, value: &str) -> Result<LocalInput, String> {
@@ -533,7 +604,7 @@ pub struct PreparedRecipe {
 }
 
 /// Snapshot paths are relative to the published recipe bundle.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct InputRecord {
     pub field: String,
     pub declared: String,
@@ -685,7 +756,7 @@ impl GitSource {
     }
 }
 
-fn snapshot_input(
+pub(crate) fn snapshot_input(
     directory: &Path,
     directory_fd: &std::fs::File,
     input: &LocalInput,

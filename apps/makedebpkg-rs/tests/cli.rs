@@ -38,7 +38,13 @@ fn usage_errors_are_distinct_from_recipe_errors() {
     for args in [&["--validate"][..], &["--validate", "--unknown"]] {
         assert_eq!(cli(args).status.code(), Some(2));
     }
-    assert!(cli(&["--help"]).status.success());
+    let help = cli(&["--help"]);
+    assert!(help.status.success());
+    let help = String::from_utf8_lossy(&help.stdout);
+    assert!(help.contains("The default mode builds recipes"));
+    assert!(help.contains("--lintian"));
+    assert!(help.contains("--metadata"));
+    assert!(help.contains("does not apply TTL/refresh overrides"));
     assert!(cli(&["--version"]).status.success());
     assert_eq!(
         cli(&[
@@ -73,6 +79,7 @@ fn planning_groups_multiple_recipes_without_starting_builds() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert_eq!(text.matches("Group ").count(), 1);
     assert!(text.contains("No chroot created"));
+    assert!(text.contains("APT package resolution takes place during the build"));
     assert!(text.contains("not resolved"));
     for args in [
         vec!["--plan", "--suite"],

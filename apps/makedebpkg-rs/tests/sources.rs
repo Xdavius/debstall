@@ -22,7 +22,7 @@ fn local_inputs_are_resolved_without_executing_prerequisites() {
     fs::write(directory.path().join("prereq.pacscript"), "exit 99").unwrap();
     let path = write_recipe(
         directory.path(),
-        "patches = ['change.patch']\nlocal_files = ['rule:/usr/lib/udev/rules.d/rule']\npacbuilddeps = ['prereq.pacscript']",
+        "patches = ['change.patch']\nlocal_files = ['rule:/usr/lib/udev/rules.d/rule']\nextramakedepends = ['prereq.pacscript']",
     );
     let recipe = Recipe::load(&path).unwrap();
     let inputs = inspect_local_inputs(&path, &recipe).unwrap();
@@ -46,6 +46,42 @@ fn missing_files_and_directories_report_the_recipe_and_field() {
     );
     fs::create_dir(directory.path().join("missing.patch")).unwrap();
     assert!(Recipe::load(&path).is_err());
+}
+
+#[test]
+fn maintainer_scripts_are_checked_and_snapshotted_without_execution() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = write_recipe(directory.path(), "[scripts]\npostinst = 'postinst'");
+    let script = directory.path().join("postinst");
+    assert!(
+        Recipe::load(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("scripts.postinst")
+    );
+    for invalid in [
+        "echo missing-shebang\n#DEBHELPER#\n",
+        "#!/bin/sh\nexit 0\n",
+        "#!/bin/sh\n#DEBHELPER#\n#DEBHELPER#\n",
+        "#!/bin/sh\n echo '#DEBHELPER#'\n",
+        "#!/bin/sh\n#DEBHELPER#\n\0",
+        "#!/bin/sh\r\n#DEBHELPER#\r\n",
+    ] {
+        fs::write(&script, invalid).unwrap();
+        assert!(Recipe::load(&path).is_err(), "{invalid:?}");
+    }
+    let content = "#!/bin/sh\nset -e\ntouch SHOULD_NOT_EXIST\n#DEBHELPER#\nexit 0\n";
+    fs::write(&script, content).unwrap();
+    let recipe = Recipe::load(&path).unwrap();
+    let destination = directory.path().join("snapshot");
+    let records = makedebpkg_rs::sources::snapshot_recipe(&path, &recipe, &destination).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].field, "scripts.postinst");
+    assert_eq!(
+        fs::read_to_string(destination.join(&records[0].snapshot)).unwrap(),
+        content
+    );
+    assert!(!directory.path().join("SHOULD_NOT_EXIST").exists());
 }
 
 #[test]

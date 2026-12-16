@@ -7,6 +7,7 @@ fn environment(backports: bool) -> Environment {
         suite: "trixie".into(),
         architecture: "amd64".into(),
         backports,
+        repositories: Vec::new(),
     }
 }
 

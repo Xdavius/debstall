@@ -3,663 +3,473 @@
 <!-- Aligner les colonnes de chaque tableau à chaque modification.
 Maximum de 134 caractères par ligne, espaces compris. -->
 
-Ce plan fixe les règles du moteur Rust sur la branche `makedebpkg-rs`.
-Le [plan historique](../../PLAN-BACKEND.md) reste disponible pour consulter
-le comportement du moteur Bash et les tests existants.
+État consolidé le 16 décembre 2026, après comparaison du code, des recettes
+et des validations disponibles. Ce fichier est le plan de référence du moteur
+Rust sur la branche `makedebpkg-rs`. Le [plan historique](../../PLAN-BACKEND.md)
+reste une référence pour le comportement des clients et du moteur Bash.
+
+## Lecture de l’avancement
+
+- Une case cochée dans une section d’implémentation signifie que le code existe
+  et dispose de contrôles automatisés ; elle ne vaut pas validation native de
+  tous les cas réels. Les décisions d’architecture sont indiquées en prose.
+- Les validations réalisées sont regroupées dans une section dédiée, avec leurs
+  limites. Les anciens nombres de tests par étape ne décrivent plus l’état actuel.
+- Les travaux ouverts sont regroupés à la fin, dans l’ordre prévu. Ne pas
+  réintroduire ailleurs une seconde liste contradictoire des mêmes tâches.
+- L’intégration aux clients et le traducteur pacscript sont des étapes futures.
+  Leur absence ne signifie pas que les backends debscript restent à écrire.
 
 ## Règles du moteur
 
-1. **Priorité aux `.debscript`.** Porter d’abord le parcours complet d’une
-   recette déclarative, de sa lecture à la vérification des paquets produits.
-   La compatibilité avec les `.pacscript` viendra ensuite.
-2. **Versions des paquets.** La version Debian de chaque binaire produit
-   par une recette `.debscript` doit contenir le marqueur `debscript`.
-   Le marqueur `pacscript` est réservé aux recettes de ce format. Vérifier
-   le champ `Version` du paquet, y compris pour chaque sortie d’une recette
-   scindée. Le format retenu est `VERSION_AMONT-debscriptREVISION`.
-3. **Dépendances minimales.** Limiter les dépendances nécessaires pour
-   exécuter le moteur et celles des paquets produits. Conserver toutes les
-   dépendances indispensables au fonctionnement de chaque binaire.
-4. **Guide des recettes.** [sample.debscript](../../../recipes/sample.debscript) est
-   la référence commune pour le développement du moteur et les mainteneurs
-   de pacscripts qui portent leurs recettes. Toute évolution du format doit
-   mettre à jour le modèle et les tests de validation correspondants.
-5. **Implémentation en Rust.** Aucun ajout de code ni de dépendance Python
-   au backend.
-6. **Langue du code.** Écrire le code, les identifiants, les commentaires et
-   les messages d’origine en anglais. Les messages destinés à l’utilisateur
-   passent par les catalogues de traduction. Prévoir le français avec
-   sélection automatique selon la locale et repli sur l’anglais.
-
-## Outils natifs retenus
-
-Le moteur Rust pilote les outils natifs Debian et génère les fichiers de
-packaging nécessaires aux recettes `.debscript`.
-
-- Sur l’hôte, `mmdebstrap` prépare le chroot de la suite et de
-  l’architecture ciblées.
-- Dans le chroot, APT résout et installe les dépendances de construction.
-  `dpkg-buildpackage` et `debhelper` réalisent la construction et le
-  packaging, avec les outils propres au système choisi dans la recette.
-- Les outils de construction sont des dépendances de l’environnement de
-  build. Ils ne deviennent des dépendances des paquets produits que si
-  leur fonctionnement une fois installés l’exige.
-- Rust gère la validation, les sessions partagées, les appels aux commandes,
-  les erreurs et la publication des résultats. Les commandes sont lancées
-  avec des arguments séparés et leur code de sortie est contrôlé.
-
-Les crates retenues sont `serde`, `toml`, `serde_json`, `rust-i18n`,
-`tempfile`, `sha2`, `rustix` et `signal-hook`. Git et curl natifs assurent
-l’acquisition. Les versions résolues sont enregistrées dans `Cargo.lock`.
-
-## Fonctionnement retenu
-
-Les décisions suivantes encadrent le portage. Le premier parcours complet
-concerne Git et Makefile ; les autres backends sont encore à raccorder.
-
-### Entrées et responsabilités
-
-Debstall assure la recherche, la sélection des paquets et leur installation
-sur l’hôte. Le moteur reçoit les recettes locales à construire, les sorties
-binaires demandées, la suite cible, l’architecture et le dossier de sortie.
-Il retourne les chemins des paquets produits et un état de réussite ou d’échec.
-La construction directe accepte `--output-dir` et `--print0`. La sortie
-standard contient uniquement les chemins absolus des paquets publiés,
-séparés par NUL avec `--print0`. Les diagnostics passent sur stderr.
-La sélection d’un sous-ensemble des binaires d’une recette reste à ajouter.
-
-La commande accepte directement un ou plusieurs chemins de fichiers
-`.debscript`. Tous les fichiers transmis participent à une même session
-de construction. Les recettes compatibles partagent le chroot et les
-téléchargements pour éviter de les répéter à chaque recette.
-
-Une recette peut produire plusieurs paquets. Le moteur distingue les
-paquets à construire, ceux nécessaires aux autres constructions et ceux
-que Debstall devra proposer à l’installation.
-
-### Déroulement d’une demande
-
-1. **Lire et valider les recettes.** Interpréter les champs du modèle sans
-   exécuter le debscript. Vérifier les types, les combinaisons de champs,
-   les chemins et les sorties demandées. Signaler les erreurs avec le nom
-   de la recette et du champ concerné.
-2. **Préparer le programme de construction.** Déterminer les sources,
-   les systèmes de construction, les dépendances entre recettes et les
-   groupes compatibles pour partager un chroot. Détecter les cycles entre
-   recettes avant de lancer les constructions.
-3. **Créer les environnements.** Préparer avec mmdebstrap un chroot par
-   groupe compatible. Au minimum, distinguer la suite, l’architecture et
-   la configuration des dépôts, dont les Backports. Conserver ce chroot
-   pour les constructions successives du groupe.
-4. **Récupérer les sources.** Télécharger le paquet source Debian et ses
-   composants, ou récupérer la référence Git. Enregistrer la version source
-   exacte ou le commit résolu et vérifier les contrôles d’intégrité
-   disponibles. Préparer un dossier de travail propre à chaque recette,
-   puis appliquer ses patches.
-5. **Préparer le packaging et les dépendances.** Pour un paquet source
-   Debian, conserver son packaging et définir les adaptations nécessaires
-   à la recette. Pour des sources Git, générer le packaging Debian depuis
-   le debscript et le système de construction. Faire résoudre par APT les
-   dépendances déclarées et celles nécessaires au backend.
-6. **Construire et tester.** Exécuter les outils de construction dans le
-   chroot avec un utilisateur sans privilèges. Compiler, lancer les tests
-   prévus et installer les fichiers dans un dossier de préparation du
-   paquet. Chaque recette possède ses dossiers et ses journaux.
-7. **Produire et contrôler les paquets.** Utiliser les outils Debian pour
-   générer les dépendances détectables et fabriquer les `.deb`. Vérifier
-   les noms, versions avec marqueur `debscript`, architectures et sorties
-   attendues. Respecter les métadonnées propres à chaque paquet scindé.
-8. **Rendre les résultats disponibles.** Mettre les paquets nécessaires
-   aux constructions suivantes à disposition d’APT dans le chroot partagé.
-   Publier les résultats vérifiés dans le dossier de sortie et retourner
-   leurs chemins à Debstall.
-9. **Terminer la session.** Libérer les processus, montages et verrous.
-   Conserver les journaux permettant d’identifier la recette, l’étape et
-   la commande ayant échoué.
-
-### Partage du chroot et des téléchargements
-
-Chaque appel du moteur crée un nouveau chroot par groupe de recettes
-compatibles. Toutes les recettes du groupe, y compris les pacscripts lors
-de leur prise en charge, sont construites successivement dans ce même
-chroot. Il n’est ni recréé ni remis à zéro entre les recettes. Le cache
-de paquets APT est partagé pendant toute la demande. Les dépendances déjà téléchargées sont
-réutilisées. Les dossiers de sources, de préparation des paquets et de
-sortie restent propres à chaque recette.
-
-Le partage ne doit pas masquer une dépendance manquante grâce aux outils
-installés pour une recette précédente. La stratégie de vérification des dépendances déclarées reste à choisir,
-sans remettre le chroot à zéro entre les constructions.
-
-### Conservation et fraîcheur des caches
-
-Les caches sont conservés entre les commandes. Leur durée de validité par
-défaut est de 24 heures. Ce délai borne la réutilisation des informations
-qui peuvent changer, sans garantir une mise à jour immédiate de l’amont.
-
-- Après expiration, rafraîchir les index APT et vérifier les références
-  Git mobiles avant de résoudre les versions et les dépendances.
-- Compter le délai depuis le dernier rafraîchissement réussi. Une lecture
-  du cache ne prolonge pas sa validité.
-- Réutiliser les fichiers correspondant à une version ou un contenu précis
-  si leur intégrité correspond aux informations attendues. Un paquet APT,
-  une archive ou une crate vérifiés peuvent ainsi éviter un téléchargement
-  même après le rafraîchissement des métadonnées.
-- Si le rafraîchissement échoue, signaler l’échec sans considérer le cache
-  expiré comme à jour. Le fonctionnement hors ligne reste à définir.
-
-La suppression physique des fichiers anciens est distincte de la validité
-des métadonnées. Sa politique reste à définir, ainsi que les options pour
-modifier le délai, forcer un rafraîchissement ou vider les caches.
-Le chroot est supprimé à la fin de l’appel. L’appel suivant en crée un
-nouveau en réutilisant les caches conservés selon leur validité.
-
-### Points restant à définir
-
-- Définir le comportement de `buildsystem = "auto"` et les paramètres
-  nécessaires à Makefile, dont la prise en charge de `DESTDIR`.
-- Préciser les adaptations autorisées au packaging Debian existant et
-  la répartition des fichiers entre plusieurs paquets générés depuis Git.
-- Définir la politique réseau pendant la compilation et les tests,
-  notamment pour préparer les dépendances Cargo avant un build hors ligne.
-- Définir la conservation durable des journaux, aujourd’hui envoyés sur stderr.
-- Renforcer l’isolation au-delà du chroot. Les constructions sont déjà exécutées
-  sous un UID distinct sans privilèges pour chaque recette.
-
-## Audit des recettes et décisions de fonctionnement
-
-Audit des fichiers locaux effectué le 15 décembre 2026. Les comportements
-ci-dessous ont été retenus à partir des cas existants. Leur présence dans
-une recette ne prouve pas leur prise en charge complète par le moteur Bash.
-
-### Cas concrets à couvrir
-
-- `mesa` reconstruit un paquet source de sid pour trixie, avec Backports,
-  patches et neuf sorties binaires demandées en amd64 et i386. La suite
-  des sources et la suite de construction sont deux informations distinctes.
-  Ses dépendances locales sont encore des pacscripts et devront être portées
-  pour permettre un parcours entièrement debscript.
-- `xboxctl` utilise un tag Git, Cargo, des dépendances de construction
-  versionnées, un patch et un fichier udev local. Il fournit un cas pour
-  la préparation des dépendances Cargo et la détection des dépendances runtime.
-- `it87-dkms` et `xonedo-dkms` utilisent une branche Git et ciblent plusieurs
-  suites avec `target = "all"`. Xonedo ajoute des firmwares et un fichier
-  modprobe. DKMS compile les modules sur la machine destinataire et reste
-  donc une dépendance d’exécution légitime du paquet produit.
-- `debstall` décrit deux paquets depuis un même tag Git, avec Makefile
-  et un `sourcedir` différent par paquet. Le parseur Bash actuel n’accepte
-  que `cargo` et `auto` pour `buildsystem`. Ce cas Makefile scindé reste
-  à implémenter. La recette contient aussi une contrainte de version avec
-  `pacstall1`, à réexaminer lors du changement de versionnement.
-
-Les recettes de référence sont dans [recipes/packages](../../../recipes/packages/).
-
-### Valeurs par défaut retenues
-
-- `source` et le mode de récupération déterminent les champs requis.
-  Une source Debian nommée exige `from`. Un `.dsc` identifie directement
-  le paquet source. Une source Git utilise une branche ou un tag exclusifs.
-- `target` décrit l’environnement de construction. `target = "all"`
-  signifie que la recette ne fixe pas une suite particulière. Il ne faut
-  pas confondre ce champ avec `arch = ["all"]`, qui décrit un paquet
-  indépendant de l’architecture.
-- Une option de commande précise une valeur absente ou sélectionne une
-  valeur autorisée par la recette. En cas de contradiction, expliquer
-  le conflit avant la construction. Le mécanisme de dérogation reste ouvert.
-- En l’absence de cible, prendre la configuration du moteur, puis la suite
-  Debian de l’hôte si elle est identifiable. Sinon demander une cible.
-  En l’absence d’architecture, utiliser l’architecture Debian native.
-- Une liste d’architectures dans une recette décrit les cibles possibles.
-  Le build multiarchitecture est explicite et crée un groupe par cible.
-- `sourcedir` vaut `.` si absent. Les listes de patches, de fichiers et
-  de dépendances supplémentaires sont vides si absentes. Une liste absente
-  ne supprime pas les dépendances du packaging Debian amont.
-- Les Backports ne sont activés dans le chroot que si la recette ou une
-  option explicite les demande. Les dépôts de l’hôte ne sont pas copiés
-  implicitement dans l’environnement de construction.
-- Pour des sources Git, `auto` identifie un système pris en charge. Si
-  plusieurs systèmes sont plausibles, demander un choix explicite plutôt
-  que lancer une construction ambiguë. La liste des détections reste à fixer.
-
-Ces règles sont validées comme base de fonctionnement et restent évolutives.
-Leur implémentation doit être vérifiée sur les recettes de référence.
-
-### Conversion des recettes de dépôts
-
-La conversion des cinq recettes `-repo` en `.debscript` fait partie du
-périmètre du moteur déclaratif. Elle nécessite un mode de packaging dédié
-aux dépôts, sans exécution de fonctions Bash de recette.
-
-- `brave-repo` déclare une suite stable, une clé et un paquet proposé.
-- `vscodium-repo` propose deux paquets et plusieurs architectures.
-- `debian-backports-repo` configure trixie-backports sans liste de logiciels.
-- `debian-fastforward-repo` déclare quatre suites et quatre composants,
-  avec un fichier de préférences de priorité 100 et des conffiles.
-- `nvidia-repo` sélectionne une URL et une clé différentes pour Debian 12
-  et Debian 13. Il utilise un dépôt à chemin exact, sans composants,
-  et déclare des conflits et un remplacement de paquet.
-
-Le modèle actuel ne décrit pas les champs de dépôt. Définir leur syntaxe
-avant conversion, en couvrant les URL, suites, composants, architectures
-APT, clés, empreintes ou sommes attendues, préférences et paquets proposés.
-Les variantes par suite doivent remplacer le `case` Bash de NVIDIA.
-Distinguer les architectures autorisées par le dépôt de l’architecture
-éventuellement `all` du paquet qui ne contient que sa configuration.
-La liste des paquets proposés sert à l’interface de sélection et ne devient
-pas une liste de dépendances du paquet `-repo`.
-
-### Responsabilités pour l’activation des dépôts
-
-1. Le moteur fabrique le paquet `-repo` avec sa clé, son fichier deb822
-   `.sources`, ses préférences éventuelles et les métadonnées destinées
-   à Debstall. Construire ce paquet ne modifie aucun dépôt sur l’hôte.
-2. Avant l’installation des paquets demandés, Debstall vérifie les dépôts
-   nécessaires sur l’hôte. Si un dépôt requis est absent ou désactivé,
-   Debstall annonce le besoin de son activation et l’intègre à la
-   transaction présentée à l’utilisateur. Le moteur fournit les informations
-   nécessaires pour identifier ce besoin, y compris pour les dépendances
-   d’exécution des paquets construits. Un dépôt utilisé uniquement pour
-   construire ne déclenche pas une activation sur l’hôte.
-
-   Debstall peut consulter le dépôt dans un espace APT temporaire pour
-   présenter les versions et préparer la transaction. Ce mécanisme existe
-   déjà dans `apps/debstall/scripts/apt-repo.sh`.
-3. L’installation demandée du paquet `-repo` par Debstall ou APT place
-   la configuration dans les chemins système et rend le dépôt utilisable
-   par APT. Debstall présente cette conséquence avant la transaction et
-   assure le rafraîchissement nécessaire pour ses opérations suivantes.
-   Le paquet de configuration n’exécute pas de transaction APT imbriquée.
-4. Un dépôt tiers nécessaire à une construction est déclaré pour le chroot.
-   Son usage dans le chroot n’active pas ce dépôt sur l’hôte. Sa configuration
-   fait partie des critères de partage du chroot entre recettes.
-5. La désactivation d’un dépôt et le retrait des logiciels qui en proviennent
-   sont deux opérations distinctes. Définir dans Debstall le traitement des
-   conffiles conservés par `remove`, la désactivation explicite et la purge.
-
-Chaque source utilise une clé limitée au dépôt par `Signed-By`. Conserver
-la préférence 100 de Fast Forward. Les Backports ont normalement cette
-priorité via leurs métadonnées APT. Évaluer les autres priorités dépôt par
-dépôt et présenter l’effet de leur activation sur les versions candidates.
-La priorité 100 ne constitue pas un blocage absolu des installations.
-
-Références des règles APT utilisées
-
-- [Configuration des sources et Signed-By](https://manpages.debian.org/trixie/apt/sources.list.5.en.html)
-- [Préférences et priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.html)
-
-### Ordre de travail retenu
-
-- [x] Valider les valeurs par défaut et la distinction source/cible/architecture.
-- [ ] Définir le mode dépôt dans le format debscript, puis compléter le modèle.
-- [ ] Porter Backports et Fast Forward, puis Brave, VSCodium et NVIDIA.
-- [ ] Utiliser les paquets de configuration comme tests de packaging.
-- [ ] Couvrir Makefile simple, Makefile scindé, Cargo et DKMS.
-- [ ] Porter les dépendances locales de Mesa, puis valider son programme
-  de construction sans imposer une compilation complète de Mesa.
-
-## Choix à évaluer
-
-- Définir les outils ajoutés automatiquement par le moteur et ceux que
-  le mainteneur doit déclarer dans `makedepends`. Déterminer leur traduction
-  en `Build-Depends` et la base minimale nécessaire sur l’hôte.
-- Vérifier que les outils de construction ne se retrouvent dans `Depends`
-  que si le paquet installé en a réellement besoin. Évaluer la détection
-  des bibliothèques nécessaires avec `dpkg-shlibdeps`.
-- Définir comment intégrer `debscript` à la révision en conservant l’ordre
-  des mises à jour. Tester avec `dpkg --compare-versions` les versions Git,
-  les révisions Debian existantes et la transition depuis `-debstall1`.
-
-## Premières étapes
-
-- [x] Créer la branche et la structure de [makedebpkg-rs](./).
-- [x] Ajouter `makefile` aux choix de `buildsystem` dans le modèle.
-- [ ] Distinguer dans le guide les champs obligatoires, les valeurs par
-  défaut et les options propres à chaque système de construction.
-- [x] Porter la lecture typée et les premiers contrôles des `.debscript`
-  dans `debscript.rs`, avec `--validate` acceptant plusieurs fichiers.
-- [ ] Compléter la validation sémantique des dépendances, versions, références
-  Git, métadonnées et fichiers locaux avant de lancer les constructions.
-  Tester des recettes valides et des erreurs avec le nom du champ concerné.
-- [x] Construire une petite recette avec `buildsystem = "makefile"` dans
-  un chroot. Vérifier le répertoire de travail, la compilation et
-  l’installation dans un répertoire temporaire via `DESTDIR`.
-- [x] Contrôler la version, les dépendances et le contenu du premier `.deb`
-  avec `dpkg-deb` avant de généraliser aux autres systèmes de construction.
-
-## Avancement du moteur Rust
-
-- [x] Lire les cinq familles de debscripts existantes avec des types Rust.
-- [x] Ajouter les contrôles de cibles, révisions et premières règles de version,
-  métadonnées sur une ligne, architectures génériques et binaires Cargo.
-- [x] Préparer les groupes via `--plan`, selon suite, architecture et Backports.
-- [x] Refuser les conflits entre options et recettes, les recettes répétées
-  et les sorties binaires concurrentes dans un même environnement.
-- [x] Tester les erreurs et groupes compatibles sans réseau ni chroot.
-- [ ] Compléter la grammaire des relations de dépendances et des versions,
-  les références Git et la résolution sûre des fichiers locaux.
-- [x] Charger la configuration utilisateur du moteur selon XDG, ou via
-  `--config`, et définir la priorité des options et valeurs par défaut.
-- [x] Résoudre les dépendances locales `.debscript`, ordonner le graphe et
-  refuser les cycles avant tout bootstrap.
-- [ ] Ajouter les dépôts tiers aux critères de regroupement.
-- [x] Exécuter le plan Git Makefile avec mmdebstrap, APT et dpkg-buildpackage.
-- [ ] Étendre l’exécution aux backends Debian source, Cargo et DKMS.
-
-Le mode `--plan` respecte l’ordre d’entrée sauf lorsqu’un prérequis doit
-être construit avant son consommateur. Les prérequis historiques pacscript
-restent signalés sans exécution ; la construction directe les refuse.
-`--plan` ne crée aucun chroot et ne télécharge rien.
-
-## Langue et traduction
-
-- [x] Passer les messages du moteur aux catalogues anglais et français.
-- [x] Intégrer `rust-i18n` 3.1 avec les traductions embarquées dans le binaire,
-  sans gettext ni service de traduction à l’exécution. La branche 4.2 a été
-  écartée pour préserver Rust 1.85, car une dépendance exige Rust 1.89.
-- [x] Sélectionner la langue selon la première valeur non vide de `LC_ALL`,
-  `LC_MESSAGES`, puis `LANG`. Les variantes françaises utilisent `fr`,
-  les autres locales utilisent `en`, notamment `C` et `POSIX`.
-- [x] Tester les deux langues, la priorité des locales et la cohérence des
-  clés et paramètres entre les catalogues.
-
-Les traductions françaises sont fournies dans `locales/fr.toml`. Leur
-sélection est automatique. L’ajout d’un message exige sa version anglaise
-et sa traduction française. Les diagnostics provenant des bibliothèques,
-du système et des outils externes peuvent garder leur langue d’origine.
-
-### Relations de dépendances et fichiers locaux
-
-- [x] Lire les relations compactes et Debian, avec alternatives, opérateurs
-  et qualifications d’architecture. Produire leur forme Debian normalisée.
-- [x] Vérifier les règles propres aux champs de relations, notamment
-  l’égalité pour `provides`, ainsi que les dépendances des paquets scindés.
-- [x] Vérifier la syntaxe des versions, avec epoch et révision Debian.
-- [x] Résoudre les patches, fichiers locaux, prérequis historiques et `.dsc`
-  locaux dans le dossier de recette. Refuser les fichiers absents,
-  les dossiers et les liens résolus à l’extérieur de ce dossier.
-- [x] Intégrer ces contrôles locaux dans `--validate` et `--plan`.
-- [x] Vérifier les cinq recettes réelles et ajouter des tests de relations,
-  fichiers manquants, chemins et liens symboliques.
-
-Ces contrôles n’exécutent pas les prérequis pacscript et ne téléchargent
-aucune source. La copie devra refaire les contrôles pour éviter le
-remplacement d’un fichier entre inspection et utilisation. La vérification
-des composants et sommes des `.dsc` reste à implémenter.
-
-La grammaire des relations des recettes couvre les exemples du modèle.
-Les listes de restrictions d’architecture et les profils de build restent
-hors de cette grammaire initiale. Les expressions du packaging Debian amont
-seront traitées par les outils Debian. La résolution APT, la comparaison des
-versions et la disponibilité des paquets ne sont pas encore implémentées.
-
-### Configuration et validité des caches
-
-- [x] Charger un fichier TOML utilisateur dans le répertoire XDG de
-  configuration, avec repli sur `$HOME/.config`, ou un fichier `--config`.
-- [x] Valider les champs et conserver les options explicites prioritaires,
-  avec contrôle de compatibilité des cibles fixées par les recettes.
-- [x] Choisir le cache utilisateur selon XDG, avec repli sur `$HOME/.cache`,
-  et permettre `--cache-dir` et `--cache-ttl-hours`.
-- [x] Implémenter les dates de dernier rafraîchissement réussi, publiées
-  atomiquement. Expirer à 24 h par défaut sans renouvellement à la lecture.
-- [x] Traiter les dates futures ou invalides comme non fiables, permettre
-  une validité nulle et un rafraîchissement forcé via `--refresh`.
-- [x] Préserver la date précédente si une opération de rafraîchissement échoue.
-- [x] Afficher les réglages dans `--plan` sans créer de cache ni de chroot.
-- [x] Raccorder cette API de fraîcheur aux références Git via le module sources.
-- [ ] Raccorder cette API de fraîcheur aux index APT.
-- [ ] Définir les clés incluant tous les dépôts et paramètres de la cible,
-  les verrous entre processus et la publication des données téléchargées.
-- [ ] Vérifier l’intégrité des fichiers conservés avant réutilisation.
-
-Le cache conserve les objets Git, leurs références et les archives APT.
-La fraîcheur Git est raccordée ; les index APT sont encore rafraîchis à
-chaque bootstrap et leur conservation avec TTL reste à implémenter.
-
-### Vérification native des chroots
-
-- [x] Ajouter `--check-chroots`, mode explicite qui crée des environnements
-  Debian minimaux et ne construit aucune recette.
-- [x] Exécuter un seul processus mmdebstrap par groupe compatible en mode
-  `unshare`, avec les vérifications successives dans le même chroot.
-- [x] Utiliser le format `null` pour que mmdebstrap supprime son chroot
-  temporaire à la fin de chaque session et en recrée un à l’appel suivant.
-- [x] Synchroniser les archives APT conservées entre les sessions, avec
-  séparation par suite, architecture et activation des Backports.
-- [x] Sérialiser les écritures dans un même cache par `flock` natif.
-- [x] Propager les échecs des outils, sans exécuter les recettes ni modifier
-  les dépôts de l’hôte pendant ces vérifications.
-- [x] Vérifier le moteur sous Rust 1.85.1 dans un conteneur Debian temporaire.
-  Verrouiller `ignore` à 0.4.23 après incompatibilité constatée avec 0.4.30.
-- [x] Tester réellement deux sessions minimales successives avec deux
-  vérifications par session et conservation des archives APT.
-- [x] Raccorder les compilations Git Makefile aux opérations de la session.
-- [x] Ajouter la gestion des signaux, les annulations et les tests
-  d’interruption avant de considérer le cycle de vie complet.
-- [x] Vérifier le parcours complet avec un utilisateur non privilégié
-  et ses plages subuid/subgid, dans un conteneur temporaire avec namespaces
-  et projet monté en lecture seule.
-
-Ce mode rafraîchit les index à chaque bootstrap. Le cache des index avec
-validité de 24 h reste à raccorder. La conservation des archives après
-échec et les dépôts tiers restent à implémenter. Aucun gros build n’est
-nécessaire pour ces vérifications.
-
-Validation complémentaire effectuée avec un groupe de deux recettes,
-Backports activés et un chemin de cache contenant des espaces et une
-apostrophe. Le bootstrap, les deux vérifications et le nettoyage ont réussi.
-Les trois chroots minimaux testés n’ont construit aucune recette.
-
-### Acquisition des sources Git
-
-- [x] Ajouter une API native Git pour les branches, tags et HEAD, avec retour
-  du commit exact et de la référence source. Préserver les tags annotés.
-- [x] Mutualiser les objets par dépôt et suivre la fraîcheur séparément
-  pour chaque référence, avec la politique de 24 h et le forçage existants.
-- [x] Verrouiller le dépôt durant le rafraîchissement et la préparation.
-- [x] Préparer un checkout détaché et indépendant par recette, sans lien
-  vers les objets du cache ni écrasement d’une destination existante.
-- [x] Refuser une publication concurrente sur la même destination et ne pas
-  renouveler les métadonnées après un fetch en échec.
-- [x] Ignorer les variables Git héritées, désactiver les hooks et les
-  récupérations implicites de sous-modules dans les commandes du moteur.
-- [x] Résoudre le sous-dossier source après checkout, avec contrôle des liens.
-- [x] Tester ces mécanismes sur de petits dépôts Git locaux, sans réseau.
-- [x] Raccorder l’acquisition au parcours de construction. Les sources et le
-  packaging sont préparés sur l’hôte sans exécuter les Makefiles ; seules les
-  commandes de construction s’exécutent dans le chroot, sans privilèges.
-- [x] Préparer les patches et fichiers locaux pour chaque checkout via la recette.
-- [ ] Définir la prise en charge des sous-modules, Git LFS et signatures de tags.
-
-L’API utilise `sha2` pour les identités de cache, `rustix` pour les verrous
-et la publication sans remplacement, et `tempfile` pour la préparation
-provisoire. Ces crates sont intégrées à la compilation. L’acquisition est
-exposée par la construction directe et ne s’exécute pas durant `--plan` ou
-`--check-chroots`. Les tests utilisent un transport local explicite, tandis
-que les recettes Git continuent à exiger HTTPS.
-
-Validation du module Git effectuée sous Rust 1.85.1 dans un conteneur Debian
-sans capacités supplémentaires, projet en lecture seule. La suite comprend
-56 tests automatisés réussis. Le test natif mmdebstrap, exécuté à l’étape
-précédente, reste exclu de la suite ordinaire. Le transport HTTPS devra
-également être vérifié lors du raccordement au worker de construction.
-
-### Préparation des recettes Git et patches
-
-- [x] Ajouter `GitSource::prepare_recipe` pour préparer ensemble la recette,
-  ses entrées locales et ses sources, sans compilation.
-- [x] Copier les entrées dans un dossier privé, en rouvrant les chemins
-  par des descripteurs de dossiers sans suivre des liens de remplacement.
-- [x] Enregistrer les empreintes SHA-256 des fichiers réellement copiés,
-  de la recette et le commit source dans un fichier de provenance versionné.
-- [x] Appliquer les patches dans l’ordre avec `git apply --index`, avec
-  vérification préalable et conservation des protections de chemins natives.
-- [x] Contrôler après patch les sous-dossiers de travail et les fichiers
-  issus du dépôt, y compris les définitions de paquets scindés.
-- [x] Publier l’ensemble par renommage sans remplacement seulement après
-  réussite. En cas d’échec, supprimer la préparation provisoire.
-- [x] Tester les patches successifs, les fichiers binaires, les échecs,
-  les tentatives de traversée et les liens vers l’extérieur.
-- [x] Raccorder ces dossiers préparés au worker et au packaging Makefile.
-- [ ] Ajouter l’acquisition et la préparation des sources Debian `.dsc`.
-
-Le dossier préparé contient `recipe.debscript`, `provenance.toml`, `inputs/`
-et `source/`. Les fichiers locaux sont copiés sans installation sur l’hôte.
-Les prérequis historiques sont copiés sans exécution ni résolution récursive.
-Les nouveaux champs `build_recipes` et `runtime_recipes` sont résolus par le plan.
-Le format interne de provenance reste évolutif. Le support d’écriture TOML
-est activé explicitement pour produire ces métadonnées.
-
-Validation de cette étape effectuée avec 63 tests réussis sous Rust 1.85.1,
-ainsi que Clippy sur la toolchain locale. La toolchain minimale est mise
-en cache isolément dans `/tmp/debstall-rs-rustup` pour éviter de répéter
-son téléchargement. La toolchain habituelle reste inchangée.
-
-### Premier backend Makefile
-
-- [x] Générer les métadonnées et règles Debian depuis une recette Git
-  Makefile, avec `debhelper-compat (= 13)` et `make` en dépendances de build.
-- [x] Utiliser les phases natives debhelper pour compiler, tester et installer
-  sous `DESTDIR`, avec préfixe `/usr`.
-- [x] Prendre en charge plusieurs paquets avec des dossiers source distincts,
-  des descriptions propres et des dépendances de paquet supplémentaires.
-- [x] Produire les versions `VERSION_AMONT-debscriptREVISION`, avec révision 1
-  par défaut. Utiliser un tag numérique ou une version Git si `pkgver` manque.
-- [x] Éviter les doublons de conffiles dans `/etc`, préserver les déclarations
-  explicites ailleurs et les permissions des fichiers locaux exécutables.
-- [x] Recontrôler l’intégrité des copies locales avant leur packaging.
-- [x] Enregistrer les modes d’origine dans la version 2 du format de provenance.
-- [x] Exécuter `dpkg-buildpackage` sans privilèges et contrôler les noms,
-  sources, versions et architectures des `.deb` déclarés et de debug.
-- [x] Construire réellement un programme C minuscule et un paquet de données
-  sous `nobody`, dans un conteneur Debian 13 sans capacités supplémentaires.
-- [x] Extraire les paquets et vérifier le binaire, ses dépendances et ses
-  conffiles. Corriger les avertissements de dépendances vides et de doublons.
-- [x] Raccorder ce backend au worker et à la commande de construction.
-- [x] Résoudre et installer les dépendances APT dans la session avant le build.
-- [ ] Définir les fichiers ajoutés et règles d’installation propres aux sorties
-  scindées qui partagent un même dossier source.
-- [ ] Définir la résolution de compatibilité debhelper pour d’autres niveaux.
-- [ ] Auditer les métadonnées de licence et ajouter les contrôles Lintian.
-
-Les API de génération et de build sont raccordées à la CLI pour Git Makefile.
-Les archives source ne sont pas générées à cette étape.
-Les comparaisons natives dpkg confirment qu’à version amont égale, le nouveau
-suffixe peut être inférieur aux anciens `debstall` et `pacstall`. Leur
-migration doit donc être traitée explicitement dans le parcours d’installation.
-
-Validation de cette étape effectuée avec 71 tests automatisés réussis sous
-Rust 1.85.1 et Clippy sur la toolchain locale. Le test natif supplémentaire
-sous Debian 13 a construit deux paquets déclarés et un paquet de debug,
-avec un seul job de compilation. Les dépendances du binaire ont été
-contrôlées, ainsi que l’absence de dépendance libc inutile dans le paquet
-de données. Le journal final ne contient aucun avertissement.
-Les journaux sont conservés dans `/tmp/debstall-rs-packaging.NRZrnZ6L`.
-Les conteneurs et images créés uniquement pour ce test ont été supprimés.
-
-### Releases Git et empreintes des sources
-
-- [x] Ajouter `release` et `sha256` au modèle sans supprimer les champs existants.
-- [x] Définir `release` comme sélecteur Git exclusif avec `tag` et `branch`.
-  Accepter un commit complet ou une version correspondant à un tag exact,
-  avec essai du préfixe `v` si nécessaire.
-- [x] Résoudre `latest` via la dernière release stable publiée de GitHub,
-  avec cache de 24 h et forçage. Conserver le tag et le commit réellement utilisés.
-- [x] Utiliser le tag résolu pour la version Debian si `pkgver` est absent.
-- [x] Exiger une empreinte de 64 chiffres hexadécimaux pour les références
-  Git avec tag, branche ou release fixe.
-- [x] Réserver `skip` à Git HEAD ou `release = "latest"`, sans tag ni branche,
-  conformément à la règle validée ensemble. Sur ces sélecteurs flottants,
-  l’absence d’empreinte reste actuellement équivalente à `skip`.
-- [x] Vérifier les sources Git avant les patches et refuser la publication
-  de la recette préparée en cas d’écart.
-- [x] Fournir `--git-sha256 DEPOT [COMMIT_OU_REF]` pour les mainteneurs.
-- [x] Couvrir les chemins, modes, fichiers suivis et cibles de liens dans
-  l’empreinte Git. Inclure les fichiers marqués `export-ignore`.
-- [x] Vérifier une empreinte fournie pour un `.dsc` local à son chargement.
-- [x] Enregistrer le SHA-256 source dans la version 3 de la provenance.
-- [x] Tester les releases, les commits complets, le cache et le forçage,
-  les empreintes incorrectes et un parcours GitHub/HTTPS réel sans compilation.
-- [ ] Ajouter les adaptateurs de releases pour les autres hébergeurs Git.
-- [ ] Raccorder la vérification aux téléchargements Debian distants et aux
-  sommes de leurs composants lors de l’implémentation de ce backend.
-- [ ] Migrer les recettes Git existantes avec leurs empreintes au moment
-  du passage au moteur Rust. Le moteur Bash historique reste inchangé.
-
-Le calcul Git porte sur un encodage versionné du contenu commité avant
-patches. La commande dédiée calcule la valeur à placer dans le champ.
-Les dates de commit et les modifications locales non commitées sont exclues.
-Les sous-modules ne sont pas téléchargés, seuls leurs identifiants sont
-pris en compte. Les sélecteurs fixes fonctionnent avec Git natif, tandis
-que `latest` cible actuellement les dépôts GitHub publics.
-
-Le code des releases et celui des empreintes sont séparés dans `releases.rs`
-et `checksums.rs`. Le modèle conserve son format de liste des valeurs
-possibles, sans commentaires ajoutés. La lecture JSON des releases utilise
-la crate `serde_json`.
-
-Validation effectuée avec 82 tests ordinaires réussis sous Rust 1.85.1,
-ainsi que Clippy sur la toolchain locale. Un test supplémentaire a résolu
-la release GitHub de Xboxctl, récupéré ses sources par HTTPS et calculé
-leur empreinte sous Rust 1.85.1, sans aucune compilation du projet récupéré.
-Les journaux sont conservés dans `/tmp/debstall-release-msrv.log` et
-`/tmp/debstall-release-https-msrv.log`.
-
-### Parcours complet Git Makefile : étapes 1, 2 et 3
+1. **Priorité aux `.debscript`.** Stabiliser d’abord le parcours déclaratif
+   complet, de la lecture aux paquets vérifiés. Le traducteur pacscript vient
+   ensuite et réutilisera ce même moteur.
+2. **Versions des paquets.** Toute construction debscript porte le marqueur
+   `debscript` : `VERSION_AMONT-debscriptREVISION` pour les paquets Git et de
+   dépôt, `VERSION_DEBIAN+debscriptREVISION` pour les sources Debian existantes.
+   Conserver l’origine pacscript et son marqueur lors de sa future traduction.
+3. **Dépendances minimales.** Limiter les dépendances d’exécution du moteur et
+   des paquets. Utiliser les outils Debian natifs en dépendances de construction
+   quand ils réalisent correctement le travail. Conserver toute dépendance
+   réellement indispensable à l’utilisation du paquet, dont DKMS si nécessaire.
+4. **Guide des recettes.** [sample.debscript](../../../recipes/sample.debscript)
+   est la référence commune du moteur et des mainteneurs. Il présente des valeurs
+   possibles et ne constitue pas une recette exécutable. Préserver les champs
+   sans rapport avec une modification et ne pas ajouter de commentaires au sample.
+5. **Rust et outils natifs.** Aucun ajout de code ni de dépendance Python au
+   backend. Ne pas réimplémenter sans nécessité le travail d’APT ou de dpkg.
+6. **Langue.** Code, identifiants, commentaires et messages d’origine en anglais.
+   Messages utilisateur dans les catalogues anglais et français, avec sélection
+   automatique de la locale et repli anglais. Aucun service de traduction requis.
+7. **Périmètre.** Modifier `apps/makedebpkg-rs` et les recettes utiles à sa
+   validation. Debstall, makedebpkg Bash et leurs catalogues servent de références
+   en lecture. Leur raccordement est une étape séparée.
+8. **Tenue du plan.** Après chaque évolution, actualiser la capacité concernée,
+   les preuves disponibles et le travail restant. Aligner chaque tableau et
+   respecter sa largeur maximale de 134 caractères par ligne, espaces compris.
+
+## Outils et structure retenus
+
+Le moteur Rust valide les recettes, prépare les groupes et les entrées, pilote
+les commandes natives, gère les erreurs et publie les résultats.
+
+- Sur l’hôte : Git, curl selon le téléchargement, mmdebstrap, unshare, chroot,
+  clés d’archive Debian et outils de correspondance des UID/GID si nécessaires.
+- Dans le chroot : APT, dpkg-source, dpkg-buildpackage, dpkg-deb, debhelper et
+  outils du backend. Lintian est installé dans la cible si explicitement demandé.
+- Crates : `serde`, `toml`, `serde_json`, `rust-i18n`, `tempfile`, `sha2`,
+  `rustix` et `signal-hook`. Les versions résolues sont dans `Cargo.lock`.
+- Édition Rust 2024, version minimale déclarée 1.85. `ignore` reste verrouillé
+  à 0.4.23 pour éviter une incompatibilité constatée avec une version ultérieure.
+- Modules à noms explicites dans `src/`, adaptateurs natifs dans `src/build/`.
+  `maintscripts.rs` gère les fichiers de maintenance, `metadata.rs` les interfaces
+  de données, `sources_debian.rs` l’acquisition et l’adaptation des sources Debian.
+
+Le verrou de session utilise `flock` via `rustix` et reste détenu par Rust.
+L’exécutable externe `flock` n’est pas requis par ce parcours ; certains tests
+natifs l’utilisent encore pour vérifier la libération du verrou.
+
+## Contrat et déroulement d’un appel
+
+### Responsabilités et sorties
+
+Debstall assure la recherche, la sélection et l’installation sur l’hôte. Le
+moteur construit des recettes locales pour une suite et des architectures
+concrètes, puis retourne les chemins des paquets produits ou un échec.
 
 - [x] Construire directement avec `makedebpkg-rs RECETTE1 RECETTE2`.
-- [x] Préparer les sources et le packaging sans exécuter les Makefiles sur
-  l’hôte ; refuser une recette modifiée depuis la planification.
-- [x] Piloter le groupe dans un seul processus mmdebstrap, avec APT et les
-  commandes Debian exécutés dans le chroot cible.
-- [x] Garder le worker de contrôle Rust à l’extérieur du chroot pour éviter
-  de dépendre de sa libc et de son chargeur ELF. La compilation utilise
-  les outils du chroot et un UID distinct sans privilèges par recette.
-- [x] Transférer l’exécutable de contrôle et son manifeste par les hooks
-  de copie de mmdebstrap, sans ouvrir les dossiers privés de l’utilisateur.
-- [x] Ajouter `build_recipes` et `runtime_recipes` au modèle et au guide.
-  Résoudre les chemins relatifs contenus dans l’arbre de la recette,
-  ordonner les prérequis, mutualiser les doublons et refuser les cycles.
-- [x] Exiger la même suite, architecture et politique Backports pour les
-  prérequis locaux ; refuser une dépendance répartie entre groupes.
-- [x] Installer les binaires des prérequis par APT avant leur consommateur.
-  Ajouter leurs noms à `Build-Depends` pour `build_recipes`, ou à `Depends`
-  pour `runtime_recipes`. Les contraintes de version restent exprimables
-  dans `makedepends` et `depends`.
-- [x] Arrêter l’appel au premier échec sans publier de résultat partiel.
-- [x] Transmettre SIGINT et SIGTERM aux groupes de processus natifs, attendre
-  leur terminaison et laisser mmdebstrap nettoyer son environnement.
-- [x] Isoler chaque build dans un espace de noms PID dont la terminaison
-  arrête ses descendants, sans toucher aux autres sessions. Copier les
-  artefacts via des descripteurs sans suivi de liens, puis contrôler leurs
-  métadonnées avec le dpkg-deb cible dans un dossier protégé.
-- [x] Vérifier les empreintes après extraction. Refuser les collisions de
-  noms avec contenus différents et dédupliquer les fichiers identiques.
-- [x] Publier tous les groupes en une opération de renommage sans remplacement
-  sous `--output-dir/build-.../`, avec manifeste et paquets de debug conservés.
-- [x] Retourner les chemins absolus des paquets déclarés, prérequis compris,
-  en sortie standard. `--print0` utilise NUL ; les paquets de debug restent
-  dans le dossier publié et le manifeste, sans être proposés à l’installation.
-- [x] Envoyer les diagnostics et sorties des outils sur stderr pour garder
-  le résultat machine exploitable par Debstall.
-- [ ] Ajouter la sélection des binaires demandés et les journaux persistants.
-- [ ] Auditer les dépendances masquées par le partage du chroot, définir
-  la politique réseau et renforcer l’isolation des sources construites.
+- [x] Accepter `--output-dir` et publier dans un nouveau dossier `build-.../`.
+- [x] Réserver stdout aux chemins absolus des paquets déclarés en mode build ;
+  utiliser NUL avec `--print0`. Envoyer diagnostics et sorties natives sur stderr.
+- [x] Conserver les paquets de debug et le manifeste dans le dossier publié,
+  sans retourner leurs chemins comme propositions d’installation.
+- [x] Fournir `--metadata`, `--shell-metadata` et `--candidate-row`, sans exécuter
+  les debscripts. La sortie shell contient des données correctement échappées.
 
-Les prérequis `.pacscript` historiques sont refusés à la construction,
-sans tentative d’exécution. Les backends Debian `.dsc`, Cargo, DKMS et les
-recettes de dépôts restent à implémenter. Les archives APT sont conservées
-après succès ; leur récupération après échec et le TTL des index restent ouverts.
+La sélection CLI d’un sous-ensemble des sorties déclarées reste à ajouter.
+Les sources Debian peuvent déjà déclarer les binaires retenus dans `pkgname` :
+les autres sorties amont nécessaires sont construites mais non publiées.
 
-Validation : 87 tests ordinaires réussis sous Rust 1.85.1, formatage et
-Clippy sans avertissements. Le test natif Debian 13 est lancé par un
-utilisateur non privilégié disposant de 65 536 subuid/subgid. Il vérifie
-deux petites recettes dans le même chroot, leur ordre et l’installation
-du prérequis, puis un second appel CLI avec sortie NUL et environnement
-neuf. Un échec volontaire conserve les publications précédentes sans
-en ajouter. Une interruption SIGTERM réelle vérifie ensuite la suppression
-du chroot et la libération du verrou de cache. Aucun gros build n’est lancé.
+### Ordre des opérations
 
-Les journaux sont conservés dans `/tmp/debstall-engine-msrv.log`,
-`/tmp/debstall-engine-builder.log` et `/tmp/debstall-engine-native-v4.log`.
-Les conteneurs et images créés uniquement pour ces vérifications sont supprimés.
+1. Lire et valider les recettes, cibles, chemins et relations de dépendances.
+2. Résoudre les prérequis locaux, détecter les cycles et former les groupes.
+3. Préparer les entrées privées et les sources Git sans exécuter le build
+   sur l’hôte. Refuser une recette modifiée depuis sa planification.
+4. Créer un chroot neuf par groupe compatible avec mmdebstrap.
+5. Acquérir les sources Debian dans la session, préparer le packaging et faire
+   résoudre les dépendances par APT dans la cible.
+6. Construire, tester et préparer chaque paquet sans privilèges, successivement
+   dans le même chroot. Installer les prérequis avant leur consommateur.
+7. Contrôler et mettre les artefacts à l’abri des processus de construction.
+8. Publier l’appel entier seulement après réussite de tous les groupes.
+9. Laisser mmdebstrap nettoyer les racines et libérer les processus et verrous.
+   Conserver les caches récupérables et les journaux privés.
+
+### Partage du chroot
+
+Un appel crée un nouveau chroot par groupe compatible. Le groupe distingue
+suite, architecture concrète, Backports et dépôts requis. Les recettes du groupe
+se succèdent sans remise à zéro ; elles gardent leurs propres dossiers et UID.
+
+`makedebpkg recette1 recette2` utilise le même environnement si les recettes
+sont compatibles. Deux commandes successives créent deux environnements neufs,
+tout en réutilisant les téléchargements conservés. Une construction pour amd64
+et i386 forme deux groupes. Le support noyau ou binfmt approprié reste nécessaire.
+
+Le worker de contrôle Rust s’exécute hors de la racine du chroot et appelle
+ses outils par chroot : il ne dépend pas de la libc de la cible. Son exécutable
+et son manifeste sont transférés par les hooks mmdebstrap. Chaque build possède
+un UID sans privilèges et un espace de noms PID pour arrêter ses descendants.
+
+## Capacités implémentées
+
+### Schéma, validation et configuration
+
+- [x] Lecture TOML typée, rejet des champs inconnus et diagnostics par recette
+  et champ. `--validate` accepte plusieurs fichiers et continue après une erreur.
+- [x] Contrôles des noms, versions, révisions, architectures, références Git,
+  modes source/cible, descriptions et combinaisons incompatibles de champs.
+- [x] `pkgdesc` global et par paquet, avec description courte non vide et
+  paragraphes longs. Préserver les paragraphes dans les contrôles Debian générés.
+- [x] Relations compactes ou Debian, alternatives, opérateurs et qualifications
+  d’architecture ; normalisation et règles propres à `provides` notamment.
+- [x] Résolution des fichiers dans l’arbre de la recette ; rejet des absences,
+  dossiers et liens résolus à l’extérieur. Copies privées via descripteurs
+  sans suivre des liens de remplacement, avec SHA256 et modes conservés.
+- [x] Configuration TOML XDG, repli sur `$HOME/.config`, ou `--config` explicite.
+  Options CLI prioritaires et rejet des contradictions avec les recettes.
+- [x] Locale selon `LC_ALL`, `LC_MESSAGES`, puis `LANG` ; français pour les
+  locales françaises, anglais pour les autres, dont `C` et `POSIX`.
+- [x] Déclarer les catalogues comme entrées de compilation pour que Cargo
+  reconstruise les traductions embarquées après leur modification.
+
+`target = "all"` ne fixe pas de suite ; `arch = ["all"]` décrit un paquet
+indépendant de l’architecture. La cible provient des options, de la configuration
+ou de l’hôte Debian identifiable. Une architecture absente utilise la native.
+Le multiarchitecture est explicite. `sourcedir` vaut `.` si absent.
+
+Les restrictions d’architecture et profils de build des relations ajoutées par
+la recette ne sont pas encore pris en charge. Les relations du packaging amont
+restent du ressort des outils Debian. La résolution des paquets APT a lieu
+pendant la construction, pas pendant `--validate` ni `--plan`.
+
+### Prérequis locaux et dépôts
+
+- [x] `extramakedepends` : chemins relatifs des recettes nécessaires au build.
+- [x] `extradepends` : chemins relatifs des recettes nécessaires à l’exécution.
+- [x] Accepter les extensions `.debscript` et `.pacscript` dans ces deux listes.
+  Ne pas réintroduire des variables propres au format ou au type dépôt.
+- [x] Ordonner récursivement les debscripts, dédupliquer et refuser les cycles,
+  sorties concurrentes et prérequis incompatibles avant le bootstrap.
+- [x] Installer les binaires des prérequis par APT avant le consommateur.
+  Ajouter les noms de build à `Build-Depends` ; pour Git, ajouter les prérequis
+  d’exécution ordinaires à `Depends`. Préserver les relations natives des DSC.
+- [x] Détecter les dépôts par `type = "repository"`, indépendamment du nom du
+  fichier. Propager leur profil aux prérequis ordinaires liés pour partager
+  l’environnement, sans regrouper arbitrairement les demandes indépendantes.
+- [x] Activer les dépôts requis uniquement dans le chroot. Un dépôt de build
+  ne devient pas une dépendance ordinaire du paquet ni une activation sur l’hôte.
+- [x] Exporter les paquets des dépôts d’exécution avec les résultats et déclarer
+  leurs identifiants dans `X-Debstall-Required-Repositories`.
+
+Les références pacscript sont inspectées et copiées sans exécution ni lecture
+TOML. Leur construction comme prérequis reste refusée avant téléchargement.
+L’adaptateur autonome actuel ne permet pas de mélanger les deux formats.
+
+### Sources Git, releases et intégrité
+
+- [x] HTTPS, branches, tags annotés, HEAD et commit exact enregistré.
+- [x] `release` exclusif avec `tag` et `branch` : commit complet, version de
+  release avec tag exact puis préfixe `v`, ou `latest` stable publié sur GitHub.
+- [x] Cache d’objets par dépôt et fraîcheur par référence ; fetch verrouillé
+  et checkout détaché indépendant, sans objets partagés modifiables.
+- [x] Empreinte SHA256 obligatoire pour tag, branche ou release fixe. `skip`
+  permis uniquement pour HEAD ou `latest`, sans tag ni branche. Sur ces sources
+  mobiles, l’absence d’empreinte reste actuellement équivalente à `skip`.
+- [x] Vérifier le contenu commité avant patches : chemins, modes, blobs,
+  liens et fichiers `export-ignore`. Dates de commit et fichiers sales exclus.
+  Les gitlinks contribuent leur commit, sans acquisition récursive.
+- [x] Fournir `--git-sha256 DEPOT [REFERENCE]` et enregistrer le SHA256 source
+  et les entrées locales dans la provenance version 3.
+- [x] Appliquer les patches ordonnés avec `git apply --index`, puis recontrôler
+  les chemins. Publier la préparation par renommage sans remplacement.
+
+Seul GitHub dispose actuellement d’un adaptateur pour `latest`. Les sélecteurs
+fixes utilisent Git natif. Sous-modules récursifs, Git LFS et vérification des
+signatures de tags ne sont pas pris en charge.
+
+### Backends de construction
+
+- [x] **Git Makefile** : debhelper compat 13, make, phases natives, préfixe
+  `/usr`, `DESTDIR`, dossiers distincts pour les sorties scindées, fichiers
+  déclarés, conffiles et dépendances de bibliothèques détectées nativement.
+- [x] **Git Cargo** : Cargo.toml et verrou exigés, acquisition préalable des
+  dépendances sans privilèges, build/test/install `--release` ou `--frozen`
+  selon la commande, installation des binaires sans suivi Cargo, `CI_VERSION`.
+  Une seule sortie binaire est prise en charge actuellement.
+- [x] **Git DKMS** : paquet `Architecture: all`, `dh-sequence-dkms`, dépendance
+  DKMS, configuration et version du module, sources et fichiers déclarés.
+  Aucun module compilé ou installé sur l’hôte ; une sortie par recette.
+- [x] **Auto** : détecter Makefile ou Cargo uniquement sans ambiguïté.
+- [x] **Sources Debian** : sources nommées via les index signés de leur suite,
+  `.dsc` local ou HTTPS, SHA256 et taille de tous les composants avant extraction
+  sans privilèges. Empreinte exigée pour un descripteur HTTPS direct.
+- [x] Préserver le packaging Debian et ses dépendances, appliquer les adaptations
+  déclarées et le suffixe `+debscriptREVISION`, respecter les architectures par
+  binaire et contrôler toutes les sorties avant de filtrer celles à publier.
+- [x] **Dépôts** : fabriquer un paquet de configuration sans fonction Bash de
+  recette, avec clé vérifiée, deb822, préférences et métadonnées de découverte.
+
+Les archives de paquet source ne sont pas produites. Les niveaux de compatibilité
+debhelper autres que 13 et les sorties Git scindées partageant un dossier source
+restent à définir. Aucun backend CMake ou Autoconf n’est encore implémenté.
+
+### Réglages des phases Git
+
+La section `[overrides]` suit `backup` dans le sample et contient cinq champs :
+
+- [x] `prepare` : commandes shell, sans privilèges, dans `sourcedir`, avant la
+  configuration. Aucune exécution à la lecture ni à la génération sur l’hôte.
+- [x] `configure`, `build`, `test`, `install` : arguments supplémentaires aux
+  commandes standard du backend, protégés littéralement, dont espaces et dollars.
+- [x] `test` raccordé à Makefile et Cargo. Une liste absente ou vide conserve
+  les tests standard ; elle ne les désactive pas. Le nom retenu est `test`.
+- [x] Refuser les phases incompatibles plutôt que les ignorer. Makefile et
+  Cargo n’ont pas de commande standard `configure` ; les arguments non vides
+  sont refusés. DKMS accepte `prepare`, mais pas les arguments des autres phases.
+
+Ces champs ne remplacent pas des fonctions shell complètes. `clean` et un
+réglage explicite de désactivation des tests ne sont pas implémentés. Les
+exemples du modèle ne constituent pas une demande d’ajouter tous les backends.
+
+### systemd et scripts de maintenance
+
+- [x] `[systemd]` pour Git Makefile, Cargo et DKMS, avec deux booléens
+  indépendants `enable = false` et `start = false` par défaut, section absente
+  comprise. L’activation au démarrage et le démarrage immédiat sont distincts.
+- [x] Générer `override_dh_installsystemd`, avec `--no-enable` et/ou `--no-start`
+  selon ces valeurs. Les unités restent à installer par le build ou les fichiers
+  déclarés. Le moteur ne lance aucun service sur l’hôte.
+- [x] Refuser une section systemd explicite pour les sources Debian et les
+  dépôts. Les sources Debian conservent leur politique amont ; les unités
+  utilisateur ne sont pas gérées par cette section.
+- [x] `[scripts]` avec chemins locaux facultatifs `preinst`, `postinst`,
+  `prerm`, `postrm`. Le script global s’applique aux sorties déclarées ;
+  `[package.nom.scripts]` remplace chaque script indépendamment par binaire.
+- [x] Sans déclaration, conserver les scripts amont. Un chemin explicite
+  remplace le script correspondant du binaire. Support Git, dépôts et DSC.
+- [x] Exiger des scripts UTF-8 `/bin/sh` ou `/bin/bash`, avec `-e` facultatif,
+  sans NUL ni CR et avec exactement une ligne `#DEBHELPER#` isolée, pour conserver
+  les fragments de maintenance automatiques, notamment systemd.
+- [x] Copier depuis les entrées privées vérifiées vers `debian/paquet.script`
+  en mode 0755, sans exécuter les scripts pendant la lecture ou la préparation.
+
+### Caches, journaux et cycle de vie
+
+- [x] Cache XDG ou `$HOME/.cache/makedebpkg-rs`, `--cache-dir`, validité de
+  24 h par défaut, `--cache-ttl-hours` et `--refresh` pour la construction.
+- [x] Mesurer la validité depuis le dernier rafraîchissement réussi ; lecture
+  sans prolongation. Dates futures ou invalides non fiables, zéro force le
+  rafraîchissement. Conserver la date précédente après un échec de mise à jour.
+- [x] Conserver archives APT, objets Git, sources Debian vérifiées et archives
+  de crates ; vérifier les index APT réutilisés par leur manifeste d’intégrité.
+- [x] Séparer les caches selon suite, architecture, Backports et recettes de
+  dépôts ; sérialiser la session par verrou détenu dans Rust, annulable à l’attente.
+- [x] Réutiliser les index APT frais, rafraîchir après expiration, altération ou
+  forçage. Un fichier immuable vérifié peut rester réutilisable après expiration
+  des métadonnées ; le TTL n’est pas une suppression des téléchargements.
+- [x] Conserver les caches récupérables après un échec ordinaire du worker avant
+  de faire échouer la session. Une interruption peut empêcher certains hooks.
+- [x] Journaux privés persistants par session dans le cache d’environnement,
+  avec affichage simultané des sorties sur stderr.
+- [x] Transmettre SIGINT/SIGTERM aux groupes de processus, attendre le nettoyage,
+  libérer les verrous et abandonner les résultats non publiés.
+
+La politique d’éviction physique, le mode hors ligne, le cache des index Cargo
+et des dépendances Git de Cargo restent ouverts. Le nettoyage après SIGKILL ou
+panne machine n’est pas garanti. Le chroot et les UID distincts ne constituent
+pas une isolation complète contre des sources hostiles.
+
+`--check-chroots` crée des environnements minimaux sans compiler ni installer
+les dépendances des recettes. Son parcours réutilise des archives et index avec
+la politique par défaut de 24 h, mais ne transmet pas encore les réglages TTL et
+`--refresh` de la CLI. Il ne configure pas non plus les dépôts tiers comme le
+worker de construction. Ces écarts doivent être corrigés avant validation commune.
+
+### Contrôle et publication
+
+- [x] Contrôler via dpkg-deb cible les noms, sources, versions et architectures
+  des paquets déclarés et de debug, avec copie protégée sans suivi de liens.
+- [x] Recontrôler les empreintes après extraction. Refuser les collisions de
+  nom avec contenu différent ; dédupliquer les fichiers identiques.
+- [x] Publier tous les groupes par un renommage sans remplacement après réussite
+  globale ; conserver les publications précédentes après un échec.
+- [x] Ajouter `--lintian` : outil natif sans privilèges dans la cible, échec sur
+  les erreurs avant publication. Le contrôle natif de cette option reste à faire.
+
+## Recettes de référence et responsabilités des dépôts
+
+Les recettes sont dans [recipes/packages](../../../recipes/packages/).
+
+- **Mesa** : source sid, cible trixie avec Backports, amd64/i386, patches et neuf
+  sorties. Les trois prérequis libdrm, venus-protocol et wayland-protocols ont été
+  portés en debscripts ; le plan les ordonne avant Mesa pour chaque architecture.
+  Aucune compilation complète de Mesa n’est demandée pour valider ce parcours.
+- **Xboxctl** : Git et Cargo, dépendances versionnées, patch et règle udev locale.
+- **it87 et Xonedo** : Git et DKMS ; Xonedo ajoute firmwares et fichier modprobe.
+- **Debstall** : Git Makefile, deux sorties avec dossiers source distincts.
+- Les recettes Git existantes ont leurs empreintes ; la contrainte de version
+  de la recette Debstall utilise maintenant le marqueur `debscript`.
+- Les cinq recettes Backports, Fast Forward, Brave, VSCodium et NVIDIA existent
+  en debscript. Les anciennes pacscripts restent disponibles pour les clients
+  installés. Les catalogues et lecteurs Bash n’ont pas été raccordés au Rust.
+
+`[repository]` décrit URI, cibles, suites, composants, architectures du dépôt,
+clé locale et SHA256, priorité et logiciels proposés. Les variantes par cible
+couvrent NVIDIA bookworm/trixie ; les suites exactes `./` acceptent l’absence de
+composants. Distinguer les architectures du dépôt de `arch = ["all"]` du paquet
+qui ne transporte que sa configuration. La liste de logiciels sert à l’interface
+et ne devient pas une liste de dépendances.
+
+Backports et les quatre suites Fast Forward conservent une préférence 100.
+Chaque source utilise sa clé limitée par `Signed-By`. Le paquet ne lance pas
+APT dans ses scripts de maintenance et ne modifie pas l’hôte à sa construction.
+
+Avant installation, Debstall devra annoncer un dépôt d’exécution absent ou
+désactivé et inclure son activation dans la transaction présentée. Le moteur
+fournit les identifiants et paquets requis. Un dépôt utilisé uniquement au build
+ne déclenche pas d’activation sur l’hôte. Debstall peut préparer les versions
+dans un espace APT temporaire, comme son mécanisme existant `apt-repo.sh`.
+
+Désactivation, suppression et purge sont distinctes : le client devra traiter
+les conffiles conservés et la réactivation explicite. La préférence 100 n’est
+pas un blocage absolu des installations ; présenter l’effet sur les candidates.
+
+Références : [sources APT et Signed-By](https://manpages.debian.org/trixie/apt/sources.list.5.en.html)
+et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.html).
+
+## Validations réalisées et portée
+
+### État automatisé actuel
+
+- Dernière suite complète : **103 tests réussis, aucun échec, 7 ignorés**.
+  Certains tests ignorés sont des auxiliaires de sous-processus ; tous ne sont
+  pas des parcours natifs autonomes. Formatage et Clippy passent.
+- Couverture : schéma, erreurs, relations, graphes, sources et empreintes,
+  caches, publication, interruptions simulées, métadonnées et traductions.
+- Les tests des phases exécutent des helpers contrôlés pour vérifier l’ordre
+  et les arguments littéraux Makefile, dont `test`. Cargo vérifie la génération
+  des commandes. Cela ne remplace pas un build natif de chaque recette réelle.
+- Les cinq recettes de dépôts passent `--validate`. Le plan réel de Mesa
+  ordonne ses prérequis en amd64 et i386 sans compiler.
+
+### Validations natives déjà obtenues
+
+- Petites constructions Makefile simple et scindé : exécutables, dépendances
+  détectées, paquet de données et conffiles inspectés dans les `.deb`.
+- Deux recettes dans un chroot partagé, puis environnement neuf au nouvel appel,
+  prérequis installés dans l’ordre, absence de publication partielle sur échec,
+  SIGTERM réel et libération du verrou : validés sur une étape antérieure.
+- Petit Cargo, DKMS de données, source Debian locale et paquet de dépôt dans
+  une même session : validés sur une étape antérieure aux derniers changements
+  de caches, de regroupement et de champs déclaratifs.
+- Dernier contrôle ciblé : petit paquet de données généré par le code Rust,
+  construit dans un conteneur Debian temporaire. Quatre scripts présents en
+  mode exécutable dans le `.deb`, marqueurs remplacés, fragments systemd insérés,
+  aucune activation ni démarrage demandés, aucun script de maintenance exécuté.
+  Ce contrôle ciblé ne rejoue pas le cycle complet mmdebstrap.
+- Des états antérieurs ont compilé et passé leurs tests avec Rust 1.85.1.
+  Le dernier état complet reste à revalider avec cette version minimale ; la
+  toolchain temporaire utilisée précédemment n’est plus disponible.
+
+Les conteneurs créés pour ces contrôles ont été supprimés. Les journaux locaux
+sous `/tmp` sont des preuves temporaires, pas des artefacts durables garantis.
+Aucun gros build n’a été nécessaire ni lancé pour les derniers contrôles.
+
+## Travaux restants dans l’ordre prévu
+
+### 1. Cohérence du plan et des interfaces — présente mise à jour
+
+- [x] Remplacer l’accumulation historique par un état unique du code et des
+  décisions, avec distinction entre implémentation et validation native.
+- [x] Corriger les aides anglaises et françaises : construction disponible,
+  plan sans exécution, caches réels, prérequis natifs et options actuelles.
+- [x] Conserver explicitement les limites réelles plutôt que les annoncer
+  comme implémentées : configure, pacscript, contrôles natifs et intégration.
+
+### 2. Validation et stabilisation du parcours debscript
+
+- [ ] Transmettre les réglages TTL/refresh à `--check-chroots` et préciser ou
+  aligner sa vérification des dépôts tiers avec le parcours de construction.
+- [ ] Rejouer les petits parcours natifs sur le dernier code : backends partagés,
+  prérequis, nouvelle commande, index frais/expirés/altérés, `--refresh`, échecs,
+  interruptions et libération des verrous. Aucun gros build requis.
+- [ ] Construire et inspecter les cinq paquets réels de dépôts, dont variantes
+  NVIDIA et préférences 100. Une validation de schéma ne suffit pas.
+- [ ] Exécuter `--lintian` nativement et auditer les métadonnées de licence.
+- [ ] Refaire les contrôles de compilation et tests avec Rust 1.85.1, puis
+  conserver ce contrôle lors des évolutions des dépendances.
+- [ ] Examiner les dépendances masquées par le chroot partagé et choisir une
+  stratégie de détection sans recréer ni remettre à zéro le chroot entre recettes.
+
+### 3. Compléments du modèle debscript
+
+- [ ] Définir les prochains backends avec une vraie phase `configure`, puis
+  raccorder ses arguments. Ne pas ajouter implicitement un backend à partir
+  d’un exemple de commande dans le sample.
+- [ ] Définir les fichiers et règles d’installation par sortie scindée quand
+  plusieurs sorties Git partagent un même dossier source.
+- [ ] Ajouter la sélection CLI d’un sous-ensemble des binaires déclarés.
+- [ ] Compléter la documentation des champs requis, défauts et limites par
+  backend, tout en conservant le sample comme guide des valeurs possibles.
+- [ ] Définir les autres niveaux de compatibilité debhelper, restrictions
+  d’architecture et profils de build des relations ajoutées par une recette.
+- [ ] Adapter explicitement la politique systemd des sources Debian en
+  préservant les règles et scripts amont.
+- [ ] Décider, selon les besoins réels, des arguments `clean` et d’une option
+  de désactivation des tests ; aucune de ces propositions n’est implémentée.
+- [ ] Définir politique réseau des builds/tests, isolation supplémentaire,
+  mode hors ligne et éviction physique des caches.
+- [ ] Étendre si nécessaire les caches Cargo aux index et dépendances Git,
+  les releases aux autres hébergeurs, et définir sous-modules, LFS et signatures.
+
+### 4. Traducteur pacscript vers le moteur commun
+
+L’architecture retenue utilise un seul moteur de construction. Le lecteur
+pacscript traduira la recette vers le modèle debscript interne et réutilisera
+ses dépendances, groupes, caches et fabrication Debian.
+
+L’adaptateur actuel reste transitoire : il délègue un appel pacscript autonome
+au backend Bash batch puis utilise la publication atomique Rust. Il refuse les
+appels mixtes, le multiarchitecture et plusieurs réglages propres au Rust,
+notamment Lintian et les options de cache. Il n’est pas le traducteur prévu.
+
+- [ ] Définir la représentation des métadonnées, variables et fonctions shell,
+  ainsi que les constructions supportées et les erreurs pour cas non traduisibles.
+- [ ] Préserver le code des fonctions `prepare()`, `build()`, `check()` et
+  `package()`, leurs variables et auxiliaires ; traiter une phase `configure()`
+  seulement si le format la prévoit. Exécuter ces fonctions sans privilèges
+  dans le chroot, jamais lors de la lecture sur l’hôte.
+- [ ] Associer `check()` à `test` et la préparation des fichiers de `package()`
+  à la phase d’installation. Ne pas réduire des fonctions shell à des listes
+  d’arguments ni élargir implicitement les champs publics du sample.
+- [ ] Conserver l’origine pacscript et son marqueur de version dans le modèle
+  commun, puis remplacer l’adaptateur batch actuel.
+- [ ] Raccorder prérequis pacscript et appels mixtes aux groupes compatibles,
+  avec un seul chroot par groupe et aucune seconde chaîne de construction.
+
+### 5. Intégration future aux clients, hors portage actuel
+
+- [ ] Raccorder les métadonnées Rust aux catalogues et transactions Debstall.
+- [ ] Annoncer les dépôts d’exécution nécessaires avant installation, préparer
+  leurs index temporaires et intégrer leurs paquets de configuration.
+- [ ] Traiter la réactivation des conffiles supprimés ou désactivés après
+  consentement, sans restauration générale des fichiers des autres paquets.
+- [ ] Traiter la migration des suffixes historiques `debstall` et `pacstall`.
+  Les comparaisons dpkg ont montré qu’à version amont égale le suffixe debscript
+  peut être inférieur ; ne pas autoriser globalement tous les downgrades.
+
+Les changements d’intégration initialement apportés aux clients Bash ont été
+retirés. Ne pas les réintroduire pendant la stabilisation du moteur Rust.
