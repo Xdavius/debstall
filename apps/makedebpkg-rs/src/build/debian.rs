@@ -30,6 +30,7 @@ pub fn build(
     if jobs == 0 {
         return Err(t!("build.jobs").into_owned());
     }
+    let jobs = prepared.recipe.build_jobs(jobs)?;
     if packaging.directory != prepared.source.directory.join("debian") {
         return Err(t!("build.packaging").into_owned());
     }
@@ -39,6 +40,7 @@ pub fn build(
         .current_dir(&prepared.source.directory)
         .env("HOME", &prepared.root)
         .env("DEB_BUILD_OPTIONS", format!("parallel={jobs}"))
+        .env("CARGO_BUILD_JOBS", jobs.to_string())
         .status()
         .map_err(|error| t!("build.start", error = error).into_owned())?;
     if !status.success() {

@@ -25,6 +25,7 @@ mod pacscript_lfs;
 mod pacscript_sources;
 #[cfg(feature = "pacstall")]
 mod pacscript_values;
+pub mod parallelism;
 pub mod patches;
 pub mod process;
 pub mod releases;

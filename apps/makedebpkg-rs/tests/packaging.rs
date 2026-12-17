@@ -319,6 +319,10 @@ fn cargo_arguments_extend_the_locked_standard_commands() {
     assert_eq!(generated.version, "7:1.0-debscript1");
     let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
     assert!(rules.contains("export CI_VERSION = 1.0\n"));
+    assert!(
+        !rules.contains("export CARGO_BUILD_JOBS"),
+        "Cargo must inherit the task count selected by the worker"
+    );
     assert!(!rules.contains("7:1.0"));
     assert!(rules.contains("cargo build --release --frozen --bins '--features' 'example-feature'"));
     assert!(rules.contains(

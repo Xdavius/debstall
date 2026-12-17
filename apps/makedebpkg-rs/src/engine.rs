@@ -572,13 +572,26 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             fetched?;
         }
         checked(target(root, "/usr/bin/chown").args(["-R", &format!("{uid}:65534"), &directory]))?;
+        let available = crate::parallelism::target_nproc(root)?;
+        let jobs = job.recipe.build_jobs(available)?;
+        eprintln!(
+            "{}",
+            t!(
+                "engine.parallelism",
+                name = job.recipe.pkgname.as_slice().join(", "),
+                jobs = jobs,
+                available = available
+            )
+        );
         let mut build = unprivileged(
             root,
             &uid,
             &directory,
-            "cd \"$1/source\" && exec dpkg-buildpackage -b -us -uc -j1",
-            &[],
+            "cd \"$1/source\" && exec dpkg-buildpackage -b -us -uc \"-j$2\"",
+            &[&jobs.to_string()],
         );
+        build.env("DEB_BUILD_OPTIONS", format!("parallel={jobs}"));
+        build.env("CARGO_BUILD_JOBS", jobs.to_string());
         let result = checked(&mut build);
         result?;
         if work.lintian {
@@ -774,7 +787,6 @@ pub(crate) fn unprivileged(
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .env("HOME", directory)
         .env("LC_ALL", "C.UTF-8")
-        .env("DEB_BUILD_OPTIONS", "parallel=1")
         .stdout(Stdio::from(std::io::stderr()));
     command
 }

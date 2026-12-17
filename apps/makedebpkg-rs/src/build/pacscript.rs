@@ -70,7 +70,7 @@ pub(crate) fn rules(
         }
     }
     // These values describe the target; no host distribution/user data leaks in.
-    runner.push_str(&format!("\n_makedebpkg_root=$(pwd -P)\nsrcdir=\"$_makedebpkg_root/src\"\nhomedir=$HOME\nNCPU=1\nCARCH=$(dpkg --print-architecture)\nAARCH=$CARCH\ncase $CARCH in amd64) AARCH=x86_64;; i386) AARCH=i686;; armhf) AARCH=armv7h;; arm64) AARCH=aarch64;; esac\nDISTRO={}\nCDISTRO=$DISTRO\nDNUM=$(. /etc/os-release; printf '%s' \"$VERSION_ID\")\nCDNUM=$DNUM\nKVER=$(uname -r)\nPACSTALL_USER=$(id -un)\nlibdir=\"/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)\"\nexport srcdir homedir NCPU CARCH AARCH DISTRO CDISTRO DNUM CDNUM KVER PACSTALL_USER libdir\n", quote(&format!("debian:{suite}"))));
+    runner.push_str(&format!("\n_makedebpkg_root=$(pwd -P)\nsrcdir=\"$_makedebpkg_root/src\"\nhomedir=$HOME\nNCPU=$(nproc)\nCARCH=$(dpkg --print-architecture)\nAARCH=$CARCH\ncase $CARCH in amd64) AARCH=x86_64;; i386) AARCH=i686;; armhf) AARCH=armv7h;; arm64) AARCH=aarch64;; esac\nDISTRO={}\nCDISTRO=$DISTRO\nDNUM=$(. /etc/os-release; printf '%s' \"$VERSION_ID\")\nCDNUM=$DNUM\nKVER=$(uname -r)\nPACSTALL_USER=$(id -un)\nlibdir=\"/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)\"\nexport srcdir homedir NCPU CARCH AARCH DISTRO CDISTRO DNUM CDNUM KVER PACSTALL_USER libdir\n", quote(&format!("debian:{suite}"))));
     // A single Bash process preserves variables and functions between phases.
     runner.push_str("cd -- \"$srcdir\"\nif declare -F prepare >/dev/null; then prepare; fi\ncd -- \"$srcdir\"\nif declare -F build >/dev/null; then build; fi\ncd -- \"$srcdir\"\nif [[ \" ${DEB_BUILD_OPTIONS:-} \" != *' nocheck '* ]] && declare -F check >/dev/null; then check; fi\n");
     let original = values(program.globals(), "pkgname");

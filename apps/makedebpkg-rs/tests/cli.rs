@@ -52,7 +52,7 @@ fn usage_errors_are_distinct_from_recipe_errors() {
             "trixie",
             "--arch",
             "amd64",
-            "tests/fixtures/mesa.debscript"
+            "tests/fixtures/missing.debscript"
         ])
         .status
         .code(),

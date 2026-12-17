@@ -11,6 +11,44 @@ const BASE: &str =
     "pkgname = 'example'\nsource = 'https://example.org/project.git'\nfrom = 'git'\n";
 
 #[test]
+fn nproc_limits_are_optional_numeric_or_static_expressions_with_a_one_task_floor() {
+    assert!(parse(BASE).unwrap().nproc_limit.is_none());
+    assert_eq!(parse(BASE).unwrap().build_jobs(19).unwrap(), 19);
+    for (field, expected) in [
+        ("11", 11),
+        ("'11'", 11),
+        ("'-7'", 12),
+        ("':3'", 6),
+        ("0", 1),
+        ("-8", 1),
+        ("'-90'", 1),
+        ("':90'", 1),
+        ("':0'", 1),
+    ] {
+        let recipe = parse(&format!("{BASE}nproc_limit = {field}\n")).unwrap();
+        assert_eq!(recipe.build_jobs(19).unwrap(), expected, "{field}");
+        let reloaded: Recipe =
+            serde_json::from_str(&serde_json::to_string(&recipe).unwrap()).unwrap();
+        assert_eq!(reloaded, recipe);
+        assert!(makedebpkg_rs::metadata::shell(&recipe).contains("nproc_limit="));
+    }
+    for field in [
+        "true",
+        "[4]",
+        "1.5",
+        "''",
+        "'nproc-2'",
+        "'2; touch forbidden'",
+        "'4/2'",
+        "'-'",
+        "':'",
+    ] {
+        let error = parse(&format!("{BASE}nproc_limit = {field}\n")).unwrap_err();
+        assert!(error.contains("nproc_limit"), "{error}");
+    }
+}
+
+#[test]
 fn systemd_policy_accepts_independent_booleans_and_defaults_to_false() {
     assert!(parse(BASE).unwrap().systemd.is_none());
     for (fields, enable, start) in [

@@ -3,7 +3,7 @@
 <!-- Aligner les colonnes de chaque tableau à chaque modification.
 Maximum de 134 caractères par ligne, espaces compris. -->
 
-État consolidé le 16 décembre 2026, après comparaison du code, des recettes
+État consolidé le 17 décembre 2026, après comparaison du code, des recettes
 et des validations disponibles. Ce fichier est le plan de référence du moteur
 Rust sur la branche `makedebpkg-rs`. Le [plan historique](../../PLAN-BACKEND.md)
 reste une référence pour le comportement des clients et du moteur Bash.
@@ -257,6 +257,22 @@ debhelper autres que 13 restent à définir.
 - [x] Supprimer les sorties Debian amont vérifiées mais non demandées du dossier
   protégé, sans les publier ni faire échouer son nettoyage.
 
+### Parallélisme des constructions
+
+- [x] Déterminer le nombre de tâches avec le `nproc` natif du chroot pour chaque
+  recette. Sans limite déclarée, utiliser toutes les tâches ainsi disponibles.
+- [x] Ajouter `nproc_limit` aux debscripts, au sample et aux métadonnées : entier
+  ou chaîne `N` pour un nombre fixe, `-N` pour retirer N à `nproc`, `:N` pour une
+  division entière. Les opérandes sont libres, sans liste de valeurs prédéfinies.
+  Un nombre de tâches inférieur ou égal à zéro devient 1 ; une division par zéro
+  donne également 1. Les chaînes ne permettent aucune exécution shell.
+- [x] Appliquer le résultat à `dpkg-buildpackage -j`, `DEB_BUILD_OPTIONS` et
+  `CARGO_BUILD_JOBS`, sans limite Cargo forcée à 1. Résoudre chaque recette
+  séparément sans modifier les groupes ni recréer le chroot entre recettes.
+- [x] Dans les pacscripts, fournir exactement `NCPU=$(nproc)`. Conserver cette
+  variable dans le processus des phases ; `nproc_limit` appartient au debscript.
+- [x] Afficher dans le journal le nombre retenu et le résultat de `nproc`.
+
 ### Réglages des phases Git
 
 La section `[overrides]` suit `backup` dans le sample et contient cinq champs :
@@ -396,8 +412,8 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
 
 ### État automatisé actuel
 
-- Dernière matrice complète, Rust courant et Rust 1.85.1 : **114 tests réussis,
-  10 ignorés sans Pacstall ; 138 réussis, 12 ignorés avec Pacstall ; aucun échec**.
+- Dernière matrice complète, Rust courant et Rust 1.85.1 : **116 tests réussis,
+  11 ignorés sans Pacstall ; 140 réussis, 13 ignorés avec Pacstall ; aucun échec**.
   Ce compte exclut les deux exécutions supplémentaires d’auxiliaires en
   sous-processus ; les anciens totaux additionnaient aussi ces résultats.
   Certains tests ignorés sont des auxiliaires de sous-processus ; tous ne sont
@@ -462,6 +478,15 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
   parcours Git sans pointeur LFS et les contrôles unitaires des objets.
 - Les exécutables natifs utilisés ici ont été compilés avec Rust 1.85.1,
   avec les dépendances verrouillées.
+- Parallélisme : cinq minuscules debscripts dans un même chroot ont confirmé
+  les nombres par défaut, fixe, soustrait, divisé et ramené à 1, via les options
+  réellement reçues par Make et les environnements Debian/Cargo. Un second essai
+  mélange ces cinq recettes et un pacscript : `NCPU` correspond bien à `nproc`.
+  Avec 12 tâches disponibles, les nombres contrôlés sont 12, 3, 10, 4 et 1 ;
+  les tests unitaires couvrent d’autres opérandes, arrondis et valeurs nulles.
+  L’ancien test CLI négatif utilise maintenant une recette absente plutôt
+  qu’un build Mesa réel dépendant des permissions de l’environnement.
+  Le build MangoHud interrompu n’a pas été relancé pour ce contrôle.
 
 Les conteneurs créés pour ces contrôles ont été supprimés. Les journaux locaux
 sous `/tmp` sont des preuves temporaires, pas des artefacts durables garantis.
@@ -498,6 +523,8 @@ Aucun gros build n’a été nécessaire ni lancé pour les derniers contrôles.
 
 ### 3. Compléments du modèle debscript
 
+- [x] Ajouter `nproc_limit`, calculé à partir de `nproc` pour chaque recette,
+  avec formes fixe, soustraction et division entière, et plancher à une tâche.
 - [x] Ajouter `epoch` au sample, au modèle commun et aux versions des paquets
   Git, DKMS, dépôts, sources Debian et pacscripts traduits. Propager le champ
   dans les métadonnées et les index candidats, conserver l’amont sans epoch et

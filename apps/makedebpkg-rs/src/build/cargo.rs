@@ -25,6 +25,6 @@ pub fn rules(prepared: &PreparedRecipe, timestamp: u64, version: &str) -> Result
     let test_arguments = make_arguments(&prepared.recipe.overrides.test);
     let install_arguments = make_arguments(&prepared.recipe.overrides.install);
     Ok(format!(
-        "#!/usr/bin/make -f\n\nexport SOURCE_DATE_EPOCH = {timestamp}\nexport CARGO_TARGET_DIR = $(CURDIR)/debian/cargo-target\nexport CARGO_BUILD_JOBS = 1\nexport CI_VERSION = {version}\n\n%:\n\tdh $@\n\noverride_dh_auto_configure:\n\noverride_dh_auto_clean:\n\trm -rf debian/cargo-target\n\noverride_dh_auto_build:\n\tcd {directory} && cargo build --release --frozen --bins {build_arguments}\n\noverride_dh_auto_test:\n\tcd {directory} && cargo test --release --frozen {test_arguments}\n\noverride_dh_auto_install:\n\tcd {directory} && cargo install --path . --root $(CURDIR)/debian/{name}/usr --frozen --no-track --bins {install_arguments}\n"
+        "#!/usr/bin/make -f\n\nexport SOURCE_DATE_EPOCH = {timestamp}\nexport CARGO_TARGET_DIR = $(CURDIR)/debian/cargo-target\nexport CI_VERSION = {version}\n\n%:\n\tdh $@\n\noverride_dh_auto_configure:\n\noverride_dh_auto_clean:\n\trm -rf debian/cargo-target\n\noverride_dh_auto_build:\n\tcd {directory} && cargo build --release --frozen --bins {build_arguments}\n\noverride_dh_auto_test:\n\tcd {directory} && cargo test --release --frozen {test_arguments}\n\noverride_dh_auto_install:\n\tcd {directory} && cargo install --path . --root $(CURDIR)/debian/{name}/usr --frozen --no-track --bins {install_arguments}\n"
     ))
 }

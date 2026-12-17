@@ -143,6 +143,7 @@ pub struct Recipe {
     pub debian_backports: bool,
     #[serde(default)]
     pub clean_build_on_disk: bool,
+    pub nproc_limit: Option<crate::parallelism::NprocLimit>,
     #[serde(default)]
     pub makedepends: Vec<String>,
     #[serde(default)]
@@ -175,6 +176,11 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    pub fn build_jobs(&self, available: usize) -> Result<usize, String> {
+        self.nproc_limit
+            .as_ref()
+            .map_or_else(|| Ok(available.max(1)), |limit| limit.resolve(available))
+    }
     pub(crate) fn for_target(&self, _suite: &str, _architecture: &str) -> Result<Self, String> {
         #[cfg(feature = "pacstall")]
         if self.pacscript.is_some() {
@@ -318,6 +324,9 @@ impl Recipe {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if let Some(limit) = &self.nproc_limit {
+            limit.resolve(1)?;
+        }
         let names = self.pkgname.as_slice();
         if names.is_empty() {
             return Err(t!("recipe.package_required").into());

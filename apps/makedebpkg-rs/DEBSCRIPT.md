@@ -63,6 +63,17 @@ Package-specific backup entries supplement global entries; native Debian sources
 retain their upstream conffile rules. Declared metadata includes `url`,
 `license`, `maintainer` and the ordinary Debian package relationships.
 
+`nproc_limit` optionally controls build parallelism for the whole recipe. Without
+it, the engine uses the target's native `nproc` result. An integer `N` or string
+`"N"` selects exactly N tasks; `"-N"` subtracts N from `nproc`; `":N"` divides
+`nproc` by N, rounding down. N is a free numeric operand, not an enumerated choice.
+Counts at or below zero become 1; division by zero also selects 1 task.
+For example, with `nproc = 12`, `nproc_limit = "5"` selects 5 tasks, `"-5"`
+selects 7 and `":5"` selects 2. Numeric `0` and negative numeric values select 1.
+The engine passes the result to `dpkg-buildpackage`, `DEB_BUILD_OPTIONS` and
+`CARGO_BUILD_JOBS`. Each recipe resolves its own limit even in a shared chroot.
+This field does not run shell expressions. Pacscripts use `NCPU=$(nproc)` instead.
+
 Choose a build suite using `target`, `--suite` or configuration. `target = "all"`
 leaves that choice open; it does not mean an architecture-independent package.
 `arch = ["all"]` does. Concrete architecture lists restrict allowed targets;

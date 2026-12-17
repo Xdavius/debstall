@@ -92,6 +92,14 @@ declared binaries, including local prerequisites, with newline separators
 or NUL separators under `--print0`. Debug package paths are excluded.
 Diagnostics and native build output go to stderr.
 
+Builds use the target's `nproc` result by default. A Debscript can set
+`nproc_limit = "N"` (or integer N) for a fixed task count, `"-N"` to subtract N,
+or `":N"` for integer division by N. Operands are arbitrary numbers. Counts
+at or below zero, and division by zero, select one task. Limits apply per recipe
+through `dpkg-buildpackage`, `DEB_BUILD_OPTIONS` and `CARGO_BUILD_JOBS`, without
+splitting compatible recipes into different chroots. Pacscript `NCPU` is the
+native `nproc` result, rather than a fixed value of one.
+
 Repeat `--package NAME` to publish a subset of declared binaries. All outputs
 are still built and checked; actual built runtime dependencies and required
 repository packages are retained transitively. Matching debug packages remain

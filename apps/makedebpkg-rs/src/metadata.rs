@@ -13,6 +13,11 @@ pub fn shell(recipe: &Recipe) -> String {
     let names = recipe.pkgname.as_slice();
     let base = recipe.pkgbase.as_deref().unwrap_or(&names[0]);
     let mut output = String::new();
+    let nproc_limit = recipe
+        .nproc_limit
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default();
     let epoch = recipe
         .epoch
         .map(|epoch| epoch.to_string())
@@ -21,6 +26,7 @@ pub fn shell(recipe: &Recipe) -> String {
         ("debscript_pkgbase", base),
         ("pkgname", base),
         ("pkgbase", base),
+        ("nproc_limit", nproc_limit.as_str()),
         ("debscript_source", &recipe.source),
         ("debscript_from", recipe.from.as_deref().unwrap_or("")),
         ("debscript_branch", recipe.branch.as_deref().unwrap_or("")),
