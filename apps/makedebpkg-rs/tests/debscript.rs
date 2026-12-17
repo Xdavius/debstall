@@ -11,6 +11,43 @@ const BASE: &str =
     "pkgname = 'example'\nsource = 'https://example.org/project.git'\nfrom = 'git'\n";
 
 #[test]
+fn coinstallable_files_are_exact_git_debscript_paths_with_package_additions() {
+    let recipe = parse(&format!("{BASE}coinstallable = true\ncoinstallable_files = ['usr/share/probe/common']\n[package.example]\ncoinstallable_files = ['usr/share/probe/extra']\n")).unwrap();
+    assert_eq!(
+        serde_json::to_value(recipe.coinstallable_files).unwrap(),
+        serde_json::json!(["usr/share/probe/common"])
+    );
+    assert_eq!(
+        serde_json::to_value(&recipe.package["example"].coinstallable_files).unwrap(),
+        serde_json::json!(["usr/share/probe/extra"])
+    );
+    for path in [
+        "",
+        "/etc/probe",
+        "../probe",
+        "usr/../probe",
+        "usr/./probe",
+        "usr//probe",
+        "usr/probe/",
+        "usr/*",
+        "usr/probe?",
+        "usr/[probe]",
+        "DEBIAN/control",
+    ] {
+        assert!(
+            parse(&format!(
+                "{BASE}coinstallable = true\ncoinstallable_files = ['{path}']\n"
+            ))
+            .is_err(),
+            "{path}"
+        );
+    }
+    assert!(parse(&format!("{BASE}coinstallable_files = ['usr/probe']")).is_err());
+    assert!(parse("pkgname='example'\nsource='example'\nfrom='trixie'\ncoinstallable=true\ncoinstallable_files=['usr/probe']\n").is_err());
+    assert!(parse(&format!("{BASE}coinstallable = true\n[package.example]\ncoinstallable=false\ncoinstallable_files=['usr/probe']")).is_err());
+}
+
+#[test]
 fn nproc_limits_are_optional_numeric_or_static_expressions_with_a_one_task_floor() {
     assert!(parse(BASE).unwrap().nproc_limit.is_none());
     assert_eq!(parse(BASE).unwrap().build_jobs(19).unwrap(), 19);
@@ -252,6 +289,9 @@ fn metadata_and_target_settings_reject_invalid_values() {
         "target = '../trixie'",
         "arch = ['all', 'amd64']",
         "arch = ['amd64', 'amd64']",
+        "arch = ['all']\ncoinstallable = true",
+        "arch = ['all']\n[package.example]\ncoinstallable = true",
+        "type = 'dkms'\ncoinstallable = true",
         "buildsystem = 'cargo'\narch = ['all']",
         "depends = [\"libc6\\nInjected: yes\"]",
         "[package.example]\ndepends = ['']",
@@ -275,7 +315,7 @@ fn all_dependency_fields_and_split_overrides_use_the_relation_parser() {
 
 #[test]
 fn native_backends_and_package_install_rules_are_declarative() {
-    for backend in ["cmake", "autoconf"] {
+    for backend in ["cmake", "meson", "autoconf"] {
         let recipe = parse(&format!("{BASE}buildsystem = '{backend}'\n[overrides]\nconfigure = ['--enable-example']\n[package.example]\ninstall_files = ['usr/bin/example', 'usr/share/example']\nfiles = ['README:/usr/share/doc/example/README']\nlocal_files = ['note:/usr/share/example/note']")).unwrap();
         assert_eq!(recipe.package["example"].install_files.len(), 2);
     }

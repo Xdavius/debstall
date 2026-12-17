@@ -140,6 +140,52 @@ fn repository_type_in_extra_dependencies_selects_apt_configuration_and_shared_gr
 }
 
 #[test]
+fn debian_coinstallability_preserves_upstream_unless_explicitly_overridden() {
+    for (field, architecture, expected) in [
+        ("", "any", Some("foreign")),
+        ("coinstallable = true", "any", Some("same")),
+        ("coinstallable = false", "any", Some("no")),
+        (
+            "coinstallable = true\n[package.native-probe]\ncoinstallable = false",
+            "all",
+            Some("no"),
+        ),
+        ("coinstallable = true", "all", None),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("native.debscript");
+        fs::write(
+            &path,
+            format!("pkgname = 'native-probe'\nsource = 'native-probe'\nfrom = 'sid'\n{field}\n"),
+        )
+        .unwrap();
+        let recipe = Recipe::load(&path).unwrap();
+        let bundle = root.path().join("bundle");
+        fs::create_dir_all(bundle.join("source/debian")).unwrap();
+        let debian = bundle.join("source/debian");
+        fs::write(debian.join("control"), format!("Source: native-probe\n\nPackage: native-probe\nArchitecture: {architecture}\nMulti-Arch: foreign\nDescription: Native test\n")).unwrap();
+        fs::write(
+            debian.join("changelog"),
+            "native-probe (1.0-1) unstable; urgency=medium\n",
+        )
+        .unwrap();
+        let result =
+            makedebpkg_rs::sources_debian::adapt(root.path(), "bundle", &recipe, &[], "trixie");
+        if let Some(expected) = expected {
+            result.unwrap();
+            let control = fs::read_to_string(debian.join("control")).unwrap();
+            assert!(
+                control.contains(&format!("Multi-Arch: {expected}\n")),
+                "{control}"
+            );
+            assert_eq!(control.matches("Multi-Arch:").count(), 1);
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
+#[test]
 fn repository_and_debian_sources_install_only_declared_maintainer_scripts() {
     let root = tempfile::tempdir().unwrap();
     let content = "#!/bin/sh\nset -e\n# custom postinst\n#DEBHELPER#\nexit 0\n";

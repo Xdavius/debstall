@@ -41,7 +41,7 @@ makedebpkg-rs --suite trixie --arch amd64 --output-dir ./packages recipe1.debscr
 makedebpkg-rs --suite trixie --arch amd64 --print0 recipe1.debscript
 ```
 
-Direct invocation supports Git Makefile, CMake, Autoconf and Cargo recipes, Git DKMS source
+Direct invocation supports Git Makefile, CMake, Meson, Autoconf and Cargo recipes, Git DKMS source
 packages, native Debian source packages and declarative repository packages.
 `buildsystem = "auto"` selects one supported system only when unambiguous.
 It requires native `git`, `curl` for downloads, `mmdebstrap`, `arch-test`, `unshare`, `chroot`, Debian archive
@@ -124,6 +124,7 @@ Arguments are quoted literally, and a backend without a requested phase reports
 an error. Makefile and Cargo currently have no standard configure command.
 
 `test` adds arguments to the Makefile/Autoconf test command, to CTest for CMake,
+to the native Meson test command,
 or to `cargo test --release --frozen`. CMake tests respect `nocheck`.
 An omitted or empty list retains the standard
 tests; it does not disable them. DKMS data packaging rejects nonempty test
@@ -143,7 +144,7 @@ starting them on installation and restarting them on upgrade. Generated
 packaging uses `dh_installsystemd --no-enable` and/or `--no-start` for false
 values. Unit files must still be installed by the build system or recipe file
 mappings. No service is started on the build host. This policy applies to
-Makefile, CMake, Autoconf, Cargo and DKMS recipes; it does not manage user services.
+Makefile, CMake, Meson, Autoconf, Cargo and DKMS recipes; it does not manage user services.
 Native Debian sources retain their upstream service policy and reject an
 explicit `[systemd]` section, as do repository configuration recipes.
 See the [Debian helper documentation](https://manpages.debian.org/trixie/debhelper/dh_installsystemd.1.en.html).
@@ -215,6 +216,65 @@ compile a kernel module or install it on the host.
 `--lintian` installs the native checker inside the session and rejects its
 errors before publication. Warnings remain visible in the retained log.
 
+Meson uses debhelper's native `meson` backend for configuration, build, tests,
+installation and cleaning, with a separate build directory and Debian multiarch
+library paths. The engine adds `meson`, `ninja-build` and `pkgconf` to build
+dependencies. Configuration arguments extend the Debian defaults. Recipes that
+need upstream subprojects can explicitly pass `--wrap-mode=default`.
+
+## Coinstallable foreign payloads
+
+Coinstallability is explicit: `coinstallable = true` in a debscript, or
+`custom_fields=("Multi-Arch: same")` in a pacscript. Multiple declared architectures
+never enable it automatically. For generated Git/PAC packaging, the orchestrator
+detects the native Debian architecture before entering any target chroot.
+Native outputs remain complete. Foreign coinstallable outputs retain only these
+target-specific namespaces, including files and symbolic links below them:
+
+```text
+/usr/lib/<multiarch>/
+/lib/<multiarch>/
+/usr/include/<multiarch>/
+/usr/include/finclude/<multiarch>/
+/usr/lib/gcc/<gnu-target>/<version>/
+/usr/lib/rustlib/<rust-target>/lib/
+/usr/share/gdb/auto-load/usr/lib/<multiarch>/
+```
+
+The multiarch and GNU identifiers come from the target's `dpkg-architecture`;
+the Rust target is mapped for supported Debian architectures. An unrecognized
+Rust target never enables a wildcard directory. Shared directories such as
+`/usr/bin`, `/usr/share`, `/etc`, `/usr/lib32` and `/usr/lib64` are not blanket
+exceptions. No application-specific filename is built into the filter.
+
+Only debscripts may add exact relative files with `coinstallable_files`, either
+as a common array or an architecture-indexed table. For example:
+
+```toml
+coinstallable = true
+coinstallable_files = { i386 = ["usr/share/vulkan/implicit_layer.d/MangoHud.x86.json"], amd64 = ["usr/share/vulkan/implicit_layer.d/MangoHud.x86_64.json"] }
+```
+
+A common declaration can instead use `coinstallable_files = ["usr/share/example/data"]`.
+Declarations inside `[package."name"]` add files to the global declaration.
+Each selected file must exist, even on a native build; missing files, directory
+declarations, wildcard paths, parent traversal and symlink ancestors fail the build.
+The maintainer is responsible for ensuring that declared files can coexist.
+Pacscripts reject `coinstallable_files` and all its suffixed variants.
+
+The generated hook uses native `sh` and `find`, without a new runtime dependency.
+It runs before `dh_fixperms`, `dh_strip` and `dh_shlibdeps`, so removed executables
+do not contribute debug files or inferred dependencies. Removed paths are logged;
+generated conffiles entries are pruned accordingly. The engine does not compare
+architectures, inspect installed packages or rewrite already-built archives.
+Debian sources, including `.dsc` inputs, retain upstream packaging and never use
+this filter. Repository packages and architecture-independent packages are excluded.
+
+The namespaces follow the [Debian filesystem policy](https://www.debian.org/doc/debian-policy/ch-opersys.html#file-system-structure)
+and the contents of Debian [libc6-dev](https://packages.debian.org/trixie/i386/libc6-dev/filelist),
+[libstd-rust-dev](https://packages.debian.org/trixie/amd64/libstd-rust-dev/filelist),
+and [libstdc++6](https://packages.debian.org/trixie/i386/libstdc%2B%2B6/filelist).
+
 ## Repository recipes and metadata
 
 Use `source = "repository"`, `type = "repository"`, and `[repository]`.
@@ -270,7 +330,14 @@ and Bash's special `&` replacement are outside this static subset.
 
 The implementation supports simple/split names, `gives`, package descriptions,
 ordinary relations, optional dependencies as `Suggests`, per-output `arch=all`,
-`coinstallable`, `autodepends`, `private_libdirs`, backups, and maintainer hooks.
+`custom_fields=("Multi-Arch: same")`, `autodepends`, `private_libdirs`, backups,
+and maintainer hooks. The translator maps `Multi-Arch: same` to the common
+debscript `coinstallable = true` field, globally inherited or overridden per output.
+`Multi-Arch: no` maps to false; absent declarations do not enable coinstallability.
+The nonstandard PAC `coinstallable` variable is rejected, including target variants.
+`Multi-Arch: foreign` and `allowed` are currently unsupported and rejected.
+For native Debian sources, an omitted debscript field preserves upstream metadata.
+`coinstallable = true` is incompatible with architecture-independent packages.
 Versions use `UPSTREAM-pacscriptREVISION`, optionally prefixed by `epoch`.
 Matching `-pacstall` constraints between the recipe's own output packages
 are translated to the new suffix. Maintainer functions are converted to

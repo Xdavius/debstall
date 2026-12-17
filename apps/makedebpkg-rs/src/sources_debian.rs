@@ -403,6 +403,15 @@ pub fn adapt(
             if expected.contains(&name) {
                 present.insert(name.clone());
             }
+            if let Some(coinstallable) = recipe.coinstallable(&name) {
+                if coinstallable && record.get("Architecture").is_some_and(|arch| arch == "all") {
+                    return Err(t!("recipe.coinstallable").into_owned());
+                }
+                record.insert(
+                    "Multi-Arch".into(),
+                    if coinstallable { "same" } else { "no" }.into(),
+                );
+            }
             append_relations(&mut record, "Depends", "depends", &recipe.depends)?;
             if let Some(package) = recipe.package.get(&name) {
                 append_relations(&mut record, "Depends", "depends", &package.depends)?;

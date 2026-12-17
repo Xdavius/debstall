@@ -36,5 +36,6 @@ pub mod sources_debian;
 pub mod i18n;
 mod maintscripts;
 pub mod metadata;
+mod multiarch;
 
 rust_i18n::i18n!("locales", fallback = "en");

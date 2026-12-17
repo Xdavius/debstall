@@ -272,12 +272,13 @@ fn package_metadata(name: &str) -> bool {
         "suggests",
         "priority",
         "backup",
-        "coinstallable",
         "autodepends",
         "extradepends",
         "extramakedepends",
     ]
     .contains(&name)
+        || name == "coinstallable"
+        || name.starts_with("coinstallable_")
         || crate::pacscript_context::known_variant(name)
         || [
             "custom_fields",
@@ -340,7 +341,6 @@ fn ubuntu_variant(name: &str) -> bool {
         "nosubmodules",
         "private_libdirs",
         "autodepends",
-        "coinstallable",
     ];
     const UBUNTU: &str = "ubuntu warty hoary breezy dapper edgy feisty gutsy hardy intrepid jaunty karmic lucid maverick natty oneiric precise quantal raring saucy trusty utopic vivid wily xenial yakkety zesty artful bionic cosmic disco eoan focal groovy hirsute impish jammy kinetic lunar mantic noble oracular plucky questing resolute";
     FIELDS
@@ -428,6 +428,8 @@ pub(crate) fn model(program: Program) -> Result<Recipe, String> {
             || field.starts_with("pacdeps_")
             || field == "mask"
             || field.starts_with("mask_")
+            || field == "coinstallable"
+            || field.starts_with("coinstallable_")
         {
             return Err(t!("pacscript.unsupported_field", field = field).into_owned());
         }
@@ -458,6 +460,8 @@ pub(crate) fn model(program: Program) -> Result<Recipe, String> {
                 || name.starts_with("pacdeps_")
                 || name.as_str() == "mask"
                 || name.starts_with("mask_")
+                || name.as_str() == "coinstallable"
+                || name.starts_with("coinstallable_")
         }) {
             return Err(t!("pacscript.unsupported_field", field = field).into_owned());
         }
@@ -497,7 +501,7 @@ pub(crate) fn model(program: Program) -> Result<Recipe, String> {
                 return Err(t!("pacscript.package_invariant", field = field).into_owned());
             }
         }
-        for field in ["coinstallable", "autodepends", "multiarch"] {
+        for field in ["autodepends", "multiarch"] {
             if metadata.contains_key(field)
                 && !matches!(scalar(metadata, field).as_deref(), Some("true" | "false"))
             {
@@ -606,6 +610,11 @@ pub(crate) fn model(program: Program) -> Result<Recipe, String> {
         };
         let metadata = &program.package_maps()[&function];
         let mut package = serde_json::Map::new();
+        let coinstallable = crate::pacscript_context::coinstallable(metadata)?;
+        if coinstallable == Some(true) && program.architecture(name) == "all" {
+            return Err(t!("recipe.coinstallable").into_owned());
+        }
+        package.insert("coinstallable".into(), serde_json::json!(coinstallable));
         if let Some(description) = scalar(metadata, "pkgdesc") {
             package.insert("pkgdesc".into(), description.into());
         }
@@ -641,10 +650,10 @@ pub(crate) fn model(program: Program) -> Result<Recipe, String> {
     // Per-output metadata already includes the global defaults and can replace them.
     map.insert("depends".into(), serde_json::json!([]));
     map.insert("backup".into(), serde_json::json!([]));
-    // Use the common declarative validator before attaching executable functions.
+    // Validate the common model with the effective architecture of each output.
     let mut recipe: Recipe = serde_json::from_value(map.into()).map_err(|e| e.to_string())?;
-    recipe.validate()?;
     recipe.pacscript = Some(program);
+    recipe.validate()?;
     Ok(recipe)
 }
 
@@ -777,9 +786,6 @@ pub(crate) fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-pub(crate) fn enabled(vars: &BTreeMap<String, Value>, key: &str) -> bool {
-    scalar(vars, key).as_deref() == Some("true")
-}
 pub(crate) fn relations(vars: &BTreeMap<String, Value>, key: &str) -> Vec<String> {
     let mut result = values(vars, key);
     if key == "suggests" {

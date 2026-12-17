@@ -225,6 +225,13 @@ Les signatures de tags ne sont pas vérifiées.
 - [x] **Git CMake** : dépendance de build CMake, configuration native et arguments
   déclaratifs, dossier de build séparé, CTest avec respect de `nocheck`,
   installation dans un dossier de préparation et mêmes contrôles Debian.
+- [x] **Git Meson** : Meson, Ninja et pkgconf en dépendances de build ; utiliser
+  le backend Meson de debhelper pour toutes les phases, avec dossier distinct
+  et chemins de bibliothèques multiarch natifs. Arguments déclaratifs dans
+  `[overrides]`, dont `--wrap-mode=default` si des sous-projets sont nécessaires.
+  MangoHud 0.8.4 est converti en debscript Git avec empreinte vérifiée et
+  manifestes Vulkan déclarés par architecture dans `coinstallable_files`.
+  La copie pacscript, son `.SRCINFO` et son ancien test shell/Python sont retirés.
 - [x] **Git Autoconf** : Autoconf, Automake, libtool et dh-autoreconf en
   dépendances de build ; régénération des entrées en sous-dossier, puis
   configuration, compilation et installation via les helpers Debian.
@@ -235,7 +242,7 @@ Les signatures de tags ne sont pas vérifiées.
 - [x] **Git DKMS** : paquet `Architecture: all`, `dh-sequence-dkms`, dépendance
   DKMS, configuration et version du module, sources et fichiers déclarés.
   Aucun module compilé ou installé sur l’hôte ; une sortie par recette.
-- [x] **Auto** : détecter Makefile, Cargo, CMake ou Autoconf sans ambiguïté.
+- [x] **Auto** : détecter Makefile, Cargo, CMake, Meson ou Autoconf sans ambiguïté.
   Les entrées Autoconf et leur Makefile généré constituent un seul système.
 - [x] **Sources Debian** : sources nommées via les index signés de leur suite,
   `.dsc` local ou HTTPS, SHA256 et taille de tous les composants avant extraction
@@ -249,7 +256,7 @@ Les signatures de tags ne sont pas vérifiées.
 Les archives de paquet source ne sont pas produites. Les niveaux de compatibilité
 debhelper autres que 13 restent à définir.
 
-- [x] Regrouper les sorties Makefile, CMake ou Autoconf d’un même dossier source
+- [x] Regrouper les sorties Makefile, CMake, Meson ou Autoconf d’un même dossier source
   pour configurer, construire, tester et installer une seule fois.
 - [x] Déclarer `install_files` dans chaque section de paquet partageant le dossier.
   Les chemins sont relatifs, littéraux, sans espaces ni motifs ; les dossiers
@@ -261,6 +268,43 @@ debhelper autres que 13 restent à définir.
   Les mappings globaux restent réservés aux recettes à une seule sortie.
 - [x] Supprimer les sorties Debian amont vérifiées mais non demandées du dossier
   protégé, sans les publier ni faire échouer son nettoyage.
+
+### Contenu des paquets étrangers coinstallables
+
+- [x] Garder la déclaration explicite, par sortie : `coinstallable = true`
+  dans un debscript ou `custom_fields=("Multi-Arch: same")` dans un pacscript.
+  Aucune déduction depuis le nombre d’architectures déclarées.
+- [x] Détecter l’architecture native avant les chroots et transmettre cette
+  valeur au worker. Garder les sorties natives complètes ; filtrer uniquement
+  les sorties étrangères coinstallables dont le moteur génère le packaging.
+  Les sources Debian, dont les `.dsc` et Mesa, conservent leur packaging amont
+  et ne sont jamais filtrées. Aucun champ `coinstallable` à ajouter à Mesa.
+- [x] Conserver les espaces de noms propres à la cible : bibliothèques sous
+  `/usr/lib/<multiarch>/` et `/lib/<multiarch>/`, en-têtes sous
+  `/usr/include/<multiarch>/` et `/usr/include/finclude/<multiarch>/`, GCC sous
+  `/usr/lib/gcc/<cible-gnu>/<version>/`, bibliothèque standard Rust sous
+  `/usr/lib/rustlib/<cible-rust>/lib/` et scripts GDB sous
+  `/usr/share/gdb/auto-load/usr/lib/<multiarch>/`.
+  Obtenir les identifiants multiarch et GNU avec `dpkg-architecture` dans la cible.
+  Ne pas autoriser globalement `/usr/share`, `/etc`, `lib32` ou `lib64`.
+- [x] Réserver `coinstallable_files` aux debscripts Git : liste commune de
+  chemins relatifs exacts ou table de listes par architecture Debian.
+  Les déclarations par paquet complètent les déclarations globales.
+  Vérifier les fichiers sélectionnés avant toute suppression, même pour un
+  build natif ; refuser dossiers, jokers, traversées et parents symboliques.
+  Les pacscripts refusent ce champ et toutes ses variantes, même vides.
+  Le mainteneur est responsable des exceptions ; aucune exception MangoHud,
+  Vulkan ou autre application n’est codée dans le moteur.
+- [x] Filtrer avant `dh_fixperms`, le strip et le calcul des dépendances.
+  Réutiliser les outils natifs `sh` et `find`, sans Python ni nouvelle dépendance
+  d’exécution. Journaliser les chemins supprimés et nettoyer les entrées
+  conffiles correspondantes. Ne comparer aucun build et ne consulter aucun
+  paquet installé. Produire directement les archives finales avec debhelper.
+
+Références : [politique des chemins Debian](https://www.debian.org/doc/debian-policy/ch-opersys.html#file-system-structure),
+[libc6-dev](https://packages.debian.org/trixie/i386/libc6-dev/filelist),
+[libstd-rust-dev](https://packages.debian.org/trixie/amd64/libstd-rust-dev/filelist)
+et [libstdc++6](https://packages.debian.org/trixie/i386/libstdc%2B%2B6/filelist).
 
 ### Parallélisme des constructions
 
@@ -286,12 +330,12 @@ La section `[overrides]` suit `backup` dans le sample et contient cinq champs :
   configuration. Aucune exécution à la lecture ni à la génération sur l’hôte.
 - [x] `configure`, `build`, `test`, `install` : arguments supplémentaires aux
   commandes standard du backend, protégés littéralement, dont espaces et dollars.
-- [x] `test` raccordé à Makefile, CMake, Autoconf et Cargo. Une liste absente ou vide conserve
+- [x] `test` raccordé à Makefile, CMake, Meson, Autoconf et Cargo. Une liste absente ou vide conserve
   les tests standard ; elle ne les désactive pas. Le nom retenu est `test`.
 - [x] Refuser les phases incompatibles plutôt que les ignorer. Makefile et
   Cargo n’ont pas de commande standard `configure` ; les arguments non vides
   sont refusés. DKMS accepte `prepare`, mais pas les arguments des autres phases.
-- [x] `configure` raccordé à CMake et Autoconf. Pour Autoconf, exécuter `prepare`
+- [x] `configure` raccordé à CMake, Meson et Autoconf. Pour Autoconf, exécuter `prepare`
   avant la régénération, toujours sans privilèges dans le chroot.
 
 Ces champs ne remplacent pas des fonctions shell complètes. `clean` et un
@@ -300,7 +344,7 @@ exemples du modèle ne constituent pas une demande d’ajouter tous les backends
 
 ### systemd et scripts de maintenance
 
-- [x] `[systemd]` pour Git Makefile, CMake, Autoconf, Cargo et DKMS, avec deux booléens
+- [x] `[systemd]` pour Git Makefile, CMake, Meson, Autoconf, Cargo et DKMS, avec deux booléens
   indépendants `enable = false` et `start = false` par défaut, section absente
   comprise. L’activation au démarrage et le démarrage immédiat sont distincts.
 - [x] Générer `override_dh_installsystemd`, avec `--no-enable` et/ou `--no-start`
@@ -417,12 +461,21 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
 
 ### État automatisé actuel
 
-- Dernière matrice complète, Rust courant et Rust 1.85.1 : **117 tests réussis,
-  11 ignorés sans Pacstall ; 141 réussis, 13 ignorés avec Pacstall ; aucun échec**.
+- Migration de la coinstallabilité : suites complètes et Clippy strict validés
+  avec le Rust courant, avec et sans Pacstall. Les trois recettes migrées sont
+  validées sans acquisition ni build. Aucun nouveau build MangoHud n’est lancé.
+  Couverture ajoutée : héritage global/par sortie, variantes PAC, refus de
+  l’ancien champ, doublons et valeurs non prises en charge, paquets `all`,
+  génération unique du champ et préservation des métadonnées Debian amont.
+- Matrice complète actuelle, Rust courant : **124 tests réussis,
+  12 ignorés sans Pacstall ; 150 réussis, 14 ignorés avec Pacstall ; aucun échec**.
   Ce compte exclut les deux exécutions supplémentaires d’auxiliaires en
   sous-processus ; les anciens totaux additionnaient aussi ces résultats.
   Certains tests ignorés sont des auxiliaires de sous-processus ; tous ne sont
   pas des parcours natifs autonomes. Formatage et Clippy passent.
+- La matrice complète précédente sous Rust 1.85.1 comptait 117 réussites sans
+  Pacstall et 141 avec. Le nouveau parcours natif multiarch compile et passe
+  sous Rust 1.85.1 ; toute la matrice n’a pas été rejouée sous cette version.
 - Couverture : schéma, erreurs, relations, graphes, sources et empreintes,
   caches, publication, interruptions simulées, métadonnées et traductions.
 - Les tests des phases exécutent des helpers contrôlés pour vérifier l’ordre
@@ -433,6 +486,24 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
 
 ### Validations natives déjà obtenues
 
+- Meson : le petit paquet C coinstallable est également construit via les
+  helpers Meson natifs, en amd64 et i386. Arguments de configuration et de test,
+  phase `prepare`, chemins multiarch, filtrage, dépendances et installation
+  des deux `.deb` dans les deux ordres sont vérifiés sous Rust 1.85.1.
+  La vraie release Git MangoHud 0.8.4 et son empreinte sont acquises et vérifiées ;
+  son packaging Meson et ses exceptions par architecture sont générés sans
+  compilation du projet. Aucun nouveau build MangoHud complet n’a été lancé.
+- Filtrage multiarch : deux minuscules recettes C Git et une recette PAC,
+  construites en amd64 et i386 dans deux chroots frais avec caches existants.
+  Le paquet natif reste complet ; le paquet étranger coinstallable conserve
+  sa bibliothèque, son lien et le fichier déclaré. Le paquet non coinstallable
+  reste complet, même en i386. Le binaire retiré ne contribue plus à la
+  dépendance libc6 ; ses entrées conffiles supprimées ne restent pas déclarées.
+  Les deux `.deb` coinstallables s’installent avec dpkg dans les deux ordres,
+  y compris i386 seul avant amd64. Vérification des fichiers et exécution de
+  l’outil natif réussies. Aucun build MangoHud, Mesa ou autre gros paquet.
+  La première tentative avait une référence Git erronée dans la fixture ;
+  la relance corrigée et les deux ordres d’installation finissent sans erreur.
 - Petits projets CMake, Autoconf, Makefile et source Debian dans une session
   commune : arguments `configure`, préparation avant autoreconf, CTest,
   installation unique par dossier et répartition de fichiers vérifiés.
@@ -606,8 +677,17 @@ sont disponibles uniquement dans une compilation avec le composant `pacstall`.
   phases ; isoler chaque fonction de paquet dans un sous-processus Bash.
   `configure` n’est pas une phase automatique du format PAC.
 - [x] Gérer `pkgname` simple ou multiple, `gives`, les descriptions et dépendances
-  statiques par sortie, les sorties `all`, `coinstallable`, `autodepends` et les
+  statiques par sortie, les sorties `all`, `autodepends` et les
   bibliothèques privées déclarées pour `dh_shlibdeps`.
+- [x] Garder la coinstallabilité explicite : `custom_fields=("Multi-Arch: same")`
+  devient `coinstallable = true` dans le modèle debscript commun, par sortie.
+  `Multi-Arch: no` devient `false` ; `foreign` et `allowed` restent refusés.
+  Refuser l’ancienne variable PAC non standard `coinstallable`, même par cible
+  ou dans une fonction de paquet. Migrer MangoHud, libstrangle et libstd Rust.
+  Le debscript accepte ce booléen globalement et dans `[package."nom"]` ;
+  la valeur propre au paquet remplace le défaut global. Sans déclaration,
+  aucune déduction depuis les architectures ; préserver les champs Debian amont.
+  Refuser `true` pour les paquets `all`, DKMS et les paquets de dépôt.
 - [x] Conserver le marqueur `VERSION-pacscriptREVISION`, avec `epoch` facultatif.
   Adapter les contraintes `-pacstall` entre sorties du même pacscript lorsque
   ces contraintes désignent explicitement leurs noms de paquets.

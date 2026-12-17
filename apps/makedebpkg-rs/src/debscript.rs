@@ -43,10 +43,55 @@ impl PackageNames {
     }
 }
 
+/// A common list, or exact file lists selected by Debian binary architecture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CoinstallableFiles {
+    Common(Vec<String>),
+    Architectures(BTreeMap<String, Vec<String>>),
+}
+
+impl Default for CoinstallableFiles {
+    fn default() -> Self {
+        Self::Common(Vec::new())
+    }
+}
+
+impl CoinstallableFiles {
+    fn entries(&self) -> Vec<(Option<&str>, &str)> {
+        match self {
+            Self::Common(paths) => paths.iter().map(|path| (None, path.as_str())).collect(),
+            Self::Architectures(targets) => targets
+                .iter()
+                .flat_map(|(arch, paths)| {
+                    paths
+                        .iter()
+                        .map(move |path| (Some(arch.as_str()), path.as_str()))
+                })
+                .collect(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries().is_empty()
+    }
+
+    fn valid_architectures(&self) -> bool {
+        match self {
+            Self::Common(_) => true,
+            Self::Architectures(targets) => targets.keys().all(|arch| {
+                crate::config::valid_target(arch) && !matches!(arch.as_str(), "any" | "all")
+            }),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Package {
     pub pkgdesc: Option<String>,
+    pub coinstallable: Option<bool>,
+    pub coinstallable_files: CoinstallableFiles,
     pub sourcedir: Option<String>,
     pub depends: Vec<String>,
     pub backup: Vec<String>,
@@ -122,6 +167,9 @@ pub struct Recipe {
     pub target: Option<String>,
     #[serde(default)]
     pub arch: Vec<String>,
+    pub coinstallable: Option<bool>,
+    #[serde(default)]
+    pub coinstallable_files: CoinstallableFiles,
     #[serde(rename = "type")]
     pub kind: Option<String>,
     pub buildsystem: Option<String>,
@@ -176,6 +224,28 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    pub(crate) fn coinstallable_files(&self, name: &str) -> Vec<(Option<&str>, &str)> {
+        self.coinstallable_files
+            .entries()
+            .into_iter()
+            .chain(
+                self.package
+                    .get(name)
+                    .into_iter()
+                    .flat_map(|package| package.coinstallable_files.entries()),
+            )
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    pub(crate) fn coinstallable(&self, name: &str) -> Option<bool> {
+        self.package
+            .get(name)
+            .and_then(|package| package.coinstallable)
+            .or(self.coinstallable)
+    }
+
     pub fn build_jobs(&self, available: usize) -> Result<usize, String> {
         self.nproc_limit
             .as_ref()
@@ -336,6 +406,20 @@ impl Recipe {
             if !package_name(name) || !seen.insert(name) {
                 return Err(t!("recipe.invalid_name", name = format!("{name:?}")).into_owned());
             }
+            if self.coinstallable(name) == Some(true)
+                && (self.binary_architecture(
+                    name,
+                    if self.arch.iter().any(|arch| arch == "all") {
+                        "all"
+                    } else {
+                        "any"
+                    },
+                ) == "all"
+                    || self.kind.as_deref() == Some("dkms")
+                    || self.kind.as_deref() == Some("repository"))
+            {
+                return Err(t!("recipe.coinstallable").into_owned());
+            }
         }
         if self
             .pkgbase
@@ -348,6 +432,54 @@ impl Recipe {
             return Err(t!("recipe.empty_source").into());
         }
         let git = self.from.as_deref() == Some("git");
+        let has_extra_files = !self.coinstallable_files.is_empty()
+            || self
+                .package
+                .values()
+                .any(|package| !package.coinstallable_files.is_empty());
+        if has_extra_files && (!git || self.is_pacscript()) {
+            return Err(t!("multiarch.debscript_only").into_owned());
+        }
+        if has_extra_files
+            && !names
+                .iter()
+                .any(|name| self.coinstallable(name) == Some(true))
+        {
+            return Err(t!("multiarch.file_path", path = "coinstallable_files").into_owned());
+        }
+        for name in names {
+            let package_files = self
+                .package
+                .get(name)
+                .map(|package| package.coinstallable_files.entries())
+                .unwrap_or_default();
+            if !self.coinstallable_files.valid_architectures()
+                || self
+                    .package
+                    .get(name)
+                    .is_some_and(|package| !package.coinstallable_files.valid_architectures())
+            {
+                return Err(t!("recipe.arch").into_owned());
+            }
+            if !package_files.is_empty() && self.coinstallable(name) != Some(true) {
+                return Err(t!("multiarch.file_path", path = name.as_str()).into_owned());
+            }
+            for (_, path) in self.coinstallable_files(name) {
+                if path.is_empty()
+                    || path.ends_with('/')
+                    || path
+                        .split('/')
+                        .any(|part| part.is_empty() || part == "." || part == "..")
+                    || path
+                        .chars()
+                        .any(|c| c.is_control() || "*?[]{}\\".contains(c))
+                    || Path::new(path).is_absolute()
+                    || path.split('/').next() == Some("DEBIAN")
+                {
+                    return Err(t!("multiarch.file_path", path = path).into_owned());
+                }
+            }
+        }
         if self.repository.is_some() && self.kind.as_deref() != Some("repository") {
             return Err(t!("repository.invalid").into_owned());
         }
@@ -419,7 +551,7 @@ impl Recipe {
         if let Some(system) = &self.buildsystem {
             if !matches!(
                 system.as_str(),
-                "auto" | "cargo" | "makefile" | "cmake" | "autoconf"
+                "auto" | "cargo" | "makefile" | "cmake" | "meson" | "autoconf"
             ) || !git
                 || self.kind.is_some()
             {

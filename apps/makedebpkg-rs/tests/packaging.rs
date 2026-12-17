@@ -80,6 +80,44 @@ fn prepared(root: &Path, fields: &str, split: bool) -> PreparedRecipe {
 }
 
 #[test]
+fn coinstallability_is_explicit_and_package_overrides_replace_global_defaults() {
+    for (fields, expected) in [
+        ("", 0),
+        ("coinstallable = false", 0),
+        ("coinstallable = true", 2),
+        (
+            "coinstallable = true\n[package.hello-data]\ncoinstallable = false",
+            1,
+        ),
+        ("[package.hello-data]\ncoinstallable = true", 1),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut prepared = prepared(
+            directory.path(),
+            &format!(
+                "pkgname = ['hello-native', 'hello-data']\npkgver = '1'\narch = ['amd64', 'i386']\n{fields}"
+            ),
+            true,
+        );
+        for (name, source) in [("hello-native", "app"), ("hello-data", "data")] {
+            prepared
+                .recipe
+                .package
+                .entry(name.into())
+                .or_default()
+                .sourcedir = Some(source.into());
+        }
+        let generated = generate_makefile(&prepared, "trixie").unwrap();
+        let control = std::fs::read_to_string(generated.directory.join("control")).unwrap();
+        assert_eq!(
+            control.matches("Multi-Arch: same\n").count(),
+            expected,
+            "{control}"
+        );
+    }
+}
+
+#[test]
 fn makefile_metadata_uses_debscript_versions_and_native_dependency_fields() {
     let directory = tempfile::tempdir().unwrap();
     let prepared = prepared(
@@ -571,8 +609,8 @@ fn unsupported_compat_levels_and_zero_build_jobs_fail_before_execution() {
 }
 
 #[test]
-fn cmake_and_autoconf_configure_arguments_stay_literal_and_run_after_prepare() {
-    for backend in ["cmake", "autoconf"] {
+fn configured_backends_keep_arguments_literal_and_run_after_prepare() {
+    for backend in ["cmake", "meson", "autoconf"] {
         let directory = tempfile::tempdir().unwrap();
         let mut prepared = prepared(
             directory.path(),
@@ -591,6 +629,14 @@ fn cmake_and_autoconf_configure_arguments_stay_literal_and_run_after_prepare() {
                 "cmake_minimum_required(VERSION 3.16)\n",
             )
             .unwrap();
+        } else if backend == "meson" {
+            std::fs::write(
+                prepared.source.directory.join("meson.build"),
+                "project('example', 'c')\n",
+            )
+            .unwrap();
+            std::fs::remove_file(prepared.source.directory.join("Makefile")).unwrap();
+            prepared.recipe.buildsystem = Some("auto".into());
         } else {
             std::fs::write(
                 prepared.source.directory.join("configure.ac"),
@@ -604,6 +650,13 @@ fn cmake_and_autoconf_configure_arguments_stay_literal_and_run_after_prepare() {
         assert!(rules.contains("--builddirectory=debian/build-0"));
         if backend == "cmake" {
             assert!(rules.contains("ctest --test-dir debian/build-0 --output-on-failure"));
+        }
+        if backend == "meson" {
+            let control = std::fs::read_to_string(generated.directory.join("control")).unwrap();
+            assert!(control.contains(", meson, ninja-build, pkgconf"));
+            for phase in ["clean", "build", "test", "install"] {
+                assert!(rules.contains(&format!("dh_auto_{phase} --buildsystem=meson")));
+            }
         }
         assert!(rules.contains("'VALUE=a b' 'LITERAL=$$(touch SHOULD_NOT_EXIST)'"));
         let phase = if backend == "autoconf" {

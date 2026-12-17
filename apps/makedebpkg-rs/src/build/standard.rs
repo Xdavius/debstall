@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Native debhelper phases for Makefile, CMake and Autoconf recipes.
+//! Native debhelper phases for Makefile, CMake, Meson and Autoconf recipes.
 
 use crate::{
     packaging::{make_arguments, make_quote},
@@ -18,6 +18,7 @@ pub(crate) fn detect(prepared: &PreparedRecipe) -> Result<&'static str, String> 
         "cargo" => return Ok("cargo"),
         "makefile" => return Ok("makefile"),
         "cmake" => return Ok("cmake"),
+        "meson" => return Ok("meson"),
         "autoconf" => return Ok("autoconf"),
         "auto" => {}
         _ => return Err(t!("backend.ambiguous").into_owned()),
@@ -31,6 +32,7 @@ pub(crate) fn detect(prepared: &PreparedRecipe) -> Result<&'static str, String> 
     let candidates: Vec<_> = [
         ("cargo", directory.join("Cargo.toml").is_file()),
         ("cmake", directory.join("CMakeLists.txt").is_file()),
+        ("meson", directory.join("meson.build").is_file()),
         ("autoconf", autoconf),
         (
             "makefile",
@@ -94,7 +96,7 @@ pub(crate) fn rules(
         if backend != "makefile" {
             write!(option, " --builddirectory=debian/build-{index}").unwrap();
         }
-        if backend == "cmake" || backend == "autoconf" {
+        if matches!(backend, "cmake" | "meson" | "autoconf") {
             writeln!(
                 rules,
                 "\tdh_auto_configure {option} -- {}",

@@ -21,6 +21,7 @@ use std::{
 #[serde(deny_unknown_fields)]
 struct Work {
     architecture: String,
+    native_architecture: Option<String>,
     suite: String,
     lintian: bool,
     cache_ttl_seconds: u64,
@@ -63,6 +64,19 @@ pub fn run_with_sources(
         }
     }
     let cancellation = crate::process::Cancellation::new()?;
+    let native_architecture = if plan.groups.values().flatten().any(|job| {
+        (job.recipe.from.as_deref() == Some("git") || job.recipe.is_pacscript())
+            && job
+                .recipe
+                .pkgname
+                .as_slice()
+                .iter()
+                .any(|name| job.recipe.coinstallable(name) == Some(true))
+    }) {
+        Some(crate::config::native_architecture()?)
+    } else {
+        None
+    };
     use std::os::unix::fs::PermissionsExt;
     let staging = tempfile::Builder::new()
         .prefix("makedebpkg-rs-")
@@ -96,6 +110,7 @@ pub fn run_with_sources(
         fs::create_dir(&inputs).map_err(|e| e.to_string())?;
         let mut work = Work {
             architecture: environment.architecture.clone(),
+            native_architecture: native_architecture.clone(),
             suite: environment.suite.clone(),
             lintian: config.lintian,
             cache_ttl_seconds: policy.ttl.as_secs(),
@@ -592,6 +607,12 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
         );
         build.env("DEB_BUILD_OPTIONS", format!("parallel={jobs}"));
         build.env("CARGO_BUILD_JOBS", jobs.to_string());
+        build.env(
+            "MAKEDEBPKG_NATIVE_ARCH",
+            work.native_architecture
+                .as_deref()
+                .unwrap_or(&work.architecture),
+        );
         let result = checked(&mut build);
         result?;
         if work.lintian {

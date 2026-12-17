@@ -35,14 +35,7 @@ pub(crate) const ARRAYS: &[&str] = &[
     "noextract",
     "private_libdirs",
 ];
-pub(crate) const SCALARS: &[&str] = &[
-    "gives",
-    "pkgdesc",
-    "url",
-    "priority",
-    "autodepends",
-    "coinstallable",
-];
+pub(crate) const SCALARS: &[&str] = &["gives", "pkgdesc", "url", "priority", "autodepends"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Resolved {
@@ -289,7 +282,6 @@ pub(crate) fn custom_fields(raw: &Variables) -> Result<BTreeMap<String, String>,
         "description",
         "installed-size",
         "pre-depends",
-        "multi-arch",
         "built-using",
         "package-type",
         "auto-built-package",
@@ -332,6 +324,7 @@ pub(crate) fn custom_fields(raw: &Variables) -> Result<BTreeMap<String, String>,
         });
         if !valid
             || RESERVED.contains(&lower.as_str())
+            || lower == "multi-arch" && !matches!(value.trim(), "same" | "no")
             || lower.starts_with("x-debstall-")
             || lower.starts_with("xb-")
             || value.trim().is_empty()
@@ -357,6 +350,12 @@ pub(crate) fn custom_fields(raw: &Variables) -> Result<BTreeMap<String, String>,
         fields.insert(name.into(), value);
     }
     Ok(fields)
+}
+
+pub(crate) fn coinstallable(raw: &Variables) -> Result<Option<bool>, String> {
+    Ok(custom_fields(raw)?
+        .get("Multi-Arch")
+        .map(|value| value == "same"))
 }
 
 pub(crate) fn validate_kernel(raw: &Variables) -> Result<(), String> {
@@ -418,7 +417,7 @@ mod tests {
 pkgver=1
 makeconflicts=('obsolete-build>=2')
 checkconflicts=(obsolete-test)
-custom_fields=('Banana: portable value')
+custom_fields=('Banana: portable value' 'Multi-Arch: same')
 package() {
     checkconflicts+=(extra-test)
     custom_fields+=('Build-Note: first line
@@ -431,6 +430,7 @@ second line')
         std::fs::write(&path, source).unwrap();
         let recipe = crate::pacscript::translate(&path, source).unwrap();
         let recipe = resolve(&recipe, "trixie", "amd64").unwrap();
+        assert_eq!(recipe.package["probe"].coinstallable, Some(true));
         let destination = root.path().join("prepared");
         let cache = crate::cache::Cache::new(root.path().join("cache"));
         crate::build::pacscript::prepare(
@@ -449,13 +449,19 @@ second line')
             "{control}"
         );
         assert!(control.contains("XB-Banana: portable value\n"));
+        assert_eq!(control.matches("Multi-Arch: same\n").count(), 1);
+        assert!(!control.contains("XB-Multi-Arch"));
         assert!(control.contains("XB-Build-Note: first line\n .\n second line\n"));
         assert!(control.contains("Homepage: https://example.org/package\n"));
         let runner =
             std::fs::read_to_string(destination.join("source/debian/pacscript-build.bash"))
                 .unwrap();
         assert!(!runner.contains("custom_fields+=("));
-        assert!(runner.contains("custom_fields=('Banana: portable value' 'Build-Note:"));
+        assert!(
+            runner.contains(
+                "custom_fields=('Banana: portable value' 'Multi-Arch: same' 'Build-Note:"
+            )
+        );
         for field in [
             "Depends: injected",
             "Standards-Version: injected",
@@ -465,6 +471,56 @@ second line')
         ] {
             let raw = BTreeMap::from([("custom_fields".into(), Value::Array(vec![field.into()]))]);
             assert!(custom_fields(&raw).is_err(), "{field}");
+        }
+    }
+
+    #[test]
+    fn multiarch_translation_resolves_targets_and_split_outputs() {
+        let source = r#"pkgname=(probe probe-data)
+pkgver=1
+arch=(amd64 i386)
+custom_fields_i386=('Multi-Arch: same')
+package_probe() { :; }
+package_probe-data() {
+    arch=(all)
+    custom_fields_i386=('Multi-Arch: no')
+    :
+}
+"#;
+        let recipe =
+            crate::pacscript::translate(std::path::Path::new("probe.pacscript"), source).unwrap();
+        let native = resolve(&recipe, "trixie", "amd64").unwrap();
+        assert_eq!(native.package["probe"].coinstallable, None);
+        let foreign = resolve(&recipe, "trixie", "i386").unwrap();
+        assert_eq!(foreign.package["probe"].coinstallable, Some(true));
+        assert_eq!(foreign.package["probe-data"].coinstallable, Some(false));
+    }
+
+    #[test]
+    fn unsupported_multiarch_declarations_and_legacy_pac_fields_are_rejected() {
+        let path = std::path::Path::new("probe.pacscript");
+        for field in [
+            "coinstallable=true",
+            "coinstallable=false",
+            "coinstallable_i386=true",
+            "coinstallable_ubuntu=true",
+            "coinstallable_files=('usr/share/probe/exact')",
+            "coinstallable_files_i386=('usr/share/probe/exact')",
+            "coinstallable_files_ubuntu=('usr/share/probe/exact')",
+            "custom_fields=('Multi-Arch: foreign')",
+            "custom_fields=('Multi-Arch: allowed')",
+            "custom_fields=('Multi-Arch: same' 'Multi-Arch: no')",
+            "custom_fields=('Multi-Arch: same'); arch=(all)",
+        ] {
+            for source in [
+                format!("pkgname=probe\npkgver=1\n{field}\npackage() {{ :; }}\n"),
+                format!("pkgname=probe\npkgver=1\npackage() {{\n{field}\n:;\n}}\n"),
+            ] {
+                assert!(
+                    crate::pacscript::translate(path, &source).is_err(),
+                    "{source}"
+                );
+            }
         }
     }
 

@@ -157,6 +157,7 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         "cargo" => &["cargo", "rustc", "pkgconf"][..],
         "dkms" => &["dh-sequence-dkms"][..],
         "cmake" => &["cmake"][..],
+        "meson" => &["meson", "ninja-build", "pkgconf"][..],
         "autoconf" => &["autoconf", "automake", "libtool", "dh-autoreconf"][..],
         _ => &[][..],
     } {
@@ -247,12 +248,21 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
             depends.join(", ")
         )
         .unwrap();
+        if recipe.coinstallable(name) == Some(true) {
+            if architecture == "all" {
+                return Err(t!("recipe.coinstallable").into_owned());
+            }
+            writeln!(control, "Multi-Arch: same").unwrap();
+        }
         #[cfg(feature = "pacstall")]
         if let Some(program) = &recipe.pacscript {
             if let Some(url) = crate::pacscript::scalar(program.metadata(name), "url") {
                 writeln!(control, "Homepage: {url}").unwrap();
             }
             for (field, value) in crate::pacscript_context::custom_fields(program.metadata(name))? {
+                if field == "Multi-Arch" {
+                    continue;
+                }
                 writeln!(control, "XB-{field}: {value}").unwrap();
             }
             if let Some(crate::pacscript::Value::Scalar(priority)) =
@@ -264,12 +274,6 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
                     return Err(t!("pacscript.priority").into_owned());
                 }
                 writeln!(control, "Priority: {priority}").unwrap();
-            }
-            if crate::pacscript::enabled(program.metadata(name), "coinstallable") {
-                if architecture == "all" {
-                    return Err(t!("pacscript.coinstallable").into_owned());
-                }
-                writeln!(control, "Multi-Arch: same").unwrap();
             }
         }
         for (field, values) in [
@@ -390,6 +394,7 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         );
     }
     append_file_mappings(prepared, &debian, &mut rules)?;
+    crate::multiarch::install(recipe, &debian, &mut rules)?;
     crate::maintscripts::install(recipe, &prepared.root, &prepared.inputs, &debian)?;
     let systemd = recipe.systemd.clone().unwrap_or_default();
     rules.push_str("\noverride_dh_installsystemd:\n\tdh_installsystemd");
