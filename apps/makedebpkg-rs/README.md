@@ -44,7 +44,7 @@ makedebpkg-rs --suite trixie --arch amd64 --print0 recipe1.debscript
 Direct invocation supports Git Makefile, CMake, Autoconf and Cargo recipes, Git DKMS source
 packages, native Debian source packages and declarative repository packages.
 `buildsystem = "auto"` selects one supported system only when unambiguous.
-It requires native `git`, `curl` for downloads, `mmdebstrap`, `unshare`, `chroot`, Debian archive
+It requires native `git`, `curl` for downloads, `mmdebstrap`, `arch-test`, `unshare`, `chroot`, Debian archive
 keys and working user namespaces with subordinate UID/GID mappings.
 The control worker runs with the host filesystem root and invokes the
 target's native tools through `chroot`, so it need not run against the
@@ -542,7 +542,7 @@ cargo run -- --check-chroots --suite trixie --arch amd64 \
 ```
 
 This explicit mode downloads Debian packages and creates temporary environments.
-It requires native `mmdebstrap`, Debian archive keyrings and working
+It requires native `mmdebstrap`, `arch-test`, Debian archive keyrings and working
 Linux namespace support. It uses `--mode=unshare`. Ordinary users also need
 subordinate UID/GID mappings and their native mapping tools. The engine does
 not invoke sudo or activate repositories on the host.

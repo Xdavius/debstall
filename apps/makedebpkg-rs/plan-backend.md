@@ -61,7 +61,7 @@ reste une référence pour le comportement des clients et du moteur Bash.
 Le moteur Rust valide les recettes, prépare les groupes et les entrées, pilote
 les commandes natives, gère les erreurs et publie les résultats.
 
-- Sur l’hôte : Git, curl selon le téléchargement, mmdebstrap, unshare, chroot,
+- Sur l’hôte : Git, curl selon le téléchargement, mmdebstrap, arch-test, unshare, chroot,
   clés d’archive Debian et outils de correspondance des UID/GID si nécessaires.
 - Dans le chroot : APT, dpkg-source, dpkg-buildpackage, dpkg-deb, debhelper et
   outils du backend. Lintian est installé dans la cible si explicitement demandé.
@@ -128,6 +128,11 @@ se succèdent sans remise à zéro ; elles gardent leurs propres dossiers et UID
 sont compatibles. Deux commandes successives créent deux environnements neufs,
 tout en réutilisant les téléchargements conservés. Une construction pour amd64
 et i386 forme deux groupes. Le support noyau ou binfmt approprié reste nécessaire.
+
+Chaque groupe transmet explicitement `--architectures=ARCH` à mmdebstrap,
+y compris pour la cible native. Un hook vérifie ensuite l’architecture réelle
+avec `dpkg --print-architecture` avant toute construction. `arch-test` est une
+dépendance d’exécution du moteur pour permettre la détection des cibles étrangères.
 
 Le worker de contrôle Rust s’exécute hors de la racine du chroot et appelle
 ses outils par chroot : il ne dépend pas de la libc de la cible. Son exécutable
@@ -412,8 +417,8 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
 
 ### État automatisé actuel
 
-- Dernière matrice complète, Rust courant et Rust 1.85.1 : **116 tests réussis,
-  11 ignorés sans Pacstall ; 140 réussis, 13 ignorés avec Pacstall ; aucun échec**.
+- Dernière matrice complète, Rust courant et Rust 1.85.1 : **117 tests réussis,
+  11 ignorés sans Pacstall ; 141 réussis, 13 ignorés avec Pacstall ; aucun échec**.
   Ce compte exclut les deux exécutions supplémentaires d’auxiliaires en
   sous-processus ; les anciens totaux additionnaient aussi ces résultats.
   Certains tests ignorés sont des auxiliaires de sous-processus ; tous ne sont
@@ -487,6 +492,17 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
   L’ancien test CLI négatif utilise maintenant une recette absente plutôt
   qu’un build Mesa réel dépendant des permissions de l’environnement.
   Le build MangoHud interrompu n’a pas été relancé pour ce contrôle.
+- MangoHud 0.8.4 en pacscript : construction complète amd64 et i386 réussie
+  avec 12 tâches et publication commune. Bibliothèques ELF64/ELF32, architectures
+  Debian, versions `0.8.4-pacscript1`, `Multi-Arch: same` et fichiers partagés
+  identiques vérifiés. Les archives de débogage correspondantes sont conservées.
+  Ce contrôle a révélé l’absence d’architecture explicite dans l’appel mmdebstrap :
+  corrigée par `--architectures=ARCH`, avec test des arguments amd64/i386/arm64.
+  `arch-test` est désormais une dépendance native déclarée du moteur ; le précontrôle
+  d’un vrai chroot i386 réussit avant la construction. Le conteneur de contrôle
+  reste amd64 et le worker appelle les outils natifs de chaque racine cible.
+  La construction et la coinstallation des fichiers ont été contrôlées ;
+  l’affichage de l’overlay dans une application graphique n’a pas été testé.
 
 Les conteneurs créés pour ces contrôles ont été supprimés. Les journaux locaux
 sous `/tmp` sont des preuves temporaires, pas des artefacts durables garantis.

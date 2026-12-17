@@ -51,6 +51,35 @@ fn fake_tool(directory: &std::path::Path, status: u8) -> std::path::PathBuf {
 
 #[cfg(unix)]
 #[test]
+fn bootstrap_receives_the_requested_architecture_before_creating_the_chroot() {
+    let directory = tempfile::tempdir().unwrap();
+    let tool = fake_tool(directory.path(), 0);
+    for architecture in ["amd64", "i386", "arm64"] {
+        let target = Environment {
+            architecture: architecture.into(),
+            ..environment(false)
+        };
+        let session = Session::check(&target, 1, directory.path()).unwrap();
+        session.run_with(&tool).unwrap();
+        let args = std::fs::read_to_string(directory.path().join("mmdebstrap.arguments")).unwrap();
+        let architectures: Vec<_> = args
+            .lines()
+            .filter(|arg| arg.starts_with("--architectures="))
+            .collect();
+        assert_eq!(
+            architectures,
+            [format!("--architectures={architecture}")],
+            "{args}"
+        );
+        assert!(
+            args.contains(&format!("= '{architecture}'")),
+            "the target verification hook must remain enabled"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn bootstrap_runs_once_for_multiple_jobs_and_preserves_failures() {
     let directory = tempfile::tempdir().unwrap();
     let tool = fake_tool(directory.path(), 0);

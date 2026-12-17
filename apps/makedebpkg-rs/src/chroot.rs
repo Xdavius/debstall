@@ -72,6 +72,7 @@ impl Session {
         .into_iter()
         .map(OsString::from)
         .collect();
+        arguments.push(format!("--architectures={}", environment.architecture).into());
         arguments.push(format!("--setup-hook=sync-in {archives} /var/cache/apt/archives/").into());
         arguments.push(format!("--customize-hook=test \"$(chroot \"$1\" /usr/bin/dpkg --print-architecture)\" = '{}'", environment.architecture).into());
         arguments.push("--customize-hook=test ! -e \"$1/tmp/makedebpkg-rs-session-check\" && touch \"$1/tmp/makedebpkg-rs-session-check\"".into());
