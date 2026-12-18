@@ -263,6 +263,12 @@ fn recipe_paths_cannot_escape_their_directory() {
         "patches = ['/outside.patch']",
         "local_files = ['../key:/usr/share/key']",
         "files = ['file:/usr/../etc/file']",
+        "folders = ['../docs:/usr/share/docs']",
+        "folders = ['docs:usr/share/docs']",
+        "folders = ['docs:/usr/../etc/docs']",
+        "folders = ['docs:/./DEBIAN/control']",
+        "folders = ['.:/usr/share/docs']",
+        "folders = ['.git:/usr/share/docs']",
         "local_files = ['file:/DEBIAN/postinst']",
         "[package.example]\nsourcedir = '../../outside'",
     ] {
@@ -274,6 +280,28 @@ fn recipe_paths_cannot_escape_their_directory() {
         ))
         .is_ok()
     );
+}
+
+#[test]
+fn folder_mappings_are_supported_for_single_and_split_git_recipes() {
+    let recipe = parse(&format!("{BASE}folders = ['docs:/usr/share/example/docs']")).unwrap();
+    assert_eq!(recipe.folders, ["docs:/usr/share/example/docs"]);
+    let split = BASE.replace("'example'", "['example', 'example-data']");
+    let recipe = parse(&format!(
+        "{split}[package.example-data]\nfolders = ['docs:/usr/share/example/docs']"
+    ))
+    .unwrap();
+    assert_eq!(
+        recipe.package["example-data"].folders,
+        ["docs:/usr/share/example/docs"]
+    );
+    assert!(
+        parse(&format!(
+            "{split}folders = ['docs:/usr/share/example/docs']"
+        ))
+        .is_err()
+    );
+    assert!(parse("pkgname='example'\nsource='example'\nfrom='trixie'\nfolders=['docs:/usr/share/example/docs']").is_err());
 }
 
 #[test]

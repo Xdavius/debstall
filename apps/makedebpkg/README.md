@@ -82,9 +82,10 @@ bootstrap with a diagnostic explaining how to enable the component.
 `--help` reports whether this executable includes Pacstall support.
 
 The dedicated [Rust engine build recipe](../../../recipes/packages/makedebpkg/makedebpkg.debscript)
-explicitly passes `--no-default-features --features pacstall` to build, test
-and install. The three phases must select the same features. Core-only
-packages can remove `--features pacstall` from all three lists. The Debstall
+uses the Makefile with `CARGO_FEATURES=pacstall` for build, test and install.
+The Makefile installs the executable and the complete documentation. The three
+phases must select the same features; core-only packages can omit
+`CARGO_FEATURES=pacstall` from all three lists. The Debstall
 recipe packages the frontend separately. The engine recipe tracks the
 `makedebpkg-rs` development branch, with a package version generated from the
 resolved commit. Publish the local source changes before building from GitHub.

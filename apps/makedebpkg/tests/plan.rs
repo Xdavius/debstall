@@ -78,7 +78,7 @@ fn contradictions_and_duplicate_recipes_fail_before_execution() {
 
 #[test]
 fn all_package_architecture_uses_concrete_chroot_architecture() {
-    let plan = Plan::prepare(&[recipe("debstall")], &config()).unwrap();
+    let plan = Plan::prepare(&[recipe("debstall-sh")], &config()).unwrap();
     assert_eq!(plan.groups.keys().next().unwrap().architecture, "amd64");
 }
 

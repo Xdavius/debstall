@@ -180,6 +180,8 @@ installations. They may also use `install_files` when an explicit split is wante
 ## Extra files and local inputs
 
 `files` maps an existing file in the Git source tree to a path inside the binary.
+`folders` recursively maps a Git source directory and its contents, including
+subdirectories, hidden files and symbolic links, preserving permissions.
 `local_files` maps a file beside the recipe. For a single-output recipe they can
 be global. For split recipes put them in the appropriate package section:
 
@@ -187,16 +189,19 @@ be global. For split recipes put them in the appropriate package section:
 [package.example-data]
 install_files = ["usr/share/example"]
 files = ["README:/usr/share/doc/example-data/README"]
+folders = ["examples:/usr/share/example/examples"]
 local_files = ["example.conf:/etc/example.conf"]
 backup = ["etc/example.conf"]
 ```
 
-Both mappings use `SOURCE:/DESTINATION`. They supplement the backend's staged
-installation. Local files are snapshotted and verified before packaging, including
-the executable bit. Replacing the original file after preparation does not change
-the snapshot. A directory cannot be used as an extra file mapping; use the build
-system or `install_files` for installed directories. Native Debian source packages
-keep their upstream file-installation rules and reject these package file fields.
+All three mappings use `SOURCE:/DESTINATION`. For `folders`, the destination
+names the directory containing the copied contents. Folder mappings run before
+individual file mappings. Folder source paths are relative to the Git checkout
+root and must name a subdirectory inside it.
+They supplement the backend's staged installation. Local files are snapshotted
+and verified before packaging, including the executable bit. Replacing the
+original file after preparation does not change the snapshot. Native Debian source
+packages retain their upstream file-installation rules.
 
 ## Dependencies and output selection
 

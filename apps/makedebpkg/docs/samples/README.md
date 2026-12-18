@@ -34,7 +34,8 @@ Open [01-git-head/example-tool.debscript](01-git-head/example-tool.debscript).
 The engine builds itself from a named branch, with a specific Cargo source directory
 and the optional Pacstall feature enabled in all three phases. The branch floats,
 so the recipe omits a fixed version and expected digest. This sample focuses on
-Cargo packaging. The catalog recipe also installs the documentation.
+Cargo packaging. The catalog recipe uses the Makefile to install both the
+executable and the complete documentation.
 
 Open [02-cargo-branch/makedebpkg.debscript](02-cargo-branch/makedebpkg.debscript).
 

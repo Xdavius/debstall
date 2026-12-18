@@ -61,6 +61,16 @@ fn prepared(root: &Path, fields: &str, split: bool) -> PreparedRecipe {
         std::fs::write(origin.join("data/Makefile"), "all:\n\ttrue\ninstall:\n\tinstall -Dm644 message $(DESTDIR)$(PREFIX)/share/hello-debscript/message\nclean:\n\ttrue\n").unwrap();
     }
     std::fs::write(origin.join("LICENSE"), "Copyright 2026 Packaging Test\nPermission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted.\n").unwrap();
+    std::fs::create_dir_all(origin.join("docs/nested")).unwrap();
+    std::fs::write(origin.join("docs/.hidden"), "hidden").unwrap();
+    std::fs::write(origin.join("docs/nested/a file"), "nested").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(
+        origin.join("docs/nested/a file"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("nested/a file", origin.join("docs/link")).unwrap();
     git(&origin, &["add", "."]);
     git(&origin, &["commit", "--quiet", "-m", "Test project"]);
     let recipe = root.join("example.debscript");
@@ -77,6 +87,74 @@ fn prepared(root: &Path, fields: &str, split: bool) -> PreparedRecipe {
         &root.join("prepared"),
     )
     .unwrap()
+}
+
+#[test]
+fn folder_mappings_install_complete_trees_into_the_selected_package() {
+    use std::os::unix::fs::PermissionsExt;
+    for (fields, name, split) in [
+        (
+            "pkgname = 'hello-native'\nfolders = ['docs:/usr/share/example/docs']",
+            "hello-native",
+            false,
+        ),
+        (
+            "pkgname = ['hello-native', 'hello-data']\n[package.hello-native]\nsourcedir = 'app'\n[package.hello-data]\nsourcedir = 'data'\nfolders = ['docs:/usr/share/example/docs']",
+            "hello-data",
+            true,
+        ),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let prepared = prepared(directory.path(), fields, split);
+        let generated = generate_makefile(&prepared, "trixie").unwrap();
+        let tools = directory.path().join("tools");
+        std::fs::create_dir(&tools).unwrap();
+        let install = tools.join("dh_auto_install");
+        std::fs::write(&install, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&install, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let status = Command::new("make")
+            .args(["-s", "-f", "debian/rules", "override_dh_auto_install"])
+            .current_dir(&prepared.source.directory)
+            .env(
+                "PATH",
+                format!("{}:{}", tools.display(), std::env::var("PATH").unwrap()),
+            )
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let installed = generated
+            .directory
+            .join(name)
+            .join("usr/share/example/docs");
+        assert_eq!(
+            std::fs::read_to_string(installed.join(".hidden")).unwrap(),
+            "hidden"
+        );
+        assert_eq!(
+            std::fs::read_to_string(installed.join("nested/a file")).unwrap(),
+            "nested"
+        );
+        assert_ne!(
+            std::fs::metadata(installed.join("nested/a file"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o111,
+            0
+        );
+        assert_eq!(
+            std::fs::read_link(installed.join("link")).unwrap(),
+            Path::new("nested/a file")
+        );
+        if split {
+            assert!(
+                !generated
+                    .directory
+                    .join("hello-native/usr/share/example/docs")
+                    .exists()
+            );
+        }
+    }
 }
 
 #[test]

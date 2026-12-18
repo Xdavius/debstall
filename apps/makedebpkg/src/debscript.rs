@@ -97,6 +97,7 @@ pub struct Package {
     pub backup: Vec<String>,
     pub install_files: Vec<String>,
     pub files: Vec<String>,
+    pub folders: Vec<String>,
     pub local_files: Vec<String>,
     #[serde(default)]
     pub scripts: Scripts,
@@ -185,6 +186,8 @@ pub struct Recipe {
     pub dkms_sources: Vec<String>,
     #[serde(default)]
     pub files: Vec<String>,
+    #[serde(default)]
+    pub folders: Vec<String>,
     #[serde(default)]
     pub local_files: Vec<String>,
     #[serde(default)]
@@ -622,17 +625,28 @@ impl Recipe {
                 relative_path(&format!("scripts.{name}"), value)?;
             }
         }
+        if !self.folders.is_empty() {
+            if !git {
+                return Err(t!("recipe.package_files").into_owned());
+            }
+            if names.len() > 1 {
+                return Err(t!("packaging.split_files").into_owned());
+            }
+        }
         for (field, values) in [
             ("patches", &self.patches),
             ("local_files", &self.local_files),
             ("files", &self.files),
+            ("folders", &self.folders),
             ("backup", &self.backup),
             ("dkms_sources", &self.dkms_sources),
             ("extramakedepends", &self.extramakedepends),
             ("extradepends", &self.extradepends),
         ] {
             for value in values {
-                if matches!(field, "files" | "local_files") {
+                if field == "folders" {
+                    folder_mapping(field, value)?;
+                } else if matches!(field, "files" | "local_files") {
                     mapping(field, value)?;
                 } else {
                     relative_path(field, value)?;
@@ -673,14 +687,21 @@ impl Recipe {
             }
             for (field, values) in [
                 ("files", &package.files),
+                ("folders", &package.folders),
                 ("local_files", &package.local_files),
             ] {
                 for value in values {
-                    mapping(&format!("package.{name}.{field}"), value)?;
+                    let field_name = format!("package.{name}.{field}");
+                    if field == "folders" {
+                        folder_mapping(&field_name, value)?;
+                    } else {
+                        mapping(&field_name, value)?;
+                    }
                 }
             }
             if (!package.install_files.is_empty()
                 || !package.files.is_empty()
+                || !package.folders.is_empty()
                 || !package.local_files.is_empty())
                 && !git
             {
@@ -828,6 +849,24 @@ fn mapping(field: &str, value: &str) -> Result<(), String> {
         .ok_or_else(|| t!("recipe.absolute_destination", field = field).into_owned())?;
     relative_path(field, destination)?;
     if destination == "DEBIAN" || destination.starts_with("DEBIAN/") || destination.ends_with('/') {
+        return Err(t!("recipe.invalid_destination", field = field).into_owned());
+    }
+    Ok(())
+}
+
+fn folder_mapping(field: &str, value: &str) -> Result<(), String> {
+    mapping(field, value)?;
+    let (source, destination) = value.split_once(':').expect("validated mapping");
+    let source = Path::new(source);
+    if !source
+        .components()
+        .any(|part| matches!(part, Component::Normal(_)))
+        || source.starts_with(".git")
+    {
+        return Err(t!("recipe.relative_path", field = field, value = value).into_owned());
+    }
+    let destination = Path::new(destination);
+    if destination == Path::new("/") || destination.starts_with("/DEBIAN") {
         return Err(t!("recipe.invalid_destination", field = field).into_owned());
     }
     Ok(())

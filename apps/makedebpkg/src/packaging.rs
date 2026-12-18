@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 use sha2::{Digest, Sha256};
@@ -66,7 +66,11 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
     {
         return Err(t!("recipe.package_files").into_owned());
     }
-    if names.len() > 1 && (!recipe.files.is_empty() || !recipe.local_files.is_empty()) {
+    if names.len() > 1
+        && (!recipe.files.is_empty()
+            || !recipe.folders.is_empty()
+            || !recipe.local_files.is_empty())
+    {
         return Err(t!("packaging.split_files").into_owned());
     }
     let commit = &prepared.source.commit;
@@ -557,12 +561,31 @@ fn append_file_mappings(
         let package = recipe.package.get(name);
         let mut destinations = BTreeSet::new();
         for mapping in recipe
+            .folders
+            .iter()
+            .chain(package.into_iter().flat_map(|p| &p.folders))
+        {
+            let (origin, destination) = mapping.split_once(':').expect("validated folder mapping");
+            if !destinations.insert(Path::new(destination)) {
+                return Err(t!("packaging.input").into_owned());
+            }
+            prepared.source.extra_folder(origin)?;
+            let target = make_quote(&format!("debian/{name}{destination}"));
+            writeln!(commands, "\tinstall -d -- {target}").unwrap();
+            writeln!(
+                commands,
+                "\tcp -a --no-preserve=ownership -- {} {target}/",
+                make_quote(&format!("{origin}/."))
+            )
+            .unwrap();
+        }
+        for mapping in recipe
             .files
             .iter()
             .chain(package.into_iter().flat_map(|p| &p.files))
         {
             let (origin, destination) = mapping.split_once(':').expect("validated mapping");
-            if !destinations.insert(destination) {
+            if !destinations.insert(Path::new(destination)) {
                 return Err(t!("packaging.input").into_owned());
             }
             let file = root
@@ -604,7 +627,7 @@ fn append_file_mappings(
             .enumerate()
         {
             let (origin, destination) = mapping.split_once(':').expect("validated mapping");
-            if !destinations.insert(destination) {
+            if !destinations.insert(Path::new(destination)) {
                 return Err(t!("packaging.input").into_owned());
             }
             let input = prepared

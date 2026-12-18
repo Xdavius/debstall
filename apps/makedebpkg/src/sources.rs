@@ -616,6 +616,18 @@ impl PreparedGit {
         }
         Ok(resolved)
     }
+
+    pub(crate) fn extra_folder(&self, relative: &str) -> Result<PathBuf, String> {
+        let root = self
+            .directory
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
+        let directory = self.source_directory(relative)?;
+        if directory == root || directory.starts_with(root.join(".git")) {
+            return Err(t!("git.source_directory", path = relative).into_owned());
+        }
+        Ok(directory)
+    }
 }
 
 #[derive(Debug)]
@@ -754,6 +766,14 @@ impl GitSource {
         for mapping in &recipe.files {
             let (origin, _) = mapping.split_once(':').expect("validated file mapping");
             check_file(&source.directory, "files", origin)?;
+        }
+        for mapping in recipe
+            .folders
+            .iter()
+            .chain(recipe.package.values().flat_map(|package| &package.folders))
+        {
+            let (origin, _) = mapping.split_once(':').expect("validated folder mapping");
+            source.extra_folder(origin)?;
         }
         let provenance = Provenance {
             format_version: 3,

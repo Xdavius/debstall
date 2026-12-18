@@ -756,8 +756,8 @@ Makefile phases use `dh_auto_build`, `dh_auto_test`, `dh_auto_clean` and
 Make and shell metacharacters in source paths are escaped separately.
 Split outputs may share one source directory using per-package `install_files`.
 Their build and installation run once; native helpers split the staging tree
-and reject unassigned files. Per-package `files` and `local_files` add explicit
-file mappings to the chosen binary. Distinct source directories still use
+and reject unassigned files. Per-package `files`, `folders` and `local_files` add source files,
+recursive source directories and local files to the chosen binary. Distinct source directories still use
 separate installations. See [the maintainer guide](DEBSCRIPT.md).
 
 Package descriptions and source directories override global values.

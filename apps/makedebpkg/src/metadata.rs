@@ -84,6 +84,7 @@ pub fn shell(recipe: &Recipe) -> String {
         ("suggests", &recipe.suggests),
         ("enhances", &recipe.enhances),
         ("debscript_files", &recipe.files),
+        ("debscript_folders", &recipe.folders),
         ("debscript_local_files", &recipe.local_files),
         ("debscript_dkms_sources", &recipe.dkms_sources),
     ] {
