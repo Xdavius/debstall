@@ -1,0 +1,25 @@
+pkgbase = "example"
+pkgname = ["example", "example-data"]
+pkgver = "1.2"
+epoch = 1
+pkgrel = "2"
+source = "https://example.org/example.git"
+from = "git"
+branch = "main"
+target = "trixie"
+arch = ["amd64", "arm64"]
+buildsystem = "cmake"
+nproc_limit = ":2"
+makedepends = ["libssl-dev"]
+
+[overrides]
+configure = ["-DBUILD_TESTING=ON"]
+
+[package.example]
+pkgdesc = "Example command line tool"
+install_files = ["usr/bin/example"]
+depends = ["example-data (= 1:1.2-makedebpkg2)"]
+
+[package.example-data]
+pkgdesc = "Data files for the example tool"
+install_files = ["usr/share/example"]

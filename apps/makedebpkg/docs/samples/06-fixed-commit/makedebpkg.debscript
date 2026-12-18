@@ -1,0 +1,9 @@
+pkgname = "makedebpkg"
+source = "https://github.com/Xdavius/debstall.git"
+from = "git"
+release = "a306e6444c7640ea6632a51ccfa45dd36c43bf82"
+sha256 = "152249d0d5d59a6c65e5b3cad2ed82175c3d481ffe7f1c19adf010e82185ff36"
+target = "trixie"
+arch = ["any"]
+buildsystem = "cargo"
+sourcedir = "apps/makedebpkg"

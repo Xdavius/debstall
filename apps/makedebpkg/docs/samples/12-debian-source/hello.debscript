@@ -1,0 +1,5 @@
+pkgname = "hello"
+source = "hello"
+from = "sid"
+target = "trixie"
+arch = ["amd64"]

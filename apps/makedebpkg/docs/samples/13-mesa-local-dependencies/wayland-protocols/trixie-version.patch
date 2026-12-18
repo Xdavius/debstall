@@ -1,0 +1,10 @@
+--- a/debian/changelog
++++ b/debian/changelog
+@@ -1 +1,7 @@
++wayland-protocols (1.50-1~bpo13+1~debstall1) trixie-backports; urgency=medium
++
++  * Rebuild the Wayland protocol definitions for Mesa on Debian 13.
++
++ -- Debstall <debstall@localhost>  Fri, 11 Dec 2026 00:00:00 +0000
++
+ wayland-protocols (1.50-1) unstable; urgency=medium

@@ -1,0 +1,10 @@
+pkgname = "it87-dkms"
+source = "https://github.com/frankcrawford/it87.git"
+from = "git"
+branch = "master"
+sha256 = "342871aa6782db9ad136e857d6ec9440b3bef03ecb7421ec92ceb89173a33f9e"
+target = "all"
+type = "dkms"
+dkms_name = "it87"
+dkms_sources = ["Makefile", "compat.h", "it87.c"]
+depends = ["dkms"]

@@ -1,0 +1,10 @@
+pkgname = "example-dkms"
+source = "https://example.org/example-dkms.git"
+from = "git"
+target = "trixie"
+type = "dkms"
+dkms_name = "example"
+dkms_sources = ["Makefile", "example.c"]
+depends = ["dkms"]
+files = ["install/example.conf:/usr/lib/modprobe.d/example-driver.conf"]
+local_files = ["example.conf:/usr/lib/modprobe.d/example-local.conf"]

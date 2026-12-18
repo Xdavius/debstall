@@ -1,0 +1,9 @@
+pkgbase = "libdrm"
+pkgname = ["libdrm-dev", "libdrm2", "libdrm-common", "libdrm-amdgpu1", "libdrm-freedreno1", "libdrm-intel1", "libdrm-nouveau2", "libdrm-radeon1"]
+source = "libdrm_2.4.134-3.dsc"
+sha256 = "14a47b201d672e1c3a4c13b105fb4c70d7265aab84948310ee5d1a30374171d5"
+target = "trixie"
+arch = ["amd64", "i386"]
+debian_backports = true
+repology = ["project: libdrm"]
+patches = ["trixie-version.patch"]

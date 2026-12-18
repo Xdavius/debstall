@@ -3,7 +3,7 @@
 Ce plan concerne le moteur de construction Rust autonome. Le client Bash se nomme
 `debstall-sh` et une future CLI Rust servant de wrapper sera développée séparément.
 
-Voir le [plan détaillé](plan-backend.md), le [format Debscript](DEBSCRIPT.md) et le
+Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT.md) et le
 [modèle de recette](../../../recipes/sample.debscript).
 
 ## Principes fondamentaux
@@ -50,17 +50,71 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](DEBSCRIPT.md) 
 - [ ] Détecter les dépendances de build masquées par le chroot partagé, en
   conservant le partage de la session.
 
-### Priorité 2 — Compléter le modèle Debscript
+### Priorité 2 — Étendre les sources et les types de paquets
 
-- [ ] Définir les niveaux de compatibilité debhelper supplémentaires, les
-  restrictions d’architecture et les profils de build des relations ajoutées.
-- [ ] Définir la politique systemd des sources Debian en préservant les règles
-  et scripts de maintenance amont.
+Les types existants sont `dkms` et `repository`. Une recette sans `type` utilise
+le parcours standard.
+
+- [ ] Accepter les archives sources et binaires HTTPS (TAR, ZIP, etc.) ainsi que
+  les fichiers locaux. Réutiliser l’acquisition et l’extraction vérifiées du
+  moteur commun. Prévoir les URL et empreintes adaptées à chaque architecture.
+- [ ] Permettre de compiler une archive source avec les systèmes de construction
+  existants (Makefile, CMake, Meson, Autoconf, Cargo).
+- [ ] Étendre `type` aux modes d’empaquetage suivants.
+  - `binary` — distribuer un binaire ou une archive précompilée, comme Ventoy.
+  - `appimage` — extraire une AppImage et installer l’application, son lanceur,
+    ses icônes et ses fichiers desktop/AppStream, comme GOverlay.
+  - `deb` — reconditionner un `.deb` amont en conservant les métadonnées et
+    scripts de maintenance nécessaires, avec version et architecture vérifiées
+    (RustDesk, par exemple).
+  - `meta` — empaqueter un ensemble de dépendances, selon les besoins réels.
+- [ ] Ajouter `buildsystem = "none"` pour installer directement les fichiers
+  déclarés (scripts, polices, thèmes, firmwares). Utiliser `files` et `local_files`
+  et les étendre aux sources acquises par archive si nécessaire.
+
+### Priorité 3 — Détection automatique
+
+- [ ] Ajouter `type = "auto"` et définir les règles de détection des modes
+  particuliers, notamment DKMS via `dkms.conf`. Un type explicite est prioritaire.
+  Préciser le comportement si la détection est ambiguë et si `type` est absent.
+- [ ] Garder `buildsystem = "auto"` comme défaut lorsque le champ est absent.
+  Étendre la détection existante aux sources extraites, avec un choix explicite
+  en cas d’ambiguïté. Réserver `none` à l’empaquetage direct de fichiers.
+
+### Priorité 4 — Systemd et Debhelper
+
+- [ ] Étendre `[systemd]` aux sources Debian reconstruites. Appliquer les options
+  `enable` et `start` de `dh_installsystemd` en préservant les règles et scripts
+  de maintenance amont. Définir la conduite à tenir en cas d’override existant.
+- [ ] Ajouter la politique d’activation des unités utilisateur avec
+  `dh_installsystemduser` et `[systemd.user] enable`. Vérifier les options prises
+  en charge par le debhelper de la cible.
+- [ ] Définir la gestion des unités systemd présentes dans les sources mais
+  absentes du dossier d’installation. Réutiliser les champs `files` et
+  `local_files` et la détection des unités installées par `dh_installsystemd`.
+- [ ] Valider `dh_installtmpfiles` et `dh_installsysusers` avec de petits paquets.
+  Réutiliser les séquences natives de Debhelper pour les fichiers correctement
+  installés et leurs fragments de scripts de maintenance.
+- [ ] Définir les niveaux de compatibilité debhelper supplémentaires (13 est
+  actuellement utilisé), les restrictions d’architecture et les profils de build
+  des relations ajoutées. Valider les extensions `dh-sequence-*` utiles aux
+  nouveaux backends via les dépendances de construction.
+
+### Priorité 5 — Isolation et caches
+
 - [ ] Définir l’isolation supplémentaire hors réseau et l’éviction physique
   des caches.
 
 ### Évolutions selon les besoins
 
+- [ ] Ajouter `--analyse-source URL` pour générer un modèle de Debscript depuis
+  une URL Git, une release (`…/releases/latest`, par exemple), une archive ou
+  un fichier `.deb`, `.AppImage` ou `.dsc`. Déduire les champs fiables et laisser
+  les autres à compléter. Définir l’enrichissement éventuel via les métadonnées
+  des hébergeurs. Voir les [exemples de référence](docs/SOURCE-ANALYSIS.md) et le
+  [plan détaillé](plan-backend.md#génération-assistée-de-recettes--évolution-future).
+- [ ] Évaluer la prise en charge de SHA512 en Debscript. Le traducteur PAC
+  accepte déjà cet algorithme.
 - [ ] Arguments de nettoyage et option de désactivation des tests.
 - [ ] Cache Cargo des index et dépendances Git.
 - [ ] Acquisition des sous-modules et objets LFS pour les Debscripts.

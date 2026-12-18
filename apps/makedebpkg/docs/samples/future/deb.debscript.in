@@ -1,0 +1,5 @@
+pkgname = "example-tool"
+source = "https://example.org/example-tool_1.2.3-1_amd64.deb"
+sha256 = "<SHA256_OF_DEB>"
+type = "deb"
+arch = ["amd64"]

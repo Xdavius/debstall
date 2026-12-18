@@ -1,0 +1,6 @@
+diff --git a/bin/mangoplot.py b/bin/mangoplot.py
+--- a/bin/mangoplot.py
++++ b/bin/mangoplot.py
+@@ -1 +1 @@
+-#!/usr/bin/env python
++#!/usr/bin/python3

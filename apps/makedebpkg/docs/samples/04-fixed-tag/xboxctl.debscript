@@ -1,0 +1,17 @@
+pkgname = "xboxctl"
+pkgdesc = "Inspect and update Xbox controller firmware"
+url = "https://github.com/bb441db/xboxctl"
+license = ["0BSD"]
+maintainer = ["Xdavius <66792063+Xdavius@users.noreply.github.com>"]
+source = "https://github.com/bb441db/xboxctl.git"
+from = "git"
+tag = "0.9.2"
+sha256 = "93911d89bb5dff6a7d6ecaf20ef82adee75ee3f1f46572192e4b174070d155b6"
+buildsystem = "cargo"
+target = "trixie"
+arch = ["amd64"]
+debian_backports = true
+makedepends = ["rustc>=1.99", "cargo>=1.99"]
+recommends = ["udev"]
+patches = ["fake-nano-write-reply.patch"]
+local_files = ["70-xboxctl.rules:/usr/lib/udev/rules.d/70-xboxctl.rules"]

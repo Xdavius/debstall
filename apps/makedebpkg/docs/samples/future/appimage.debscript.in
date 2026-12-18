@@ -1,0 +1,6 @@
+pkgname = "goverlay"
+pkgver = "2.0"
+source = "https://github.com/benjamimgois/goverlay/releases/download/2.0/goverlay-2.0-x86_64.AppImage"
+type = "appimage"
+sha256 = "3d4f57be0a28f07a71a4117ba80c83c51d5bccc48bdda42d1e80c48cc62e19d6"
+arch = ["amd64"]

@@ -637,7 +637,7 @@ Aucun gros build n’a été nécessaire ni lancé pour les derniers contrôles.
 - [x] Définir les fichiers et règles d’installation par sortie scindée quand
   plusieurs sorties Git partagent un même dossier source.
 - [x] Ajouter la sélection CLI des binaires publiés avec leurs dépendances réelles.
-- [x] Ajouter [DEBSCRIPT.md](DEBSCRIPT.md), guide des champs requis, défauts et
+- [x] Ajouter [DEBSCRIPT.md](docs/DEBSCRIPT.md), guide des champs requis, défauts et
   limites par backend, en conservant le sample comme guide des valeurs possibles.
 - [ ] Définir les autres niveaux de compatibilité debhelper, restrictions
   d’architecture et profils de build des relations ajoutées par une recette.
@@ -653,6 +653,33 @@ Aucun gros build n’a été nécessaire ni lancé pour les derniers contrôles.
   les releases aux autres hébergeurs, et les debscripts aux sous-modules et LFS.
   Le traducteur PAC dispose de ces acquisitions ; la vérification des signatures
   de tags reste une extension distincte.
+
+#### Génération assistée de recettes — évolution future
+
+- [ ] Ajouter `makedebpkg --analyse-source URL` pour fournir un modèle TOML de
+  Debscript sur stdout, à partir de la nature et du chemin de l’URL. Le résultat
+  doit rester éditable et respecter le format du sample. Les cas de référence
+  sont documentés dans [docs/SOURCE-ANALYSIS.md](docs/SOURCE-ANALYSIS.md).
+- [ ] Définir les règles de reconnaissance des URL, notamment les cas suivants.
+  - Dépôt Git ou URL terminée par `.git`. Proposer `from = "git"` et l’URL
+    normalisée du dépôt dans `source`.
+  - Page `…/releases/latest` d’un hébergeur pris en charge. Identifier le dépôt
+    et proposer `release = "latest"`.
+  - Page d’une release identifiée ou URL `…/releases/download/TAG/FICHIER`.
+    Déduire le tag ou la version lorsqu’ils sont explicites, et conserver l’URL
+    du fichier lorsqu’il s’agit d’un artefact de release.
+  - `.tar.gz`, `.tar.xz`, `.tar.bz2`, `.tar.zst`, `.tgz`, `.zip`. Reconnaître
+    une archive. Déterminer le type source ou binaire lorsque possible.
+  - `.deb`, `.AppImage`, `.dsc`. Proposer le type ou le mode source correspondant
+    dès qu’il est pris en charge par le moteur.
+- [ ] Définir comment traiter les URL ambiguës, paramètres, fragments et suffixes
+  de fichier, ainsi que l’identification éventuelle de la version et de
+  l’architecture depuis le nom de l’artefact. Laisser les champs incertains à
+  compléter et signaler les informations manquantes.
+- [ ] Décider du niveau d’enrichissement via les métadonnées des hébergeurs
+  (nom, description, licence, version, empreinte et fichiers par architecture).
+  Réutiliser les mécanismes de détection et d’acquisition du moteur. L’analyse
+  prépare une recette, sans exécuter ses phases de construction.
 
 ### 4. Traducteur pacscript vers le moteur commun — périmètre retenu terminé
 

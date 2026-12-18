@@ -1,0 +1,5 @@
+pkgname = "example-tool"
+source = "https://example.org/example-tool.git"
+from = "git"
+target = "trixie"
+arch = ["amd64"]

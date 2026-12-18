@@ -1,0 +1,7 @@
+pkgname = "example-tool"
+pkgver = "1.2.3"
+source = "https://example.org/example-tool-1.2.3-linux-x86_64.tar.xz"
+sha256 = "<SHA256_OF_ARCHIVE>"
+type = "binary"
+arch = ["amd64"]
+files = ["example-tool/bin/example-tool:/usr/bin/example-tool"]

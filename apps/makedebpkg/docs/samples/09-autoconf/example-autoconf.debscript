@@ -1,0 +1,10 @@
+pkgname = "example-autoconf"
+source = "https://example.org/example-autoconf.git"
+from = "git"
+target = "trixie"
+arch = ["any"]
+buildsystem = "autoconf"
+makedepends = ["pkgconf", "libssl-dev"]
+
+[overrides]
+configure = ["--disable-static"]

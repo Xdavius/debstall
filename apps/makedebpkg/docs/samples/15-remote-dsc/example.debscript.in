@@ -1,0 +1,5 @@
+pkgname = "example"
+source = "https://example.org/debian/pool/example_1.2-1.dsc"
+sha256 = "<SHA256_OF_DSC>"
+target = "trixie"
+arch = ["amd64"]

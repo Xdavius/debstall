@@ -1,0 +1,20 @@
+pkgname = "example-service"
+pkgdesc = "Example service with a local configuration"
+source = "https://example.org/example-service.git"
+from = "git"
+target = "trixie"
+arch = ["amd64"]
+buildsystem = "makefile"
+nproc_limit = "-2"
+makedepends = ["gcc", "pkgconf", "libssl-dev"]
+depends = ["ca-certificates"]
+files = ["packaging/example.service:/usr/lib/systemd/system/example.service"]
+local_files = ["example.conf:/etc/example.conf"]
+backup = ["etc/example.conf"]
+
+[systemd]
+enable = true
+start = false
+
+[scripts]
+postinst = "postinst"
