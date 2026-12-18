@@ -1,0 +1,841 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Declarative debscript parsing and validation. Recipes are never executed.
+
+use rust_i18n::t;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::dependencies::package_name;
+
+#[derive(Debug)]
+pub struct RecipeError {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl fmt::Display for RecipeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.path.display(), self.message)
+    }
+}
+
+impl std::error::Error for RecipeError {}
+
+/// The format allows one package name or a list of binary package names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PackageNames {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl PackageNames {
+    pub fn as_slice(&self) -> &[String] {
+        match self {
+            Self::One(name) => std::slice::from_ref(name),
+            Self::Many(names) => names,
+        }
+    }
+}
+
+/// A common list, or exact file lists selected by Debian binary architecture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CoinstallableFiles {
+    Common(Vec<String>),
+    Architectures(BTreeMap<String, Vec<String>>),
+}
+
+impl Default for CoinstallableFiles {
+    fn default() -> Self {
+        Self::Common(Vec::new())
+    }
+}
+
+impl CoinstallableFiles {
+    fn entries(&self) -> Vec<(Option<&str>, &str)> {
+        match self {
+            Self::Common(paths) => paths.iter().map(|path| (None, path.as_str())).collect(),
+            Self::Architectures(targets) => targets
+                .iter()
+                .flat_map(|(arch, paths)| {
+                    paths
+                        .iter()
+                        .map(move |path| (Some(arch.as_str()), path.as_str()))
+                })
+                .collect(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries().is_empty()
+    }
+
+    fn valid_architectures(&self) -> bool {
+        match self {
+            Self::Common(_) => true,
+            Self::Architectures(targets) => targets.keys().all(|arch| {
+                crate::config::valid_target(arch) && !matches!(arch.as_str(), "any" | "all")
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Package {
+    pub pkgdesc: Option<String>,
+    pub coinstallable: Option<bool>,
+    pub coinstallable_files: CoinstallableFiles,
+    pub sourcedir: Option<String>,
+    pub depends: Vec<String>,
+    pub backup: Vec<String>,
+    pub install_files: Vec<String>,
+    pub files: Vec<String>,
+    pub local_files: Vec<String>,
+    #[serde(default)]
+    pub scripts: Scripts,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scripts {
+    pub preinst: Option<String>,
+    pub postinst: Option<String>,
+    pub prerm: Option<String>,
+    pub postrm: Option<String>,
+}
+
+impl Scripts {
+    pub fn entries(&self) -> [(&'static str, Option<&str>); 4] {
+        [
+            ("preinst", self.preinst.as_deref()),
+            ("postinst", self.postinst.as_deref()),
+            ("prerm", self.prerm.as_deref()),
+            ("postrm", self.postrm.as_deref()),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Overrides {
+    pub prepare: Vec<String>,
+    pub configure: Vec<String>,
+    pub build: Vec<String>,
+    pub test: Vec<String>,
+    pub install: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Systemd {
+    pub enable: bool,
+    pub start: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recipe {
+    #[cfg(feature = "pacstall")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pacscript: Option<crate::pacscript::Program>,
+    pub pkgname: PackageNames,
+    pub source: String,
+    pub pkgbase: Option<String>,
+    pub pkgver: Option<String>,
+    pub epoch: Option<u64>,
+    pub pkgrel: Option<String>,
+    pub pkgdesc: Option<String>,
+    pub url: Option<String>,
+    #[serde(default)]
+    pub license: Vec<String>,
+    #[serde(default)]
+    pub maintainer: Vec<String>,
+    #[serde(default)]
+    pub repology: Vec<String>,
+    pub from: Option<String>,
+    pub branch: Option<String>,
+    pub tag: Option<String>,
+    pub release: Option<String>,
+    pub sha256: Option<String>,
+    pub target: Option<String>,
+    #[serde(default)]
+    pub arch: Vec<String>,
+    pub coinstallable: Option<bool>,
+    #[serde(default)]
+    pub coinstallable_files: CoinstallableFiles,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub buildsystem: Option<String>,
+    pub sourcedir: Option<String>,
+    pub dkms_name: Option<String>,
+    #[serde(default)]
+    pub overrides: Overrides,
+    pub systemd: Option<Systemd>,
+    #[serde(default)]
+    pub scripts: Scripts,
+    pub dkms_config: Option<String>,
+    #[serde(default)]
+    pub dkms_sources: Vec<String>,
+    #[serde(default)]
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub local_files: Vec<String>,
+    #[serde(default)]
+    pub debian_backports: bool,
+    #[serde(default)]
+    pub clean_build_on_disk: bool,
+    pub nproc_limit: Option<crate::parallelism::NprocLimit>,
+    #[serde(default)]
+    pub makedepends: Vec<String>,
+    #[serde(default)]
+    pub depends: Vec<String>,
+    #[serde(default)]
+    pub extramakedepends: Vec<String>,
+    #[serde(default)]
+    pub extradepends: Vec<String>,
+    pub repository: Option<crate::repository::Repository>,
+    #[serde(default)]
+    pub provides: Vec<String>,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+    #[serde(default)]
+    pub breaks: Vec<String>,
+    #[serde(default)]
+    pub replaces: Vec<String>,
+    #[serde(default)]
+    pub recommends: Vec<String>,
+    #[serde(default)]
+    pub suggests: Vec<String>,
+    #[serde(default)]
+    pub enhances: Vec<String>,
+    #[serde(default)]
+    pub patches: Vec<String>,
+    #[serde(default)]
+    pub backup: Vec<String>,
+    #[serde(default)]
+    pub package: BTreeMap<String, Package>,
+}
+
+impl Recipe {
+    pub(crate) fn coinstallable_files(&self, name: &str) -> Vec<(Option<&str>, &str)> {
+        self.coinstallable_files
+            .entries()
+            .into_iter()
+            .chain(
+                self.package
+                    .get(name)
+                    .into_iter()
+                    .flat_map(|package| package.coinstallable_files.entries()),
+            )
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    pub(crate) fn coinstallable(&self, name: &str) -> Option<bool> {
+        self.package
+            .get(name)
+            .and_then(|package| package.coinstallable)
+            .or(self.coinstallable)
+    }
+
+    pub fn build_jobs(&self, available: usize) -> Result<usize, String> {
+        self.nproc_limit
+            .as_ref()
+            .map_or_else(|| Ok(available.max(1)), |limit| limit.resolve(available))
+    }
+    pub(crate) fn for_target(&self, _suite: &str, _architecture: &str) -> Result<Self, String> {
+        #[cfg(feature = "pacstall")]
+        if self.pacscript.is_some() {
+            return crate::pacscript_context::resolve(self, _suite, _architecture);
+        }
+        Ok(self.clone())
+    }
+    pub(crate) fn binary_architecture<'a>(&self, _name: &str, fallback: &'a str) -> &'a str {
+        #[cfg(feature = "pacstall")]
+        if let Some(program) = &self.pacscript {
+            return program.architecture(_name);
+        }
+        fallback
+    }
+
+    pub(crate) fn autodepends(&self, _name: &str) -> bool {
+        #[cfg(feature = "pacstall")]
+        if let Some(program) = &self.pacscript {
+            return program.autodepends(_name);
+        }
+        true
+    }
+
+    pub(crate) fn is_pacscript(&self) -> bool {
+        #[cfg(feature = "pacstall")]
+        {
+            self.pacscript.is_some()
+        }
+        #[cfg(not(feature = "pacstall"))]
+        {
+            false
+        }
+    }
+
+    /// Preserve a source epoch by default, or replace it when explicitly set.
+    pub fn version_with_epoch(&self, version: &str) -> String {
+        let without_epoch = version.split_once(':').map_or(version, |(_, rest)| rest);
+        match self.epoch {
+            Some(0) => without_epoch.into(),
+            Some(epoch) => format!("{epoch}:{without_epoch}"),
+            None if version
+                .split_once(':')
+                .is_some_and(|(epoch, _)| epoch.bytes().all(|c| c == b'0')) =>
+            {
+                without_epoch.into()
+            }
+            None => version.into(),
+        }
+    }
+
+    pub fn generated_version(&self, upstream: &str) -> String {
+        let separator = if self.is_pacscript()
+            || self.from.as_deref() == Some("git")
+            || self.kind.as_deref() == Some("repository")
+        {
+            '-'
+        } else {
+            '+'
+        };
+        self.version_with_epoch(&format!(
+            "{upstream}{separator}makedebpkg{}",
+            self.pkgrel.as_deref().unwrap_or("1")
+        ))
+    }
+
+    pub fn load(path: &Path) -> Result<Self, RecipeError> {
+        let text = std::fs::read_to_string(path).map_err(|error| RecipeError {
+            path: path.into(),
+            message: error.to_string(),
+        })?;
+        let recipe = Self::parse(path, &text)?;
+        let inputs =
+            crate::sources::inspect_local_inputs(path, &recipe).map_err(|message| RecipeError {
+                path: path.into(),
+                message,
+            })?;
+        if let (Some(expected), Some(source)) = (
+            recipe.sha256.as_deref(),
+            inputs.iter().find(|input| input.field == "source"),
+        ) {
+            crate::sources::verify_file_sha256(&source.path, expected).map_err(|message| {
+                RecipeError {
+                    path: path.into(),
+                    message,
+                }
+            })?;
+        }
+        if let Some(repository) = &recipe.repository {
+            for candidate in std::iter::once(repository.clone()).chain(
+                repository
+                    .variants
+                    .keys()
+                    .map(|suite| repository.resolved(suite)),
+            ) {
+                let key = inputs
+                    .iter()
+                    .find(|input| {
+                        input.field == "repository.key" && input.declared == candidate.key
+                    })
+                    .expect("inspected key");
+                crate::sources::verify_file_sha256(&key.path, &candidate.key_sha256).map_err(
+                    |message| RecipeError {
+                        path: path.into(),
+                        message,
+                    },
+                )?;
+            }
+        }
+        Ok(recipe)
+    }
+
+    pub fn parse(path: &Path, text: &str) -> Result<Self, RecipeError> {
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "pacscript")
+        {
+            #[cfg(feature = "pacstall")]
+            return crate::pacscript::translate(path, text).map_err(|message| RecipeError {
+                path: path.into(),
+                message: t!("pacscript.translation", detail = message).into_owned(),
+            });
+            #[cfg(not(feature = "pacstall"))]
+            return Err(RecipeError {
+                path: path.into(),
+                message: t!("pacscript.disabled").into_owned(),
+            });
+        }
+        let recipe: Self = toml::from_str(text).map_err(|error| RecipeError {
+            path: path.into(),
+            message: error.to_string(),
+        })?;
+        #[cfg(feature = "pacstall")]
+        if recipe.pacscript.is_some() {
+            return Err(RecipeError {
+                path: path.into(),
+                message: "pacscript is an internal field".into(),
+            });
+        }
+        recipe.validate().map_err(|message| RecipeError {
+            path: path.into(),
+            message,
+        })?;
+        Ok(recipe)
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if let Some(limit) = &self.nproc_limit {
+            limit.resolve(1)?;
+        }
+        let names = self.pkgname.as_slice();
+        if names.is_empty() {
+            return Err(t!("recipe.package_required").into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for name in names {
+            if !package_name(name) || !seen.insert(name) {
+                return Err(t!("recipe.invalid_name", name = format!("{name:?}")).into_owned());
+            }
+            if self.coinstallable(name) == Some(true)
+                && (self.binary_architecture(
+                    name,
+                    if self.arch.iter().any(|arch| arch == "all") {
+                        "all"
+                    } else {
+                        "any"
+                    },
+                ) == "all"
+                    || self.kind.as_deref() == Some("dkms")
+                    || self.kind.as_deref() == Some("repository"))
+            {
+                return Err(t!("recipe.coinstallable").into_owned());
+            }
+        }
+        if self
+            .pkgbase
+            .as_deref()
+            .is_some_and(|name| !package_name(name))
+        {
+            return Err(t!("recipe.invalid_base").into());
+        }
+        if self.source.is_empty() {
+            return Err(t!("recipe.empty_source").into());
+        }
+        let git = self.from.as_deref() == Some("git");
+        let has_extra_files = !self.coinstallable_files.is_empty()
+            || self
+                .package
+                .values()
+                .any(|package| !package.coinstallable_files.is_empty());
+        if has_extra_files && (!git || self.is_pacscript()) {
+            return Err(t!("multiarch.debscript_only").into_owned());
+        }
+        if has_extra_files
+            && !names
+                .iter()
+                .any(|name| self.coinstallable(name) == Some(true))
+        {
+            return Err(t!("multiarch.file_path", path = "coinstallable_files").into_owned());
+        }
+        for name in names {
+            let package_files = self
+                .package
+                .get(name)
+                .map(|package| package.coinstallable_files.entries())
+                .unwrap_or_default();
+            if !self.coinstallable_files.valid_architectures()
+                || self
+                    .package
+                    .get(name)
+                    .is_some_and(|package| !package.coinstallable_files.valid_architectures())
+            {
+                return Err(t!("recipe.arch").into_owned());
+            }
+            if !package_files.is_empty() && self.coinstallable(name) != Some(true) {
+                return Err(t!("multiarch.file_path", path = name.as_str()).into_owned());
+            }
+            for (_, path) in self.coinstallable_files(name) {
+                if path.is_empty()
+                    || path.ends_with('/')
+                    || path
+                        .split('/')
+                        .any(|part| part.is_empty() || part == "." || part == "..")
+                    || path
+                        .chars()
+                        .any(|c| c.is_control() || "*?[]{}\\".contains(c))
+                    || Path::new(path).is_absolute()
+                    || path.split('/').next() == Some("DEBIAN")
+                {
+                    return Err(t!("multiarch.file_path", path = path).into_owned());
+                }
+            }
+        }
+        if self.repository.is_some() && self.kind.as_deref() != Some("repository") {
+            return Err(t!("repository.invalid").into_owned());
+        }
+        if git {
+            if !self.source.starts_with("https://") || self.source.len() <= 8 {
+                return Err(t!("recipe.git_https").into());
+            }
+        } else if self.kind.as_deref() == Some("repository") {
+            crate::repository::validate(self)?;
+        } else if self.source.ends_with(".dsc") {
+            if self.source.starts_with("http://") {
+                return Err(t!("debian.https").into_owned());
+            }
+            if self.from.is_some() {
+                return Err(t!("recipe.dsc_from").into());
+            }
+            if !self.source.starts_with("https://") && !self.source.starts_with("http://") {
+                relative_path("source", &self.source)?;
+            }
+        } else if !package_name(&self.source) || self.from.as_deref().is_none_or(str::is_empty) {
+            return Err(t!("recipe.debian_source").into());
+        }
+        if self.release.is_some() && (!git || self.branch.is_some() || self.tag.is_some()) {
+            return Err(t!("recipe.release_selector").into_owned());
+        }
+        if self.release.as_deref().is_some_and(|value| {
+            value.is_empty() || value.chars().any(|c| c.is_control() || c.is_whitespace())
+        }) {
+            return Err(t!("recipe.release_value").into_owned());
+        }
+        let floating_git = git
+            && self.tag.is_none()
+            && self
+                .release
+                .as_deref()
+                .is_none_or(|value| value == "latest");
+        match self.sha256.as_deref() {
+            Some("skip") if !floating_git => return Err(t!("recipe.sha_skip").into_owned()),
+            Some("skip") => {}
+            Some(value) if value.len() == 64 && value.bytes().all(|c| c.is_ascii_hexdigit()) => {}
+            Some(_) => return Err(t!("recipe.sha_value").into_owned()),
+            None if git && !floating_git => return Err(t!("recipe.sha_required").into_owned()),
+            None => {}
+        }
+        if (self.branch.is_some() || self.tag.is_some()) && !git {
+            return Err(t!("recipe.git_refs").into());
+        }
+        if self.branch.is_some() && self.tag.is_some() {
+            return Err(t!("recipe.exclusive_refs").into());
+        }
+        for (field, value) in [
+            ("branch", &self.branch),
+            ("tag", &self.tag),
+            ("target", &self.target),
+        ] {
+            if value
+                .as_deref()
+                .is_some_and(|value| value.is_empty() || value.chars().any(char::is_whitespace))
+            {
+                return Err(t!("recipe.whitespace", field = field).into_owned());
+            }
+        }
+        if let Some(kind) = &self.kind {
+            if !(kind == "dkms" && git || kind == "repository" && !git) {
+                return Err(t!("recipe.dkms_type").into());
+            }
+        }
+        if let Some(system) = &self.buildsystem {
+            if !matches!(
+                system.as_str(),
+                "auto" | "cargo" | "makefile" | "cmake" | "meson" | "autoconf"
+            ) || !git
+                || self.kind.is_some()
+            {
+                return Err(t!("recipe.buildsystem").into());
+            }
+        }
+        if self.systemd.is_some() && !git {
+            return Err(t!("recipe.systemd_git").into_owned());
+        }
+        for (field, values) in [
+            ("prepare", &self.overrides.prepare),
+            ("configure", &self.overrides.configure),
+            ("build", &self.overrides.build),
+            ("test", &self.overrides.test),
+            ("install", &self.overrides.install),
+        ] {
+            if !values.is_empty()
+                && (!git || self.kind.as_deref() == Some("dkms") && field != "prepare")
+            {
+                return Err(t!("recipe.git_phase", field = field).into_owned());
+            }
+            for value in values {
+                if value.trim().is_empty()
+                    || value.chars().any(|c| {
+                        c.is_control() && !(field == "prepare" && matches!(c, '\n' | '\t'))
+                    })
+                {
+                    return Err(t!("recipe.phase_value", field = field).into_owned());
+                }
+            }
+        }
+        if matches!(self.buildsystem.as_deref(), Some("makefile" | "cargo"))
+            && !self.overrides.configure.is_empty()
+        {
+            return Err(t!(
+                "recipe.no_configure",
+                backend = self.buildsystem.as_deref().unwrap()
+            )
+            .into_owned());
+        }
+        if let Some(description) = &self.pkgdesc {
+            validate_description("pkgdesc", description)?;
+        }
+        for (name, package) in &self.package {
+            if let Some(description) = &package.pkgdesc {
+                validate_description(&format!("package.{name}.pkgdesc"), description)?;
+            }
+        }
+        if self.kind.as_deref() != Some("dkms")
+            && (self.dkms_name.is_some()
+                || self.dkms_config.is_some()
+                || !self.dkms_sources.is_empty())
+        {
+            return Err(t!("recipe.dkms_fields").into());
+        }
+        for (field, value) in [
+            ("sourcedir", &self.sourcedir),
+            ("dkms_config", &self.dkms_config),
+        ] {
+            if let Some(value) = value {
+                relative_path(field, value)?;
+            }
+        }
+        for (name, value) in self.scripts.entries() {
+            if let Some(value) = value {
+                relative_path(&format!("scripts.{name}"), value)?;
+            }
+        }
+        for (field, values) in [
+            ("patches", &self.patches),
+            ("local_files", &self.local_files),
+            ("files", &self.files),
+            ("backup", &self.backup),
+            ("dkms_sources", &self.dkms_sources),
+            ("extramakedepends", &self.extramakedepends),
+            ("extradepends", &self.extradepends),
+        ] {
+            for value in values {
+                if matches!(field, "files" | "local_files") {
+                    mapping(field, value)?;
+                } else {
+                    relative_path(field, value)?;
+                    if matches!(field, "extramakedepends" | "extradepends") {
+                        crate::build::RecipeFormat::from_path(Path::new(value))
+                            .map_err(|message| format!("{field}: {message}"))?;
+                    }
+                }
+            }
+        }
+        for (name, package) in &self.package {
+            if !names.contains(name) {
+                return Err(t!("recipe.unlisted_package", name = name).into_owned());
+            }
+            for (script, value) in package.scripts.entries() {
+                if let Some(value) = value {
+                    relative_path(&format!("package.{name}.scripts.{script}"), value)?;
+                }
+            }
+            if let Some(value) = &package.sourcedir {
+                relative_path(&format!("package.{name}.sourcedir"), value)?;
+            }
+            for value in &package.backup {
+                relative_path(&format!("package.{name}.backup"), value)?;
+            }
+            for value in &package.install_files {
+                let field = format!("package.{name}.install_files");
+                relative_path(&field, value)?;
+                if value
+                    .chars()
+                    .any(|c| c.is_whitespace() || "*?[]{}$#\\".contains(c))
+                    || !Path::new(value)
+                        .components()
+                        .all(|c| matches!(c, Component::Normal(_)))
+                {
+                    return Err(t!("recipe.install_path", field = field).into_owned());
+                }
+            }
+            for (field, values) in [
+                ("files", &package.files),
+                ("local_files", &package.local_files),
+            ] {
+                for value in values {
+                    mapping(&format!("package.{name}.{field}"), value)?;
+                }
+            }
+            if (!package.install_files.is_empty()
+                || !package.files.is_empty()
+                || !package.local_files.is_empty())
+                && !git
+            {
+                return Err(t!("recipe.package_files").into_owned());
+            }
+        }
+        for (field, value) in [("target", &self.target), ("from", &self.from)] {
+            if value
+                .as_deref()
+                .is_some_and(|s| !crate::config::valid_target(s))
+            {
+                return Err(t!("recipe.invalid_target", field = field).into_owned());
+            }
+        }
+        if self.pkgrel.as_deref().is_some_and(|s| {
+            s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) || s.bytes().all(|c| c == b'0')
+        }) {
+            return Err(t!("recipe.revision").into());
+        }
+        if self
+            .pkgver
+            .as_deref()
+            .is_some_and(|s| !crate::dependencies::valid_version(s))
+        {
+            return Err(t!("recipe.version").into());
+        }
+        if self.epoch.is_some()
+            && self
+                .pkgver
+                .as_deref()
+                .is_some_and(|version| version.contains(':'))
+        {
+            return Err(t!("recipe.epoch_duplicate").into_owned());
+        }
+        if self
+            .arch
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != self.arch.len()
+            || (self.arch.len() > 1 && self.arch.iter().any(|a| a == "any" || a == "all"))
+        {
+            return Err(t!("recipe.arch_mix").into());
+        }
+        if self.buildsystem.as_deref() == Some("cargo") && self.arch.iter().any(|a| a == "all") {
+            return Err(t!("recipe.cargo_arch").into());
+        }
+        for (field, values) in [
+            ("depends", &self.depends),
+            ("makedepends", &self.makedepends),
+            ("provides", &self.provides),
+            ("conflicts", &self.conflicts),
+            ("breaks", &self.breaks),
+            ("replaces", &self.replaces),
+            ("recommends", &self.recommends),
+            ("suggests", &self.suggests),
+            ("enhances", &self.enhances),
+            ("license", &self.license),
+            ("maintainer", &self.maintainer),
+            ("repology", &self.repology),
+        ] {
+            for value in values {
+                single_line(field, value)?;
+            }
+        }
+        for (field, values) in [
+            ("depends", &self.depends),
+            ("makedepends", &self.makedepends),
+            ("provides", &self.provides),
+            ("conflicts", &self.conflicts),
+            ("breaks", &self.breaks),
+            ("replaces", &self.replaces),
+            ("recommends", &self.recommends),
+            ("suggests", &self.suggests),
+            ("enhances", &self.enhances),
+        ] {
+            for value in values {
+                crate::dependencies::Relation::parse(field, value)?;
+            }
+        }
+        for (name, package) in &self.package {
+            for value in &package.depends {
+                crate::dependencies::Relation::parse(&format!("package.{name}.depends"), value)?;
+            }
+        }
+        for value in [&self.url, &self.dkms_name].into_iter().flatten() {
+            single_line("url/dkms_name", value)?;
+        }
+        for (name, package) in &self.package {
+            for value in &package.depends {
+                single_line(&format!("package.{name}.depends"), value)?;
+            }
+        }
+        if self.arch.iter().any(|arch| {
+            arch.is_empty()
+                || !arch
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        }) {
+            return Err(t!("recipe.arch").into());
+        }
+        Ok(())
+    }
+}
+
+fn validate_description(field: &str, description: &str) -> Result<(), String> {
+    if description
+        .lines()
+        .next()
+        .is_none_or(|line| line.trim().is_empty())
+        || description.chars().any(|c| c.is_control() && c != '\n')
+    {
+        return Err(t!("recipe.description", field = field).into_owned());
+    }
+    Ok(())
+}
+
+fn relative_path(field: &str, value: &str) -> Result<(), String> {
+    if value.is_empty()
+        || value.chars().any(char::is_control)
+        || Path::new(value).components().any(|part| {
+            matches!(
+                part,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+    {
+        return Err(t!(
+            "recipe.relative_path",
+            field = field,
+            value = format!("{value:?}")
+        )
+        .into_owned());
+    }
+    Ok(())
+}
+
+fn mapping(field: &str, value: &str) -> Result<(), String> {
+    let (source, destination) = value
+        .split_once(':')
+        .ok_or_else(|| t!("recipe.mapping", field = field).into_owned())?;
+    relative_path(field, source)?;
+    let destination = destination
+        .strip_prefix('/')
+        .ok_or_else(|| t!("recipe.absolute_destination", field = field).into_owned())?;
+    relative_path(field, destination)?;
+    if destination == "DEBIAN" || destination.starts_with("DEBIAN/") || destination.ends_with('/') {
+        return Err(t!("recipe.invalid_destination", field = field).into_owned());
+    }
+    Ok(())
+}
+
+fn single_line(field: &str, value: &str) -> Result<(), String> {
+    if value.trim().is_empty() || value.chars().any(char::is_control) {
+        return Err(t!("recipe.single_line", field = field).into_owned());
+    }
+    Ok(())
+}

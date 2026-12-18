@@ -1,16 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+CARGO ?= cargo
 INSTALL ?= install
+PREFIX ?= /usr
+CARGO_TARGET_DIR ?= target
+CARGO_FEATURES ?=
+FEATURE_FLAGS = --no-default-features $(if $(strip $(CARGO_FEATURES)),--features "$(CARGO_FEATURES)")
 
-.PHONY: all check install
-all: check
+.PHONY: all build check check-all install
+all: build
+
+build:
+	$(CARGO) build --locked --release $(FEATURE_FLAGS) --target-dir "$(CARGO_TARGET_DIR)"
 
 check:
-	@set -e; for file in bin/makedebpkg lib/*.sh scripts/*.sh; do bash -n "$$file"; done
+	$(CARGO) fmt --all -- --check
+	$(CARGO) check --locked --all-targets $(FEATURE_FLAGS) --target-dir "$(CARGO_TARGET_DIR)"
+	$(CARGO) test --locked --all-targets $(FEATURE_FLAGS) --target-dir "$(CARGO_TARGET_DIR)"
 
-install: check
-	$(INSTALL) -Dm755 bin/makedebpkg "$(DESTDIR)/usr/bin/makedebpkg"
-	$(INSTALL) -d "$(DESTDIR)/usr/share/makedebpkg/lib" "$(DESTDIR)/usr/share/makedebpkg/scripts"
-	$(INSTALL) -m755 -t "$(DESTDIR)/usr/share/makedebpkg/lib" lib/*.sh
-	$(INSTALL) -m755 -t "$(DESTDIR)/usr/share/makedebpkg/scripts" scripts/*.sh
-	@test -e "$(DESTDIR)/etc/makedebpkg.conf" || test -L "$(DESTDIR)/etc/makedebpkg.conf" || \
-		$(INSTALL) -Dm644 etc/makedebpkg.conf "$(DESTDIR)/etc/makedebpkg.conf"
+check-all:
+	$(MAKE) check CARGO_FEATURES=
+	$(MAKE) check CARGO_FEATURES=pacstall
+
+install: build
+	$(INSTALL) -Dm755 "$(CARGO_TARGET_DIR)/release/makedebpkg" "$(DESTDIR)$(PREFIX)/bin/makedebpkg"
