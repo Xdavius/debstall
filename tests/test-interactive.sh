@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-scripts=$(cd -- "${BASH_SOURCE[0]%/*}/../apps/debstall/scripts" && pwd)
+scripts=$(cd -- "${BASH_SOURCE[0]%/*}/../apps/debstall-sh/scripts" && pwd)
 if [[ ! -x /usr/lib/apt/apt-helper ]]; then
     printf '%s\n' 'SKIP: Debian apt-helper is needed for candidate fixtures'
     exit 0

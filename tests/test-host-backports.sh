@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall/scripts/source-install.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall-sh/scripts/source-install.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 DEBSTALL_INSTALL=1
@@ -18,7 +18,7 @@ apt-get() {
     fi
     return 0
 }
-debstall() {
+debstall-sh() {
     [[ $* == '-IP debian-backports-repo' ]]
     printf '%s\n' "$*" >> "$work/install"
     [[ ${REPO_ENABLE:-yes} != yes ]] || touch "$work/enabled"

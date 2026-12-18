@@ -24,25 +24,25 @@ jobs:
           echo upstream-source > /usr/share/pacstall/repo/pacstallrepo
           echo upstream-record > /var/lib/pacstall/metadata/upstream
           SUDO_USER=builder bash ./install.sh </dev/null
-          diff -u <(makedebpkg --help) <(debstall --clean-build --help)
+          diff -u <(makedebpkg --help) <(debstall-sh --clean-build --help)
           echo 'builder ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/debstall-test
-          runuser -u builder -- debstall -V | grep -F 'Xdavius/debstall:main'
-          runuser -u builder -- debstall -S mesa | grep -F mesa
-          installed_version=$(sed -nE 's/^version_number="([^"]+)"$/\1/p' debstall)
-          sed -i 's/^version_number=.*/version_number="0.0.0"/' /usr/bin/debstall
+          runuser -u builder -- debstall-sh -V | grep -F 'Xdavius/debstall:main'
+          runuser -u builder -- debstall-sh -S mesa | grep -F mesa
+          installed_version=$(sed -nE 's/^version_number="([^"]+)"$/\1/p' debstall-sh)
+          sed -i 's/^version_number=.*/version_number="0.0.0"/' /usr/bin/debstall-sh
           sed -i 's/$/ @debian/' /usr/share/debstall/repo/debstallrepo
           mv /usr/share/debstall/repo/{debstallrepo,pacstallrepo}
-          runuser -u builder -- debstall -U . | grep -F "Debstall updated: 0.0.0 -> $installed_version"
+          runuser -u builder -- debstall-sh -U . | grep -F "Debstall updated: 0.0.0 -> $installed_version"
           grep -F '@debian' /usr/share/debstall/repo/debstallrepo
       - name: Build, install, list and remove the smoke recipe
         shell: bash
         run: |
           runuser -u builder -- cp -r tests/fixtures/zlib-probe '/home/builder/smoke recipe'
           cd /home/builder
-          runuser -u builder -- debstall -IP './smoke recipe/zlib-probe.pacscript'
+          runuser -u builder -- debstall-sh -IP './smoke recipe/zlib-probe.pacscript'
           dpkg-query -W -f='${db:Status-Status}\n' zlib-probe | grep -Fx installed
-          runuser -u builder -- debstall -L | grep -Fx zlib-probe
-          runuser -u builder -- debstall -PR zlib-probe
+          runuser -u builder -- debstall-sh -L | grep -Fx zlib-probe
+          runuser -u builder -- debstall-sh -PR zlib-probe
           test ! -f /var/lib/debstall/metadata/zlib-probe
       - name: Run regression tests
         shell: bash
@@ -57,7 +57,7 @@ jobs:
         shell: bash
         run: |
           printf '2\n' | bash ./uninstall.sh
-          test ! -e /usr/bin/debstall
+          test ! -e /usr/bin/debstall-sh
           test ! -e /usr/bin/makedebpkg
           /usr/bin/pacstall
           grep -Fx upstream-source /usr/share/pacstall/repo/pacstallrepo
@@ -71,4 +71,4 @@ jobs:
           test ! -e /usr/bin/pacstall
           grep -Fx upstream-record /var/lib/debstall/metadata/upstream
           grep -F '@debian' /usr/share/debstall/repo/debstallrepo
-          runuser -u builder -- debstall -V | grep -F 'Xdavius/debstall:main'
+          runuser -u builder -- debstall-sh -V | grep -F 'Xdavius/debstall:main'

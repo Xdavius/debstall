@@ -64,7 +64,7 @@ if [[ ! -t 0 ]]; then
 fi
 
 # Check if Debstall is installed
-if [[ ! -x /usr/bin/debstall ]]; then
+if [[ ! -x /usr/bin/debstall-sh ]]; then
     fancy_message error "Debstall is not installed!"
     exit 1
 fi
@@ -82,12 +82,12 @@ while true; do
             fancy_message info "Removing Debstall and installed packages..."
 
             # Remove packages
-            if [[ -z $(debstall -L) ]]; then
+            if [[ -z $(debstall-sh -L) ]]; then
                 fancy_message warn "Nothing is installed using Debstall yet"
                 fancy_message warn "Skipping package uninstallation"
             else
-                for i in $(debstall -L); do
-                    debstall -PR "$i"
+                for i in $(debstall-sh -L); do
+                    debstall-sh -PR "$i"
                     rm -rfv "/etc/apt/preferences.d/${i//./-}-pin"
                 done
             fi
@@ -95,7 +95,7 @@ while true; do
             sudo rm -rfv /var/lib/debstall/metadata/
         fi
         fancy_message info "Removing Debstall"
-        sudo rm -v /usr/bin/debstall
+        sudo rm -v /usr/bin/debstall-sh
         sudo rm -f /usr/bin/makedebpkg
 
         # Remove scripts and repos
@@ -103,11 +103,11 @@ while true; do
         sudo rm -rfv /usr/share/debstall/
         sudo rm -rfv /usr/share/makedebpkg/
         # Remove translations and man pages
-        sudo find /usr/share/locale -path '*/LC_MESSAGES/debstall.mo' -delete
+        sudo find /usr/share/locale -path '*/LC_MESSAGES/debstall-sh.mo' -delete
         fancy_message info "Removing man pages"
-        sudo rm -v /usr/share/man/man8/debstall.8.gz
-        sudo rm -v /usr/share/man/man5/debstall.5.gz
-        sudo rm -f /usr/share/bash-completion/completions/debstall /usr/share/fish/vendor_completions.d/debstall.fish
+        sudo rm -v /usr/share/man/man8/debstall-sh.8.gz
+        sudo rm -v /usr/share/man/man5/debstall-sh.5.gz
+        sudo rm -f /usr/share/bash-completion/completions/debstall-sh /usr/share/fish/vendor_completions.d/debstall-sh.fish
 
         # Remove logs
         fancy_message info "Removing log files"

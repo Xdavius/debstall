@@ -214,13 +214,13 @@ fn package_selection_is_validated_without_downloads_or_cache_creation() {
             "--arch",
             "amd64",
             "--package",
-            "debstall",
+            "debstall-sh",
             "--package",
             "makedebpkg",
             "--cache-dir",
         ])
         .arg(&cache)
-        .arg("tests/fixtures/debstall.debscript")
+        .arg("tests/fixtures/debstall-sh.debscript")
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env("LC_ALL", "C")
         .env("XDG_CONFIG_HOME", directory.path())
@@ -231,7 +231,7 @@ fn package_selection_is_validated_without_downloads_or_cache_creation() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("Publish: debstall, makedebpkg"));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Publish: debstall-sh, makedebpkg"));
     assert!(!cache.exists());
     let output = cli(&[
         "--plan",
@@ -241,7 +241,7 @@ fn package_selection_is_validated_without_downloads_or_cache_creation() {
         "amd64",
         "--package",
         "unknown",
-        "tests/fixtures/debstall.debscript",
+        "tests/fixtures/debstall-sh.debscript",
     ]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("not declared"));
@@ -250,8 +250,8 @@ fn package_selection_is_validated_without_downloads_or_cache_creation() {
         cli(&[
             "--validate",
             "--package",
-            "debstall",
-            "tests/fixtures/debstall.debscript"
+            "debstall-sh",
+            "tests/fixtures/debstall-sh.debscript"
         ])
         .status
         .code(),

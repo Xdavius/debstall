@@ -17,8 +17,8 @@ sudo apt-get update
 sudo apt-get install -y curl ca-certificates
 curl -fL https://raw.githubusercontent.com/Xdavius/debstall/main/install.sh -o install-debstall.sh
 sudo bash install-debstall.sh
-debstall -V
-debstall -S mesa
+debstall-sh -V
+debstall-sh -S mesa
 ```
 
 A fresh installation adds [Debstall Recipes](https://github.com/Xdavius/debstall-recipes).
@@ -26,34 +26,34 @@ If you already had a recipe list, the installer preserves it. To add Debstall
 Recipes to that list, run:
 
 ```sh
-debstall -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
+debstall-sh -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
 ```
 
 To install the code from a checkout you are developing, run `sudo bash ./install.sh`
 from its root. The standalone script downloaded above fetches the published client
-from GitHub. From an installed client, `debstall -U .` applies your local checkout,
-and `debstall -U` follows the configured update channel (`main` by default).
+from GitHub. From an installed client, `debstall-sh -U .` applies your local checkout,
+and `debstall-sh -U` follows the configured update channel (`main` by default).
 
 From the client checkout, you can test the normal installation path with the
 small `zlib-probe` recipe checked into this repository:
 
 ```sh
-debstall -IP ./tests/fixtures/zlib-probe/zlib-probe.pacscript
-debstall -L
-debstall -R zlib-probe
+debstall-sh -IP ./tests/fixtures/zlib-probe/zlib-probe.pacscript
+debstall-sh -L
+debstall-sh -R zlib-probe
 ```
 
 ## Installed recipes and distribution versions
 
-In a terminal, `debstall -L` groups installed binaries by recipe. Use
-`debstall -L --groups` to get that view when redirecting output. Plain `-L`
+In a terminal, `debstall-sh -L` groups installed binaries by recipe. Use
+`debstall-sh -L --groups` to get that view when redirecting output. Plain `-L`
 prints a flat list of installed names when piped. Debstall reads the package
 state and its own control fields from dpkg.
 
 ```sh
-debstall -R mesa --dry-run            # Preview removing the recipe's binaries
-debstall -R mesa --restore --dry-run  # Preview switching them back to Debian
-debstall -R mesa --restore            # Apply the switch after reviewing APT's plan
+debstall-sh -R mesa --dry-run            # Preview removing the recipe's binaries
+debstall-sh -R mesa --restore --dry-run  # Preview switching them back to Debian
+debstall-sh -R mesa --restore            # Apply the switch after reviewing APT's plan
 ```
 
 Interactive removal offers restoration for a split recipe when distribution
@@ -69,9 +69,9 @@ associated packages are replaced or restored, or the preferences are removed.
 ## Search and select packages
 
 ```bash
-debstall mesa
-debstall -I mesa-vulkan-drivers
-debstall -I package1 package2
+debstall-sh mesa
+debstall-sh -I mesa-vulkan-drivers
+debstall-sh -I package1 package2
 ```
 
 A search term can match a binary, a Debian source or a recipe. Results are
@@ -88,9 +88,9 @@ outputs and their dependencies are simulated and installed together by APT.
 Repository recipes retain their existing repository setup menu.
 
 ```bash
-debstall mesa --dry-run --select '1 3-5'
-debstall -I package --select 2 --yes
-debstall -I ./mesa.debscript
+debstall-sh mesa --dry-run --select '1 3-5'
+debstall-sh -I package --select 2 --yes
+debstall-sh -I ./mesa.debscript
 ```
 
 `--dry-run` previews the selection. `--yes` requires explicit result numbers.
@@ -112,26 +112,26 @@ and offers the compatible packages before installing the source. Press
 Enter or choose `0` to install only the source.
 
 ```sh
-debstall -I nvidia-repo
-debstall --repo-packages nvidia-repo cuda-toolkit
-debstall -L --groups
+debstall-sh -I nvidia-repo
+debstall-sh --repo-packages nvidia-repo cuda-toolkit
+debstall-sh -L --groups
 ```
 
 Debstall installs the repository package and the selected packages in one
 APT transaction. The repository package records the selection in
 `X-Debstall-Selected-Packages`. dpkg provides the live installation status,
 so a package removed with APT disappears from `-L`. Remove an individual
-package with `debstall -R PACKAGE` or preview removing the whole group with
-`debstall -R RECIPE --dry-run`.
+package with `debstall-sh -R PACKAGE` or preview removing the whole group with
+`debstall-sh -R RECIPE --dry-run`.
 
-Use `debstall --repo-packages RECIPE` to add choices later. Explicit names
+Use `debstall-sh --repo-packages RECIPE` to add choices later. Explicit names
 may include other packages from the same APT repository. With `-P`,
 Debstall installs optional packages only when you name them explicitly.
 
 ### Upgrading APT repositories
 
-`debstall -Lu` checks the available versions of installed `-repo` recipes for
-the current distribution and architecture. `debstall -Up` installs those
+`debstall-sh -Lu` checks the available versions of installed `-repo` recipes for
+the current distribution and architecture. `debstall-sh -Up` installs those
 updates first, refreshes the APT indexes and then proceeds with other recipe
 updates. It keeps existing package selections for the updated repository.
 
@@ -170,7 +170,7 @@ packaging.
 
 ```sh
 make -C apps/makedebpkg install DESTDIR="$PWD/stage-engine"
-make -C apps/debstall install DESTDIR="$PWD/stage-cli"
+make -C apps/debstall-sh install DESTDIR="$PWD/stage-cli"
 ```
 
 The Debstall Makefile uses `msgfmt` from gettext to compile the
@@ -223,13 +223,13 @@ target suite lacks a build dependency for `i386`, the build fails in the chroot.
 For scripts, `--print0` writes the absolute paths of the `.deb` files
 produced by that run, separated by NUL bytes. Diagnostics go to stderr.
 `--check` resolves build dependencies and exports no files.
-`debstall --clean-build` forwards its arguments to `makedebpkg`.
+`debstall-sh --clean-build` forwards its arguments to `makedebpkg`.
 
-Recipes use a clean chroot by default with `debstall -I <recipe>`. No
+Recipes use a clean chroot by default with `debstall-sh -I <recipe>`. No
 `clean_build=true` declaration is needed. A recipe may set `clean_build=false`
 to use the host build environment when necessary. `makedebpkg` runs the
 normal build and packaging phases once in the chroot. On amd64,
-`debstall -IB <recipe>` offers i386 for clean
+`debstall-sh -IB <recipe>` offers i386 for clean
 builds even when i386 is absent from the host's APT configuration. Enter `0`
 to build only amd64 or `1` to build both amd64 and i386. For installations,
 i386 must be enabled on the host. `-P` builds only the native architecture.
@@ -250,12 +250,12 @@ group rather than requiring those versions to be present in APT beforehand.
 For a recipe that delegates packaging to Debian, set
 `debian_source="package_version.dsc"`. Keep the trusted `.dsc` next to the recipe.
 Debstall selects the clean build automatically for these recipes with
-`debstall -I <recipe>`. Published recipes list their sidecar paths in
+`debstall-sh -I <recipe>`. Published recipes list their sidecar paths in
 `.debstall-files`, one per line.
 The native architecture is always built. On an amd64 host with i386 enabled,
 Debstall offers i386 through the same selection menu as optional dependencies
 (`0` for none, `1` or `Y` to include it). With `-P` (for example,
-`debstall -IP mesa`), only the native architecture is built, without prompting
+`debstall-sh -IP mesa`), only the native architecture is built, without prompting
 for additional architectures.
 Debstall checks its source archives against the SHA256 checksums in the descriptor.
 It uses matching local files first, then the Debian main pool, then Debian
@@ -304,12 +304,12 @@ centralized repository.
 
 ### Updating and uninstalling
 
-Run `debstall -U` to update from the configured Debstall branch. Run
-`debstall -U .` from a local Debstall checkout to install that revision. Both commands show the previous and
+Run `debstall-sh -U` to update from the configured Debstall branch. Run
+`debstall-sh -U .` from a local Debstall checkout to install that revision. Both commands show the previous and
 installed versions after a successful update.
 When the installer recognizes an older Xdavius release, it copies the recipe
 sources and metadata into Debstall's own directories. It also renames that
-release's legacy `pacstall` command to `debstall`.
+release's legacy `pacstall` command to `debstall-sh`.
 
 To uninstall a script installation, download and run the Debstall uninstaller:
 
@@ -321,35 +321,35 @@ bash uninstall-debstall.sh
 ### Basic Commands
 Install `foo` (Equivalent of `apt install`):
 ```bash
-debstall -I foo
+debstall-sh -I foo
 ```
 
 Remove `foo` (Equivalent of `apt remove`):
 ```bash
-debstall -R foo
+debstall-sh -R foo
 ```
 
 Search for `foo` (Equivalent of `apt search`):
 ```bash
-debstall -S foo
+debstall-sh -S foo
 ```
 
 Adding a Repository:
 ```bash
-debstall -A REPOSITORY_NAME
+debstall-sh -A REPOSITORY_NAME
 ```
 
 Update Debstall:
 ```bash
-debstall -U
+debstall-sh -U
 ```
 
 Update Packages (Equivalent of `apt upgrade`):
 ```bash
-debstall -Up
+debstall-sh -Up
 ```
 
-These are the basic commands, for more info, run `debstall -h`
+These are the basic commands, for more info, run `debstall-sh -h`
 
 ---
 ### Auto completions
@@ -359,14 +359,14 @@ Zsh can emulate bash completion scripts by default so all you have to do is add 
 ```bash
 autoload bashcompinit
 bashcompinit
-source /usr/share/bash-completion/completions/debstall
+source /usr/share/bash-completion/completions/debstall-sh
 ```
 
 ---
 ### Translations
 
-Edit the relevant file in `apps/debstall/po/`. To add a language, start from
-`apps/debstall/po/debstall.pot` and add its code to `apps/debstall/po/LINGUAS`.
+Edit the relevant file in `apps/debstall-sh/po/`. To add a language, start from
+`apps/debstall-sh/po/debstall-sh.pot` and add its code to `apps/debstall-sh/po/LINGUAS`.
 
 ### License
 ---

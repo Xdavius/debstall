@@ -21,7 +21,7 @@ chmod +x "$work/bin/curl"
 export PATH="$work/bin:$PATH"
 
 # The old client downloads and sources this exact legacy path.
-for updater in misc/scripts/update.sh apps/debstall/scripts/update.sh; do
+for updater in misc/scripts/update.sh apps/debstall-sh/scripts/update.sh; do
     env -u GIT_USER UPDATE_URL=https://raw.githubusercontent.com/Xdavius/debstall/main \
         USERNAME=Xdavius/debstall BRANCH=main bash -c 'source "$1"' _ "$root/$updater"
     printf '%s\n' --update https://raw.githubusercontent.com/Xdavius/debstall/main \

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-scripts="$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall/scripts"
+scripts="$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall-sh/scripts"
 source "$scripts/apt-repo.sh"
 source "$scripts/package-groups.sh"
 source "$scripts/../../makedebpkg/scripts/package-repository.sh"

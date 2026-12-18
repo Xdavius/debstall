@@ -7,7 +7,7 @@ scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../apps/makedebpkg/scripts" 
 source "$scripts/version-constraints.sh"
 eval "$(sed -n '/^function check_apt_dep() {$/,/^}$/p' "$scripts/build.sh")"
 source "$scripts/runtime.sh"
-source "$scripts/../../debstall/scripts/source-install.sh"
+source "$scripts/../../debstall-sh/scripts/source-install.sh"
 work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT
 PACDIR="$work_test/package"

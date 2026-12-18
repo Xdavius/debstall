@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-scripts=$(cd -- "${BASH_SOURCE[0]%/*}/../apps/debstall/scripts" && pwd)
+scripts=$(cd -- "${BASH_SOURCE[0]%/*}/../apps/debstall-sh/scripts" && pwd)
 source "$scripts/candidates.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

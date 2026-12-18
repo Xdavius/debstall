@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall/scripts/source-install.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall-sh/scripts/source-install.sh"
 work_test=$(mktemp -d)
 trap 'rm -rf -- "$work_test"' EXIT
 printf 'pkgname=example\n' > "$work_test/example.pacscript"

@@ -203,7 +203,10 @@ fn existing_recipe_families_are_readable() {
         ("xboxctl", include_str!("fixtures/xboxctl.debscript")),
         ("it87", include_str!("fixtures/it87-dkms.debscript")),
         ("xonedo", include_str!("fixtures/xonedo-dkms.debscript")),
-        ("debstall", include_str!("fixtures/debstall.debscript")),
+        (
+            "debstall-sh",
+            include_str!("fixtures/debstall-sh.debscript"),
+        ),
     ] {
         Recipe::parse(Path::new(name), text).unwrap();
     }
@@ -211,10 +214,10 @@ fn existing_recipe_families_are_readable() {
     assert_eq!(mesa.pkgname.as_slice().len(), 9);
     assert_eq!(mesa.from.as_deref(), Some("sid"));
     assert_eq!(mesa.target.as_deref(), Some("trixie"));
-    let split = parse(include_str!("fixtures/debstall.debscript")).unwrap();
+    let split = parse(include_str!("fixtures/debstall-sh.debscript")).unwrap();
     assert_eq!(
-        split.package["debstall"].sourcedir.as_deref(),
-        Some("apps/debstall")
+        split.package["debstall-sh"].sourcedir.as_deref(),
+        Some("apps/debstall-sh")
     );
 }
 

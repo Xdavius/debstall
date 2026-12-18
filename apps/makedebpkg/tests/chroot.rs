@@ -111,7 +111,7 @@ fn explicit_session_check_mode_is_separate_from_recipe_builds() {
         ])
         .arg(directory.path().join("cache"))
         .args([
-            "tests/fixtures/debstall.debscript",
+            "tests/fixtures/debstall-sh.debscript",
             "tests/fixtures/it87-dkms.debscript",
         ])
         .current_dir(env!("CARGO_MANIFEST_DIR"))

@@ -78,16 +78,16 @@ Le [plan du rework](rework.md) conserve l’historique de l’extraction du mote
   [Sources Debian](apps/makedebpkg/lib/debian-source.sh)
 - [x] Préparer les artefacts accessibles à `_apt`, simuler leur installation,
   installer via APT et vérifier l’état dans dpkg. `-IB` permet leur export.
-  [Installation](apps/debstall/scripts/source-install.sh)
+  [Installation](apps/debstall-sh/scripts/source-install.sh)
 - [x] Lire les champs de suivi dans dpkg, lister les groupes et simuler
   leur retrait ou leur restauration. Les fiches historiques servent à la
-  migration. [Suivi](apps/debstall/scripts/package-groups.sh)
+  migration. [Suivi](apps/debstall-sh/scripts/package-groups.sh)
 - [x] Lire les index d’une recette de dépôt dans une configuration APT
   temporaire, proposer les paquets et enregistrer la sélection dans
-  `X-Debstall-Selected-Packages`. [Dépôts](apps/debstall/scripts/apt-repo.sh)
+  `X-Debstall-Selected-Packages`. [Dépôts](apps/debstall-sh/scripts/apt-repo.sh)
 - [x] Détecter les mises à niveau sans compiler et traiter les recettes
   de dépôt avant les autres recettes, puis les paquets natifs lors de `-Up`.
-  [Mises à niveau](apps/debstall/scripts/upgrade.sh)
+  [Mises à niveau](apps/debstall-sh/scripts/upgrade.sh)
 
 Les essais consignés dans le rework couvrent le moteur seul, les recettes
 classiques, scindées et `.dsc`, l’installation et la migration des deux
@@ -351,7 +351,7 @@ Les sorties déclarées comprennent `libegl-mesa0`, `libgbm1`,
 
 - [x] Activer Backports dans le chroot Debian lorsque la recette le déclare,
   et proposer la recette `debian-backports-repo` sur l’hôte avant installation.
-  [Parcours Backports](apps/debstall/scripts/source-install.sh)
+  [Parcours Backports](apps/debstall-sh/scripts/source-install.sh)
 - [ ] Définir les préférences persistantes par composant pour Backports et
   Fast Forward et les faire respecter pendant les mises à niveau.
 - [ ] Vérifier les transitions de suite et les fournisseurs absents, vides

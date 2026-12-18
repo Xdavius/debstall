@@ -39,7 +39,7 @@ along with Debstall. If not, see <https://www.gnu.org/licenses/>.
 
 ## Versioning
 
-Before pushing Debstall changes, update `version_number` in `debstall`.
+Before pushing Debstall changes, update `version_number` in `debstall-sh`.
 Use the highest applicable bump when a push combines changes.
 
 | Change | Version component | Example |
@@ -133,10 +133,10 @@ footer
 
 ##### Scopes
 
-* `main`: Changes to the main file ( `debstall` ).
+* `main`: Changes to the main file ( `debstall-sh` ).
 * `installer`: Changes to the installer ( `install.sh` ).
-* `completion`: Changes to the completion files (`apps/debstall/completion`).
-* `scripts`: Changes to the scripts under `apps/debstall/` or `apps/makedebpkg/`.
+* `completion`: Changes to the completion files (`apps/debstall-sh/completion`).
+* `scripts`: Changes to the scripts under `apps/debstall-sh/` or `apps/makedebpkg/`.
 * `github`: Changes to GitHub specific files ( `.github` etc ).
 * Your own scope if you feel your changes don't fall under the aforementioned scopes.
 

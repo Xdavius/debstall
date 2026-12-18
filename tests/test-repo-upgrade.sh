@@ -2,7 +2,7 @@
 set -euo pipefail
 
 stacktrace() { :; }
-scripts="$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall/scripts"
+scripts="$(dirname -- "${BASH_SOURCE[0]}")/../apps/debstall-sh/scripts"
 source "$scripts/repo-versions.sh"
 source "$scripts/../../makedebpkg/scripts/version-constraints.sh"
 source "$scripts/repo-upgrade.sh"

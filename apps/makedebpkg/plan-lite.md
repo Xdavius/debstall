@@ -1,0 +1,67 @@
+# Plan de développement de makedebpkg
+
+Ce plan concerne le moteur de construction Rust autonome. Le client Bash se nomme
+`debstall-sh` et une future CLI Rust servant de wrapper sera développée séparément.
+
+Voir le [plan détaillé](plan-backend.md), le [format Debscript](DEBSCRIPT.md) et le
+[modèle de recette](../../../recipes/sample.debscript).
+
+## Principes fondamentaux
+
+- **Rust et Debian natif.** Rust 2024, compatible 1.85 au minimum. Réutiliser APT,
+  dpkg, debhelper, mmdebstrap et les outils natifs. Limiter les dépendances du
+  moteur et des paquets. Le backend reste indépendant de Python.
+- **Debscript en priorité.** Garder un modèle déclaratif commun. Le traducteur
+  Pacscript cible Debian et reste une feature Cargo optionnelle `pacstall`.
+  Lire les métadonnées statiquement, exécuter les phases uniquement dans le chroot.
+- **Versions cohérentes.** Produire `VERSION-makedebpkgREVISION` ou
+  `VERSION_DEBIAN+makedebpkgREVISION` pour une source Debian reconstruite.
+  Respecter l’epoch et générer automatiquement la version des sources Git mobiles
+  sans `pkgver`. Garder les architectures et la coinstallabilité explicites.
+- **Sources vérifiées.** En Debscript, épingler les tags et releases fixes par
+  SHA256. Autoriser les branches mobiles, HEAD et `latest` sans empreinte imposée.
+  Le traducteur PAC accepte SHA256, SHA512 et `SKIP`. Vérifier toute empreinte
+  déclarée et enregistrer le commit et les empreintes réelles.
+- **Construction native et isolée.** Un chroot neuf par groupe compatible (suite,
+  architecture, Backports et dépôts requis), partagé entre ses recettes ordonnées.
+  APT résout les dépendances dans la cible. Chaque build est sans privilèges.
+  Internet reste accessible pendant les acquisitions et les phases de build.
+- **Sorties fiables.** Contrôler les `.deb`, publier l’appel entier atomiquement,
+  conserver les résultats précédents en cas d’échec et libérer les ressources.
+  Stdout contient les chemins absolus des paquets sélectionnés (`--print0` en NUL),
+  stderr les diagnostics. La sélection conserve les dépendances construites.
+- **Caches et maintenance.** Réutiliser les objets vérifiés, respecter le TTL des
+  métadonnées et `--refresh`. Code et commentaires en anglais, messages traduits
+  en anglais et français. Maintenir le sample, les tests et le plan à chaque évolution.
+
+## Travaux restants
+
+### Priorité 1 — Stabilisation
+
+- [ ] Rejouer la matrice complète avec Rust 1.85, avec et sans Pacstall.
+- [ ] Vérifier la construction et l’installation autonomes de makedebpkg depuis
+  sa branche Git, son Makefile et ses points d’entrée locaux.
+- [ ] Rejouer les petits builds natifs sur Debian 13 après les changements de
+  versions, de normalisation des architectures et d’empreintes PAC. Contrôler les
+  archives, la coinstallation, les dépendances, les échecs et les interruptions.
+- [ ] Valider la construction native des recettes de référence encore à vérifier,
+  dont MangoHud en Debscript amd64/i386, selon les besoins de validation.
+- [ ] Auditer les métadonnées de licence des autres familles de paquets.
+- [ ] Détecter les dépendances de build masquées par le chroot partagé, en
+  conservant le partage de la session.
+
+### Priorité 2 — Compléter le modèle Debscript
+
+- [ ] Définir les niveaux de compatibilité debhelper supplémentaires, les
+  restrictions d’architecture et les profils de build des relations ajoutées.
+- [ ] Définir la politique systemd des sources Debian en préservant les règles
+  et scripts de maintenance amont.
+- [ ] Définir l’isolation supplémentaire hors réseau et l’éviction physique
+  des caches.
+
+### Évolutions selon les besoins
+
+- [ ] Arguments de nettoyage et option de désactivation des tests.
+- [ ] Cache Cargo des index et dépendances Git.
+- [ ] Acquisition des sous-modules et objets LFS pour les Debscripts.
+- [ ] Releases sur d’autres hébergeurs et vérification des signatures de tags.

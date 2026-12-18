@@ -38,5 +38,5 @@ fi
 [[ ! -s $work/manifest && ! -e $work/rollback/one.deb ]]
 grep -Fxq 'competing file' "$work/rollback/two.deb"
 
-cmp <("$root/makedebpkg" --help) <("$root/debstall" --clean-build --help)
+cmp <("$root/makedebpkg" --help) <("$root/debstall-sh" --clean-build --help)
 printf '%s\n' 'PASS: NUL-separated paths, collision handling, rollback and compatibility entry point'

@@ -4,7 +4,7 @@ if ((EUID == 0)); then
     printf '%s\n' 'SKIP: run this test as a regular user'
     exit 0
 fi
-source <(sed -n '/^function elevate() {$/,/^}$/p' "$(dirname -- "${BASH_SOURCE[0]}")/../debstall")
+source <(sed -n '/^function elevate() {$/,/^}$/p' "$(dirname -- "${BASH_SOURCE[0]}")/../debstall-sh")
 sudo() {
     local argument
     for argument; do

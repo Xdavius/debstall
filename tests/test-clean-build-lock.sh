@@ -4,7 +4,7 @@ if ((EUID != 0)); then
     printf '%s\n' 'SKIP: root is needed to exercise the client process lock'
     exit 0
 fi
-client="$(dirname -- "${BASH_SOURCE[0]}")/../debstall"
+client="$(dirname -- "${BASH_SOURCE[0]}")/../debstall-sh"
 eval "$(sed -n '/^function lock() {$/,/^}$/p' "$client")"
 stacktrace() { :; }
 work_test=$(mktemp -d)

@@ -11,16 +11,16 @@ correspondant.
 
 ## Organisation des dossiers
 
-- `apps/debstall/` contient la commande, ses scripts, les traductions,
+- `apps/debstall-sh/` contient la commande, ses scripts, les traductions,
   les complétions et les manuels.
 - `apps/makedebpkg/` contient la commande, le lancement du chroot, le
   worker Bash et l’export des `.deb`.
-- Les scripts d’administration restent dans `apps/debstall/scripts/`.
+- Les scripts d’administration restent dans `apps/debstall-sh/scripts/`.
   Le moteur possède ses scripts de construction dans `apps/makedebpkg/`.
   Debstall lui passe la recette et récupère les chemins des `.deb`.
-- Les liens `./debstall` et `./makedebpkg` permettent de lancer les commandes
+- Les liens `./debstall-sh` et `./makedebpkg` permettent de lancer les commandes
   depuis la racine du dépôt.
-- `apps/debstall/scripts/update.sh` pilote les mises à jour de la CLI.
+- `apps/debstall-sh/scripts/update.sh` pilote les mises à jour de la CLI.
   Les anciennes branches distantes peuvent encore publier ce script sous
   l’ancien chemin `misc/scripts/update.sh`.
 

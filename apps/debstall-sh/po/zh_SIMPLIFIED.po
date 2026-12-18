@@ -1,0 +1,970 @@
+msgid ""
+msgstr ""
+"PO-Revision-Date: 2026-07-16 04:01+0000\n"
+"Last-Translator: reducedradius "
+"<137701630+flytothehighest@users.noreply.github.com>\n"
+"Language-Team: Chinese (Simplified) <https://hosted.weblate.org/projects/"
+"pacstall/pacstall/zh_SIMPLIFIED/>\n"
+"Language: zh_SIMPLIFIED\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Generator: Weblate 2026.8.dev0\n"
+
+#: debstall-sh:54 misc/scripts/checks.sh:95 misc/scripts/checks.sh:110
+msgid "'%s' must be an unsigned integer"
+msgstr "'%s'必须是非负整数"
+
+#: debstall-sh:306 misc/scripts/build.sh:163 misc/scripts/build.sh:672
+#: misc/scripts/fetch-sources.sh:175 misc/scripts/fetch-sources.sh:791
+#: misc/scripts/fetch-sources.sh:821 misc/scripts/package-base.sh:173
+#: misc/scripts/package-base.sh:194
+msgid "Cleaning up"
+msgstr "正在清理"
+
+#: debstall-sh:400
+msgid "Suggested solution(s)"
+msgstr "建议的解决方案"
+
+#: debstall-sh:434
+msgid "Packagelist not found"
+msgstr "未找到包列表"
+
+#: debstall-sh:435 debstall-sh:444
+msgid "Confirm that '%b' exists"
+msgstr "确认'%b'存在"
+
+#: debstall-sh:437
+msgid "Failed to download file, check your connection"
+msgstr "下载文件失败，请检查您的连接"
+
+#: debstall-sh:443
+msgid "The URL cannot be found"
+msgstr "找不到链接"
+
+#: debstall-sh:451
+msgid "Failed with http code %s"
+msgstr "http代码 %s失败"
+
+#: debstall-sh:452
+msgid "Confirm that '%b' is accessible"
+msgstr "确认'%b'可访问"
+
+#: debstall-sh:695 misc/scripts/package.sh:397 misc/scripts/package.sh:414
+#: misc/scripts/update.sh:47
+msgid "Could not enter into %s"
+msgstr "无法进入此 %s"
+
+#: debstall-sh:705
+msgid "Reading input from pipe"
+msgstr "从队列读取输入"
+
+#: debstall-sh:772
+msgid "Only one command flag can be used at a time"
+msgstr "一次只能使用一个命令标志"
+
+#: debstall-sh:817
+msgid "Debstall is already running another instance"
+msgstr "Debstall已在运行另一个实例"
+
+#: debstall-sh:823
+msgid "The other instance has finished running, unlocking"
+msgstr "另一个实例已运行完毕，正在解锁"
+
+#: debstall-sh:858
+msgid "Prompts are disabled"
+msgstr "提示已禁用"
+
+#: debstall-sh:865
+msgid "Package will be built and not installed"
+msgstr "包将被构建且不安装"
+
+#: debstall-sh:944 debstall-sh:1017 debstall-sh:1079 debstall-sh:1120 debstall-sh:1139
+#: debstall-sh:1319 debstall-sh:1379 debstall-sh:1407 misc/scripts/query-info.sh:28
+msgid "You failed to specify a package"
+msgstr "您未能指定一个包"
+
+#: debstall-sh:949
+msgid "The installation of %s was interrupted, removing files"
+msgstr "%s的安装被中断，正在移除文件"
+
+#: debstall-sh:986 misc/scripts/package-base.sh:139
+msgid "%s does not exist"
+msgstr "%s不存在"
+
+#: debstall-sh:1024
+msgid "Payload not found"
+msgstr "未找到有效HTTP数据"
+
+#: debstall-sh:1037 debstall-sh:1084 debstall-sh:1124 debstall-sh:1252 debstall-sh:1329
+#: debstall-sh:1366
+msgid "Could not connect to the internet"
+msgstr "无法连接到互联网"
+
+#: debstall-sh:1038 debstall-sh:1085 debstall-sh:1125 debstall-sh:1253 debstall-sh:1330
+#: debstall-sh:1367
+msgid "Confirm that the URLs '%b' or '%b' are accessible"
+msgstr "确认链接 '%b' 或 '%b' 可访问"
+
+#: debstall-sh:1054 debstall-sh:1344 misc/scripts/upgrade.sh:301
+msgid "Failed to download the %b pacscript"
+msgstr "下载%b pacscript失败"
+
+#: debstall-sh:1055 debstall-sh:1345
+msgid "Confirm that the package exists by running '%b'"
+msgstr "通过运行'%b'确认包存在"
+
+#: debstall-sh:1055 debstall-sh:1345
+msgid "Check your internet connection"
+msgstr "检查您的互联网连接"
+
+#: debstall-sh:1061 misc/scripts/package-base.sh:163
+#: misc/scripts/package-base.sh:187
+msgid "Failed to install %b"
+msgstr "安装%b失败"
+
+#: debstall-sh:1148
+msgid "Failed to remove %b"
+msgstr "移除%b失败"
+
+#: debstall-sh:1171
+msgid "You failed to specify a repo to add"
+msgstr "您未能指定要添加的仓库"
+
+#: debstall-sh:1172
+msgid "Add a repository in the following format:"
+msgstr "按照以下格式添加仓库："
+
+#: debstall-sh:1172 debstall-sh:1195
+msgid ""
+"Consult the debstall-sh man page by running '%b', and searching for the term "
+"'%b'"
+msgstr "通过运行'%b'并搜索'%b'来查阅debstall手册页"
+
+#: debstall-sh:1194
+msgid "You failed to specify a repo to remove"
+msgstr "您未能指定要移除的仓库"
+
+#: debstall-sh:1195
+msgid "Remove a repository in the following format:"
+msgstr "按照以下格式移除仓库："
+
+#: debstall-sh:1221
+msgid "%s is not a git repository"
+msgstr "%s不是一个git仓库"
+
+#: debstall-sh:1258
+msgid ""
+"The repository you are trying to upgrade to contains a version of debstall-sh "
+"that cannot be updated from %b"
+msgstr "您尝试升级的仓库包含一个无法从%b更新的debstall版本"
+
+#: debstall-sh:1259
+msgid ""
+"Visit %s for more information on how to reinstall. Most packages will also "
+"need to be reinstalled"
+msgstr "访问%s以获取更多关于如何重新安装的信息。大多数包也需要重新安装"
+
+#: debstall-sh:1267
+msgid ""
+"Debstall was installed from a %s, and cannot be updated with this command"
+msgstr "Debstall 是从%s安装的，无法使用此命令进行更新"
+
+#: debstall-sh:1268
+msgid "Install the latest %b from the %b repository"
+msgstr "从 %b仓库中安装最新的 %b"
+
+#: debstall-sh:1268
+msgid "Install the latest %b with the command '%b'"
+msgstr "使用命令'%b'安装最新的%b"
+
+#: debstall-sh:1276 debstall-sh:1361
+msgid "Invalid argument '%s'"
+msgstr "无效参数'%s'"
+
+#: debstall-sh:1288
+msgid "Nothing installed yet"
+msgstr "尚未安装任何内容"
+
+#: debstall-sh:1349
+msgid "%b pacscript is downloaded to %b"
+msgstr "%b pacscript已下载到%b"
+
+#: debstall-sh:1383 debstall-sh:1412 misc/scripts/query-info.sh:33
+msgid "Package is not installed"
+msgstr "包未安装"
+
+#: debstall-sh:1424
+msgid "'%b' is not a valid option, use '%b' or '%b'"
+msgstr "'%b'不是一个有效的选项，请使用 '%b'或'%b'"
+
+#: debstall-sh:1447
+msgid "Keeping build files"
+msgstr "保留构建文件"
+
+#: debstall-sh:1452
+msgid "Skipping check() if present"
+msgstr "如果存在，跳过check()"
+
+#: debstall-sh:1457
+msgid "Downloading package entries quietly"
+msgstr "静默下载包条目"
+
+#: debstall-sh:1462
+msgid "Building package without bwrap sandbox"
+msgstr "在没有bwrap沙箱的情况下构建包"
+
+#: debstall-sh:1463
+msgid "Be cautious, this exposes your system to potential harm"
+msgstr "请小心，这会使您的系统面临潜在风险"
+
+#: misc/scripts/add-repo.sh:29 misc/scripts/build.sh:41
+#: misc/scripts/search.sh:31 misc/scripts/upgrade.sh:47
+msgid "Could not find manage-repo.sh"
+msgstr "找不到manage-repo.sh"
+
+#: misc/scripts/add-repo.sh:39 misc/scripts/add-repo.sh:47
+#: misc/scripts/add-repo.sh:55 misc/scripts/add-repo.sh:63
+#: misc/scripts/add-repo.sh:70
+msgid "Assuming that git branch is %b"
+msgstr "假设git分支是%b"
+
+#: misc/scripts/add-repo.sh:90
+msgid "Repository alias cannot be '%s'"
+msgstr "仓库别名不能是'%s'"
+
+#: misc/scripts/add-repo.sh:93
+msgid "Repository alias cannot be a hyperlink"
+msgstr "仓库别名不能是超链接"
+
+#: misc/scripts/add-repo.sh:96
+msgid "Repository alias cannot start with '%s', '%s', or '%s'"
+msgstr "仓库别名不能以'%s'、'%s'或'%s'开头"
+
+#: misc/scripts/add-repo.sh:99
+msgid "The alias %b is already in use by %b"
+msgstr "别名%b已由%b使用"
+
+#: misc/scripts/add-repo.sh:104
+msgid "%b is already in the repo list, doing nothing"
+msgstr "%b已在仓库列表中，不执行任何操作"
+
+#: misc/scripts/add-repo.sh:107
+msgid "Do you want to add %b to the repo list?"
+msgstr "您是否想要将%b添加到仓库列表？"
+
+#: misc/scripts/add-repo.sh:112
+msgid "If the URL is a private repo, edit %b"
+msgstr "如果链接是私有仓库，请编辑%b"
+
+#: misc/scripts/add-repo.sh:113
+msgid "packagelist file not found"
+msgstr "未找到包列表文件"
+
+#: misc/scripts/add-repo.sh:142
+msgid "Do you want to remove %b from the repo list?"
+msgstr "您是否想要从仓库列表中移除%b？"
+
+#: misc/scripts/add-repo.sh:154
+msgid "The repo list has been updated"
+msgstr "仓库列表已更新"
+
+#: misc/scripts/build.sh:29
+msgid "Could not find version-constraints"
+msgstr "找不到版本约束文件"
+
+#: misc/scripts/build.sh:35 misc/scripts/upgrade.sh:41
+msgid "Could not find srcinfo.sh"
+msgstr "找不到srcinfo.sh"
+
+#: misc/scripts/build.sh:95 misc/scripts/build.sh:100
+#: misc/scripts/fetch-sources.sh:743 misc/scripts/fetch-sources.sh:756
+#: misc/scripts/package.sh:233
+msgid "%b [required]"
+msgstr "%b [必需]"
+
+#: misc/scripts/build.sh:107 misc/scripts/fetch-sources.sh:750
+msgid "%b [remote]"
+msgstr "%b [远程]"
+
+#: misc/scripts/build.sh:109 misc/scripts/fetch-sources.sh:752
+#: misc/scripts/package.sh:228
+msgid "%b [installed]"
+msgstr "%b [已安装]"
+
+#: misc/scripts/build.sh:156 misc/scripts/build.sh:176
+#: misc/scripts/fetch-sources.sh:780 misc/scripts/fetch-sources.sh:814
+msgid "%b does not exist in apt repositories"
+msgstr "%b不存在于apt仓库中"
+
+#: misc/scripts/build.sh:160 misc/scripts/build.sh:180
+#: misc/scripts/fetch-sources.sh:818
+msgid "%b version(s) cannot be satisfied"
+msgstr "%b版本无法满足"
+
+#: misc/scripts/build.sh:172
+msgid "Optional dependencies"
+msgstr "可选依赖"
+
+#: misc/scripts/build.sh:207
+msgid "%b has exceeded the maximum number of optional dependencies. Skipping"
+msgstr "%b超出了可选依赖的最大数量。跳过"
+
+#: misc/scripts/build.sh:217 misc/scripts/package-base.sh:150
+msgid "Selecting packages %b"
+msgstr "选择包%b"
+
+#: misc/scripts/build.sh:236
+msgid "Checking apt dependencies"
+msgstr "检查apt依赖"
+
+#: misc/scripts/build.sh:316 misc/scripts/build.sh:319
+msgid "Packing %s"
+msgstr "打包%s"
+
+#: misc/scripts/build.sh:324
+msgid "Compressing"
+msgstr "压缩中"
+
+#: misc/scripts/build.sh:349
+msgid "Packaging %b as %b"
+msgstr "将%b打包为%b"
+
+#: misc/scripts/build.sh:351 misc/scripts/package-base.sh:159
+msgid "Packaging %b"
+msgstr "打包%b"
+
+#: misc/scripts/build.sh:578
+msgid "Empty key... Skipping"
+msgstr "空键...跳过"
+
+#: misc/scripts/build.sh:584
+msgid "'%s' cannot contain empty path... Skipping"
+msgstr "'%s'不能包含空路径...跳过"
+
+#: misc/scripts/build.sh:588 misc/scripts/build.sh:596
+msgid "'%s' cannot contain path starting with '/'... Skipping"
+msgstr "'%s'不能包含以'/'开头的路径...跳过"
+
+#: misc/scripts/build.sh:591
+msgid "'%s' is inside the package... Skipping"
+msgstr "'%s'在包内部...跳过"
+
+#: misc/scripts/build.sh:669
+msgid "Failed to install %s deb"
+msgstr "安装%s deb失败"
+
+#: misc/scripts/build.sh:694
+msgid "Package built at %b"
+msgstr "包已在%b构建"
+
+#: misc/scripts/build.sh:696 misc/scripts/package.sh:108
+msgid "Moving %b to %b"
+msgstr "将%b移动到%b"
+
+#: misc/scripts/build.sh:713
+msgid "Repacking %b"
+msgstr "重新打包%b"
+
+#: misc/scripts/bwrap.sh:127
+msgid "Running %s"
+msgstr "运行%s"
+
+#: misc/scripts/checks.sh:33 misc/scripts/checks.sh:127
+#: misc/scripts/checks.sh:175 misc/scripts/checks.sh:228
+#: misc/scripts/checks.sh:545
+msgid "Package does not contain '%s'"
+msgstr "包不包含'%s'"
+
+#: misc/scripts/checks.sh:38
+msgid "%s: '%s' must be at least two characters long"
+msgstr "%s：'%s'必须至少两个字符长"
+
+#: misc/scripts/checks.sh:43
+msgid "%s: '%s' must start with an alphanumeric character"
+msgstr "%s：'%s'必须以字母或数字开头"
+
+#: misc/scripts/checks.sh:47
+msgid "%s: '%s' contains uppercase characters"
+msgstr "%s：'%s'包含大写字符"
+
+#: misc/scripts/checks.sh:51
+msgid ""
+"%s: '%s' contains characters that are not lowercase, digits, minus, or "
+"periods"
+msgstr "%s：'%s'包含非小写字母、数字、减号或点的字符"
+
+#: misc/scripts/checks.sh:61
+msgid "Deb package does not contain gives"
+msgstr "Deb包不包含gives"
+
+#: misc/scripts/checks.sh:67
+msgid "'%s' must be at least two characters long"
+msgstr "'%s'必须至少两个字符长"
+
+#: misc/scripts/checks.sh:72
+msgid "'%s' must start with an alphanumeric character"
+msgstr "'%s'必须以字母或数字开头"
+
+#: misc/scripts/checks.sh:76
+msgid "'%s' contains uppercase characters"
+msgstr "'%s'包含大写字符"
+
+#: misc/scripts/checks.sh:80
+msgid ""
+"'%s' contains characters that are not lowercase, digits, minus, or periods"
+msgstr "'%s'包含非小写字母、数字、减号或点的字符"
+
+#: misc/scripts/checks.sh:92 misc/scripts/checks.sh:107
+#: misc/scripts/checks.sh:614
+msgid "'%s' is empty"
+msgstr "'%s'为空"
+
+#: misc/scripts/checks.sh:123
+msgid ""
+"'%s' must contain only alphanumerics and the characters . + - ~ and should "
+"start with a digit"
+msgstr "'%s'必须只包含字母数字及字符 . + - ~ 并且应该以数字开头"
+
+#: misc/scripts/checks.sh:144
+msgid ".deb files can only be provided as a singular '%s'"
+msgstr ".deb文件只能以单数形式'%s'提供"
+
+#: misc/scripts/checks.sh:237
+msgid "Package does not have a maintainer. Please be advised"
+msgstr "包没有维护者。请注意"
+
+#: misc/scripts/checks.sh:282 misc/scripts/checks.sh:325
+#: misc/scripts/checks.sh:368 misc/scripts/checks.sh:493
+#: misc/scripts/checks.sh:516 misc/scripts/checks.sh:550
+#: misc/scripts/checks.sh:587 misc/scripts/checks.sh:636
+msgid "'%s' index '%s' cannot be empty"
+msgstr "'%s'索引'%s'不能为空"
+
+#: misc/scripts/checks.sh:286 misc/scripts/checks.sh:290
+msgid "'%s' index '%s' is not formatted correctly"
+msgstr "'%s'索引'%s'格式不正确"
+
+#: misc/scripts/checks.sh:373
+msgid "'%s' is already used as a field in Debstall"
+msgstr "'%s' 已被用为 debstall-sh 中的字段"
+
+#: misc/scripts/checks.sh:376
+msgid "'%s' custom field cannot contain a space in field name"
+msgstr "此 '%s' 中的自定义字段的名称不能包含空白"
+
+#: misc/scripts/checks.sh:379
+msgid "'%s' custom field cannot contain a number in field name"
+msgstr "此 '%s' 中的自定义字段的名称不能包含数目"
+
+#: misc/scripts/checks.sh:382
+msgid ""
+"'%s' custom field must capitalize only the first letter of each word in "
+"field name"
+msgstr "此 '%s' 中的自定义字段的名称里每个词的第一个字母必须大写"
+
+#: misc/scripts/checks.sh:385
+msgid "'%s' custom field cannot start or end with a hyphen"
+msgstr "此 '%s' 中的自定义字段的名称不能以连字符作为开头或结尾"
+
+#: misc/scripts/checks.sh:410 misc/scripts/checks.sh:435
+#: misc/scripts/checks.sh:443
+msgid "Only one checksum method can be provided for hashes"
+msgstr "只能为哈希提供一种校验和方法"
+
+#: misc/scripts/checks.sh:471 misc/scripts/checks.sh:601
+msgid "'%s' is improperly formatted"
+msgstr "'%s' 格式错误"
+
+#: misc/scripts/checks.sh:486 misc/scripts/checks.sh:509
+msgid "'%s' and '%s' indices cannot both be provided"
+msgstr "'%s' 和 '%s' 索引不能同时被提供"
+
+#: misc/scripts/checks.sh:501 misc/scripts/checks.sh:524
+msgid "'%s' index '%s' is improperly formatted"
+msgstr "'%s' 索引 '%s' 格式错误"
+
+#: misc/scripts/checks.sh:561
+msgid "'%s' is not a valid architecture"
+msgstr "'%s' 不是有效架构"
+
+#: misc/scripts/checks.sh:574
+msgid "cannot use both Debian and Arch style naming in '%s' array"
+msgstr "不能同时使用 Debian 和 Arch 的命名格式在 '%s’ 数组"
+
+#: misc/scripts/checks.sh:617
+msgid "'%s' must be either: '%s', '%s', '%s', '%s', or '%s'"
+msgstr "此 '%s' 只能是: '%s', '%s', '%s', '%s', 或 '%s'"
+
+#: misc/scripts/checks.sh:642
+msgid "'%s' is not a valid license"
+msgstr "'%s' 不是有效许可证"
+
+#: misc/scripts/checks.sh:656
+msgid "'%s' must be prefixed with a constraint (<=|>=|=|<|>)"
+msgstr "'%s' 必须以某种约束条件作为前缀(<=|>=|=|<|>)"
+
+#: misc/scripts/fetch-sources.sh:29
+msgid "Could not find build.sh"
+msgstr "找不到此 build.sh"
+
+#: misc/scripts/fetch-sources.sh:190
+msgid "Hashes do not match (with method %s)"
+msgstr "散列值不匹配 (使用方法 %s)"
+
+#: misc/scripts/fetch-sources.sh:191
+msgid "Got:      %b"
+msgstr "有:      %b"
+
+#: misc/scripts/fetch-sources.sh:192
+msgid "Expected: %b"
+msgstr "预期值: %b"
+
+#: misc/scripts/fetch-sources.sh:201
+msgid "Failed to download package"
+msgstr "无法下载此软件包"
+
+#: misc/scripts/fetch-sources.sh:211
+msgid "Could not enter into the main directory %b"
+msgstr "无法进入此 %b 的主目录"
+
+#: misc/scripts/fetch-sources.sh:224
+msgid "Cloning %b from branch %b"
+msgstr "正在从分支 %b 中克隆 %b"
+
+#: misc/scripts/fetch-sources.sh:227
+msgid "Cloning %b from tag %b"
+msgstr "正在从标签 %b 中克隆 %b"
+
+#: misc/scripts/fetch-sources.sh:232
+msgid "Cloning %b with no blobs"
+msgstr "正在克隆 %b (无 blobs)"
+
+#: misc/scripts/fetch-sources.sh:235
+msgid "Cloning %b from %b"
+msgstr "正在从 %b 中克隆 %b"
+
+#: misc/scripts/fetch-sources.sh:243
+msgid "Could not enter into the cloned git repository"
+msgstr "该已克隆git仓库无法进入"
+
+#: misc/scripts/fetch-sources.sh:247
+msgid "Fetching commit %b"
+msgstr "正在获取此提交 %b"
+
+#: misc/scripts/fetch-sources.sh:261
+msgid "Not cloning submodules for %b"
+msgstr "不克隆此 %b 的子模块"
+
+#: misc/scripts/fetch-sources.sh:267
+msgid "Checking integrity of %b"
+msgstr "检查该 %b 的完整性中"
+
+#: misc/scripts/fetch-sources.sh:268
+msgid "Could not check integrity of cloned git repository"
+msgstr "无法检查该已克隆git仓库的完整性"
+
+#: misc/scripts/fetch-sources.sh:273 misc/scripts/fetch-sources.sh:277
+msgid "Cloned git repository does not match upstream hash"
+msgstr "该已克隆git脚本与上游的散列值不匹配"
+
+#: misc/scripts/fetch-sources.sh:287
+msgid "Downloading %b"
+msgstr "此 %b 正在下载中"
+
+#: misc/scripts/fetch-sources.sh:295
+msgid "Checking hash %b[%b...%b]"
+msgstr "检查此 %b[%b...%b]的散列值中"
+
+#: misc/scripts/fetch-sources.sh:311
+msgid "Extracting %b"
+msgstr "解压 %b 中"
+
+#: misc/scripts/fetch-sources.sh:354 misc/scripts/fetch-sources.sh:361
+#: misc/scripts/fetch-sources.sh:375 misc/scripts/fetch-sources.sh:382
+msgid "Running %s hook"
+msgstr "运行此钩子 %s 中"
+
+#: misc/scripts/fetch-sources.sh:357 misc/scripts/fetch-sources.sh:364
+#: misc/scripts/fetch-sources.sh:378 misc/scripts/fetch-sources.sh:385
+msgid "Could not run %s hook successfully"
+msgstr "此钩子 %s 无法正常运行"
+
+#: misc/scripts/fetch-sources.sh:373 misc/scripts/package.sh:409
+msgid "Performing post install operations"
+msgstr "执行善后安装过程中"
+
+#: misc/scripts/fetch-sources.sh:389 misc/scripts/package.sh:410
+msgid "Storing pacscript"
+msgstr "正在储存 pacscript"
+
+#: misc/scripts/fetch-sources.sh:393
+msgid "Could not enter into %b"
+msgstr "无法进入此 %b"
+
+#: misc/scripts/fetch-sources.sh:400 misc/scripts/package.sh:424
+msgid "Done installing %b"
+msgstr "完成安装此 %b"
+
+#: misc/scripts/fetch-sources.sh:404
+msgid "Failed to install the package"
+msgstr "无法安装该软件包"
+
+#: misc/scripts/fetch-sources.sh:413
+msgid "Copying local archive %b"
+msgstr "正在拷贝此本地档案 %b"
+
+#: misc/scripts/fetch-sources.sh:620 misc/scripts/fetch-sources.sh:673
+#: misc/scripts/fetch-sources.sh:684 misc/scripts/fetch-sources.sh:694
+#: misc/scripts/fetch-sources.sh:728
+msgid "This Pacscript does not work on %b"
+msgstr "此Pacscript无法在 %b 上运行"
+
+#: misc/scripts/fetch-sources.sh:671 misc/scripts/fetch-sources.sh:682
+#: misc/scripts/fetch-sources.sh:692
+#, fuzzy
+#| msgid "This Pacscript does not work on %b"
+msgid "This Pacscript does not work on %b: %b"
+msgstr "此Pacscript无法在 %b 上运行"
+
+#: misc/scripts/fetch-sources.sh:716
+msgid "This package is for %b, which is a foreign architecture"
+msgstr "此软件包是属于异结构的 %b"
+
+#: misc/scripts/fetch-sources.sh:765
+msgid "Checking build dependencies"
+msgstr "检查构建依赖中"
+
+#: misc/scripts/fetch-sources.sh:785
+msgid "%b versions cannot be satisfied"
+msgstr "该%b版本无法满足"
+
+#: misc/scripts/fetch-sources.sh:787
+msgid "%b version cannot be satisfied"
+msgstr "%b版本无法满足"
+
+#: misc/scripts/fetch-sources.sh:799
+msgid "Checking check dependencies"
+msgstr "正在检查此检查依赖"
+
+#: misc/scripts/fetch-sources.sh:840
+msgid "Creating build dependency/conflicts dummy package"
+msgstr "创建用于检测构建依赖关系及冲突的虚拟包"
+
+#: misc/scripts/fetch-sources.sh:855
+msgid "Failed to install build or check dependencies"
+msgstr "无法安装此构建或检查该依赖"
+
+#: misc/scripts/fetch-sources.sh:953
+msgid "Kernel version constraint for this Pacscript not satisfied: %b"
+msgstr "此 Pacscript 的内核版本要求未得到满足：%b"
+
+#: misc/scripts/get-pacscript.sh:33
+msgid "Run '%b'"
+msgstr "运行此 '%b'"
+
+#: misc/scripts/get-pacscript.sh:38 misc/scripts/upgrade.sh:282
+msgid "Could not enter %s"
+msgstr "无法进入此 %s"
+
+#: misc/scripts/get-pacscript.sh:49 misc/scripts/get-pacscript.sh:57
+msgid "Could not download %s"
+msgstr "无法下载此 %s"
+
+#: misc/scripts/manage-repo.sh:169
+msgid "'%s' valid types are: '%s', '%s'"
+msgstr "此 '%s' 的有效类型是: '%s', '%s'"
+
+#: misc/scripts/manage-repo.sh:185
+msgid "'%s' valid types are: '%s', '%s', '%s'"
+msgstr "此 '%s' 的有效类型是: '%s', '%s', '%s'"
+
+#: misc/scripts/package-base.sh:29
+msgid "Could not find checks.sh"
+msgstr "找不到此 checks.sh"
+
+#: misc/scripts/package-base.sh:35 misc/scripts/upgrade.sh:35
+msgid "Could not find fetch-sources.sh"
+msgstr "找不到此 fetch-sources.sh"
+
+#: misc/scripts/package-base.sh:42
+msgid "Interrupted, cleaning up"
+msgstr "已中断，正在清理中"
+
+#: misc/scripts/package-base.sh:103
+msgid "Found pkgbase: %b"
+msgstr "已获取 pkgbase: %b"
+
+#: misc/scripts/package-base.sh:129
+msgid "%b has exceeded the maximum number of packages to build. Skipping"
+msgstr "%b超过了可构建的包的最大数量。正在跳过"
+
+#: misc/scripts/package-base.sh:209
+msgid "%b is not an integer. Falling back to 1"
+msgstr "%b 不是整数. 退回至1"
+
+#: misc/scripts/package-base.sh:218
+msgid "(%b) Do you want to view/edit the pacscript?"
+msgstr "(%b) 您想查看/编辑此pacscipt吗?"
+
+#: misc/scripts/package-base.sh:231
+msgid "Editor not found, falling back to '%s'"
+msgstr "未找到编辑器，将回退使用'%s'"
+
+#: misc/scripts/package-base.sh:236
+#, fuzzy
+msgid "Sourcing pacscript"
+msgstr "寻找pacscript脚本中"
+
+#: misc/scripts/package-base.sh:265
+msgid "Could not source pacscript"
+msgstr "无法找到 pacscript 的来源"
+
+#: misc/scripts/package.sh:28
+msgid "This package will connect to the internet during its build process."
+msgstr "此软件包会通过链接至互联网来执行该构建过程."
+
+#: misc/scripts/package.sh:56
+msgid ""
+"The package %b is masking %b. By installing the masked package, you may "
+"cause damage to your operating system"
+msgstr ""
+"该软件包 %b 正在屏蔽此软件包 %b. 如果您安装此已屏蔽软件包，系统将会收到相对应"
+"有的伤害"
+
+#: misc/scripts/package.sh:59
+msgid ""
+"Somehow, '%s' found masked packages that match the package you want to "
+"install, but '%s' could not find it. Report this upstream"
+msgstr ""
+"'%s' 里有包含您想要安装的已屏蔽软件包, 但无法寻找此 '%s'. 请汇报此问题给上游"
+
+#: misc/scripts/package.sh:105
+msgid "Failed to download '%s'"
+msgstr "'%s' 下载失败"
+
+#: misc/scripts/package.sh:116
+msgid ""
+"This package has '%s', meaning once this is installed, it should be assumed "
+"to be unremovable. Do you want to continue?"
+msgstr ""
+"因为此软件包包含 '%s', 所以意味着如果安装此软件包, 系统将会默认为无法删除的软"
+"件包. 您确定要继续吗?"
+
+#: misc/scripts/package.sh:135
+msgid "Reinstalling '%s'"
+msgstr "正在重新安装 '%s'"
+
+#: misc/scripts/package.sh:146
+msgid "This script replaces %s. Do you want to proceed?"
+msgstr "该脚本代替 %s. 您确定要继续执行吗?"
+
+#: misc/scripts/package.sh:162
+msgid "%b conflicts with %s, which is currently installed by apt"
+msgstr "%b与%s存在冲突，而%s目前是通过apt安装的"
+
+#: misc/scripts/package.sh:163 misc/scripts/package.sh:185
+msgid "Remove the apt package by running '%b'"
+msgstr "执行 '%b' 以移除该apt软件包"
+
+#: misc/scripts/package.sh:170
+msgid "%b conflicts with %s, which is currently installed by Debstall"
+msgstr "该 %b 与 %s 起冲突, 因正在被debstall安装"
+
+#: misc/scripts/package.sh:171 misc/scripts/package.sh:192
+msgid "Remove the Debstall package by running '%b'"
+msgstr "执行 '%b' 以移除该debstall软件包"
+
+#: misc/scripts/package.sh:184
+msgid "%b breaks %s, which is currently installed by apt"
+msgstr "%b会中断当前通过apt安装的%s程序"
+
+#: misc/scripts/package.sh:191
+msgid "%b breaks %s, which is currently installed by Debstall"
+msgstr "%b会中断当前通过debstall安装的%s程序"
+
+#: misc/scripts/package.sh:202
+msgid "Checking Debstall dependencies"
+msgstr "正在检查debstall依赖"
+
+#: misc/scripts/package.sh:221
+msgid "%b [update]"
+msgstr "%b [更新]"
+
+#: misc/scripts/package.sh:223 misc/scripts/package.sh:234
+msgid "Failed to install dependency (%s from %s)"
+msgstr "此依赖无法安装 (%s 从 %s)"
+
+#: misc/scripts/package.sh:248
+msgid "%s is associated with multiple source entries"
+msgstr "此 %s 与多个源条有关联"
+
+#: misc/scripts/package.sh:282
+msgid "Retrieving packages"
+msgstr "取回软件包中"
+
+#: misc/scripts/package.sh:384
+msgid "Running functions"
+msgstr "运行该函数中"
+
+#: misc/scripts/package.sh:389
+msgid "Could not %s %s properly"
+msgstr "无法执行 %s %s 操作"
+
+#: misc/scripts/quality-assurance.sh:49
+msgid "%b is not a valid provider!"
+msgstr "此 %b 不是个有效的提供者!"
+
+#: misc/scripts/quality-assurance.sh:50
+msgid "available providers are: '%s'"
+msgstr "可用的提供者有: '%s'"
+
+#: misc/scripts/quality-assurance.sh:59
+msgid "Returning %b backup"
+msgstr "正在恢复 %b 备份文件"
+
+#: misc/scripts/quality-assurance.sh:68
+msgid "'%s' and '%s' cannot be empty!"
+msgstr "'%s' 和 '%s' 不能空白!"
+
+#: misc/scripts/quality-assurance.sh:69
+msgid "use the syntax: %b"
+msgstr "使用该语法: %b"
+
+#: misc/scripts/quality-assurance.sh:74
+msgid "Backing up %b"
+msgstr "正在备份 %b"
+
+#: misc/scripts/quality-assurance.sh:77
+msgid "Installing %b"
+msgstr "正在安装 %b"
+
+#: misc/scripts/query-info.sh:99
+msgid "Key '%s' does not exist"
+msgstr "键“%s”不存在"
+
+#: misc/scripts/remove.sh:29 misc/scripts/remove.sh:34
+msgid "%s is not installed"
+msgstr "%s未安装"
+
+#: misc/scripts/search.sh:256 misc/scripts/search.sh:258
+#: misc/scripts/search.sh:290
+msgid "There is no package with the name %b in the repo %b"
+msgstr "无软件包命名为 %b 出现在该仓库里: %b"
+
+#: misc/scripts/search.sh:306
+msgid "%b is not on your repo list or does not exist"
+msgstr "%b 不在你的软件源列表中，或者该源不存在"
+
+#: misc/scripts/search.sh:361 misc/scripts/search.sh:444
+#: misc/scripts/search.sh:475
+msgid "There is no package with the name %b"
+msgstr "无软件包命名为 %b"
+
+#: misc/scripts/search.sh:379
+msgid "Add %s to the local repo absolute path on %b"
+msgstr "把 %s 加到 %b 的本地仓库绝对路径里"
+
+#: misc/scripts/search.sh:383
+msgid "Replace '~' with the full home path on %b"
+msgstr "将 '~' 替代为 %b 所在的完整主路径"
+
+#: misc/scripts/search.sh:389
+#, fuzzy
+msgid "Debstall repo line improperly formatted: %b"
+msgstr "此Debstall仓库中的该行格式错误: %b"
+
+#: misc/scripts/search.sh:390 misc/scripts/search.sh:395
+msgid "You can remove or fix the URL by editing %b"
+msgstr "您可以修改此 %b 以移除或修复此网址"
+
+#: misc/scripts/search.sh:394
+msgid "Cannot connect to Debstall repo: %b"
+msgstr "无法连接至Debstall仓库: %b"
+
+#: misc/scripts/search.sh:505
+msgid "%bDo you want to %s %b from the official repo?"
+msgstr "%b您是否想要从官方仓库下载 %b 文件？"
+
+#: misc/scripts/search.sh:523
+msgid "%bDo you want to %s %b from the repo %b?"
+msgstr "%b您是否想要从仓库 %b中获取 %s %b？"
+
+#: misc/scripts/update.sh:73
+msgid "Invalid URL"
+msgstr "无效网址"
+
+#: misc/scripts/update.sh:74
+msgid "Confirm that '%b' is valid"
+msgstr "确认 '%b' 是有效的"
+
+#: misc/scripts/update.sh:79
+msgid "Fetching translation list"
+msgstr "正在获取翻译列表"
+
+#: misc/scripts/update.sh:82
+msgid "Updating directories"
+msgstr "正在更新目录"
+
+#: misc/scripts/update.sh:90
+msgid "Checking dependencies"
+msgstr "检查依赖中"
+
+#: misc/scripts/update.sh:118
+msgid "Pulling scripts from GitHub"
+msgstr "正在从GitHub获取脚本"
+
+#: misc/scripts/update.sh:142
+msgid "Rebuilding translations"
+msgstr "正在重新构建翻译"
+
+#: misc/scripts/update.sh:147
+msgid "Rebuilding manpages"
+msgstr "正在重新构建manpages"
+
+#: misc/scripts/update.sh:151
+msgid "Making scripts executable"
+msgstr "正在构建可执行脚本中"
+
+#: misc/scripts/upgrade.sh:29
+msgid "Could not load dep-tree.sh"
+msgstr "无法加载 dep-tree.sh"
+
+#: misc/scripts/upgrade.sh:107
+msgid "Checking for updates"
+msgstr "正在检查更新"
+
+#: misc/scripts/upgrade.sh:112 misc/scripts/upgrade.sh:259
+msgid "Nothing to upgrade"
+msgstr "无软件包可以升级"
+
+#: misc/scripts/upgrade.sh:115
+msgid "Building dependency tree"
+msgstr "正在构建依赖树结构"
+
+#: misc/scripts/upgrade.sh:126
+msgid "Checking versions"
+msgstr "正在检查版本"
+
+#: misc/scripts/upgrade.sh:199
+msgid "Package %b is not on %b anymore"
+msgstr "此软件包 %b 已经不在 %b 了"
+
+#: misc/scripts/upgrade.sh:262
+msgid "Packages can be upgraded"
+msgstr "此软件包可以升级"
+
+#: misc/scripts/upgrade.sh:287
+msgid "Do you want to upgrade %b?"
+msgstr "您要升级该 %b 吗?"
+
+#~ msgid "'%s' index '%s' cannot start with %s"
+#~ msgstr "'%s' 索引 '%s' 不能以 %s 为开头"
+
+#~ msgid "%s index '%s' is improperly formatted"
+#~ msgstr "%s 索引 '%s' 格式不正确"
+
+#~ msgid ""
+#~ "You may have dangling PPAs on your system. You can remove them using '%b'"
+#~ msgstr "你的系统里可能还有一些残留的 PPA。你可以用'%b'命令把它们删除"

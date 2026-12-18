@@ -2,7 +2,7 @@
 
 ## Clean build environment
 
-By default, `debstall -I` and `debstall -IB` build ordinary recipes in a
+By default, `debstall-sh -I` and `debstall-sh -IB` build ordinary recipes in a
 fresh Debian chroot. The chroot uses Debian package sources for the target
 suite. Use `makedebpkg` for an explicit local build with a
 chosen suite, architecture and output directory. The explicit command
@@ -182,7 +182,7 @@ referenced by upstream `install/firmware.sh` and checked against its SHA256
 values. The recipe keeps these values in `firmware/SHA256SUMS`.
 
 Catalogue discovery and installation read the generated recipe index.
-`debstall -I xboxctl` offers the available providers and architectures,
+`debstall-sh -I xboxctl` offers the available providers and architectures,
 then builds the selected debscript through `makedebpkg`.
 
 ### Cargo automation
@@ -220,7 +220,7 @@ udev rules. Numeric tags supply `CI_VERSION` to upstream build scripts.
 
 The recipe repository contains `packages/debstall/debstall.debscript`
 beside its pacscript. This is a format prototype for the two packages
-`makedebpkg` and `debstall`. It introduces `pkgver`, `pkgrel`, a Git `tag`,
+`makedebpkg` and `debstall-sh`. It introduces `pkgver`, `pkgrel`, a Git `tag`,
 the debhelper `buildsystem`, and `[package.NAME]` tables with package-specific
 metadata, dependencies, `sourcedir` and `backup` entries.
 

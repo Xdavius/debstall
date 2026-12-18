@@ -64,9 +64,9 @@ exports a `.deb` to `./debs`.
 ```
 
 With an installed Debstall client on Debian, use
-`debstall -I ./tests/fixtures/zlib-probe/zlib-probe.pacscript` to test
+`debstall-sh -I ./tests/fixtures/zlib-probe/zlib-probe.pacscript` to test
 installation, or
-`debstall -IB ./tests/fixtures/zlib-probe/zlib-probe.pacscript` to export
+`debstall-sh -IB ./tests/fixtures/zlib-probe/zlib-probe.pacscript` to export
 the package to the current directory.
 
 [variables]: pacscript-variables.md

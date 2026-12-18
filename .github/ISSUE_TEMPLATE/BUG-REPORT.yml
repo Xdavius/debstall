@@ -41,7 +41,7 @@ body:
     id: debstall
     attributes:
       label: Debstall version
-      description: Provide the installed debstall version.
+      description: Provide the installed debstall-sh version.
       placeholder: 7.0.0, main branch
     validations:
       required: true

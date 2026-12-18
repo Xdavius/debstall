@@ -42,7 +42,7 @@ if [[ ${1:-} == --update ]]; then
     updating=true
     REPO="${2:?Missing update source}"
     update_channel="${3:-}"
-elif [[ -n $installer_dir && -x $installer_dir/apps/debstall/bin/debstall && -f $installer_dir/apps/debstall/po/LINGUAS ]]; then
+elif [[ -n $installer_dir && -x $installer_dir/apps/debstall-sh/bin/debstall-sh && -f $installer_dir/apps/debstall-sh/po/LINGUAS ]]; then
     REPO="file://$installer_dir"
 fi
 export DEBSTALL_USER="${SUDO_USER:-$(id -un)}"
@@ -245,21 +245,21 @@ function install_apps() (
     local -a engine_scripts=(build bwrap checks error-log fetch-sources package-base package package-repository
         report runtime source-entry srcinfo target version-constraints)
     local -a builder_scripts=(artifacts batch batch-run cargo catalog-metadata chroot config debhelper debscript debian-source dkms git-source package-metadata recipe-worker)
-    client="$installer_dir/apps/debstall"
+    client="$installer_dir/apps/debstall-sh"
     engine="$installer_dir/apps/makedebpkg"
 
     if [[ $REPO == file://* ]]; then
-        client="${REPO#file://}/apps/debstall"
+        client="${REPO#file://}/apps/debstall-sh"
         engine="${REPO#file://}/apps/makedebpkg"
     else
         staging="$(mktemp -d)" || return 1
         trap 'rm -rf -- "$staging"' EXIT
-        client="$staging/debstall"
+        client="$staging/debstall-sh"
         engine="$staging/makedebpkg"
         mkdir -p "$client/"{bin,scripts,man,po,completion} "$engine/"{bin,etc,lib,scripts} || return 1
-        fetch_client_file apps/debstall/po/LINGUAS "$client/po/LINGUAS" || return 1
+        fetch_client_file apps/debstall-sh/po/LINGUAS "$client/po/LINGUAS" || return 1
         for script in "${client_scripts[@]}"; do
-            fetch_client_file "apps/debstall/scripts/$script.sh" "$client/scripts/$script.sh" & pids+=("$!")
+            fetch_client_file "apps/debstall-sh/scripts/$script.sh" "$client/scripts/$script.sh" & pids+=("$!")
         done
         for script in "${engine_scripts[@]}"; do
             fetch_client_file "apps/makedebpkg/scripts/$script.sh" "$engine/scripts/$script.sh" & pids+=("$!")
@@ -268,10 +268,10 @@ function install_apps() (
             fetch_client_file "apps/makedebpkg/lib/$script.sh" "$engine/lib/$script.sh" & pids+=("$!")
         done
         for lang in $(< "$client/po/LINGUAS"); do
-            fetch_client_file "apps/debstall/po/$lang.po" "$client/po/$lang.po" & pids+=("$!")
+            fetch_client_file "apps/debstall-sh/po/$lang.po" "$client/po/$lang.po" & pids+=("$!")
         done
-        for script in Makefile bin/debstall man/debstall.8 man/debstall.5 completion/bash completion/fish; do
-            fetch_client_file "apps/debstall/$script" "$client/$script" & pids+=("$!")
+        for script in Makefile bin/debstall-sh man/debstall-sh.8 man/debstall-sh.5 completion/bash completion/fish; do
+            fetch_client_file "apps/debstall-sh/$script" "$client/$script" & pids+=("$!")
         done
         for script in Makefile bin/makedebpkg etc/makedebpkg.conf; do
             fetch_client_file "apps/makedebpkg/$script" "$engine/$script" & pids+=("$!")
@@ -302,7 +302,7 @@ function install_apps() (
 )
 
 function read_client_version() {
-    sed -nE 's/^version_number="([^"]+)"$/\1/p' /usr/bin/debstall
+    sed -nE 's/^version_number="([^"]+)"$/\1/p' /usr/bin/debstall-sh
 }
 
 function run_install() {
@@ -311,7 +311,7 @@ function run_install() {
     set_colors
     ((EUID != 0)) && { fancy_message error "Must be root to install Debstall!"; ignore_stack=true; exit 1; }
     pre_check || return 1
-    if $updating && [[ -r /usr/bin/debstall ]]; then
+    if $updating && [[ -r /usr/bin/debstall-sh ]]; then
         previous_version="$(read_client_version)" || return 1
     fi
     echo -e "${PACYELLOW}┌────────────────────────┐\n│   ${PACCYAN}Debstall Installer${PACYELLOW}   │\n└────────────────────────┘${NC}\n"
@@ -332,7 +332,7 @@ function run_install() {
             fancy_message info "Debstall version: $installed_version"
         fi
     fi
-    fancy_message info 'Debstall is available as debstall.'
+    fancy_message info 'Debstall is available as debstall-sh.'
     fancy_message info "Installation complete"
 }
 

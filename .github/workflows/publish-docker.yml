@@ -88,10 +88,10 @@ jobs:
           cat > Dockerfile-Debstall <<EOF
           FROM ${distro}
           WORKDIR /opt/debstall
-          COPY debstall install.sh ./
+          COPY debstall-sh install.sh ./
           COPY misc ./misc
           RUN DEBIAN_FRONTEND=noninteractive bash ./install.sh
-          CMD ["debstall", "-h"]
+          CMD ["debstall-sh", "-h"]
           EOF
           echo "BUILT_DOCKFILE=Dockerfile-Debstall" >> "$GITHUB_ENV"
           echo "DOCK_LABEL=${vertag}" >> $GITHUB_ENV

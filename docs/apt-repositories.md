@@ -15,10 +15,10 @@ and `cuda-toolkit`.
 [NVIDIA recipe](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
 
 ```sh
-debstall -I nvidia-repo
-debstall --repo-packages nvidia-repo
-debstall --repo-packages nvidia-repo cuda-toolkit
-debstall -L --groups
+debstall-sh -I nvidia-repo
+debstall-sh --repo-packages nvidia-repo
+debstall-sh --repo-packages nvidia-repo cuda-toolkit
+debstall-sh -L --groups
 ```
 
 The second command opens the menu again. The third gives Debstall a package
@@ -26,9 +26,9 @@ name directly. You can also specify other package names available from that
 same APT repository. Debstall checks that the requested versions are
 available from the source declared by the recipe.
 
-For automation, `debstall -IP nvidia-repo` installs the source without
+For automation, `debstall-sh -IP nvidia-repo` installs the source without
 optional selections. Then
-`debstall -P --repo-packages nvidia-repo cuda-toolkit` selects the named
+`debstall-sh -P --repo-packages nvidia-repo cuda-toolkit` selects the named
 package.
 
 Debstall simulates and applies one APT transaction with the repository
@@ -40,8 +40,8 @@ the selection to the replacement package.
 
 ## Remove a package or the repository
 
-- `debstall -R cuda-toolkit --dry-run` previews removal of the tracked CUDA toolkit. The recipe and its source stay installed when you remove only that package.
-- `debstall -R nvidia-repo --dry-run` previews removal of the repository recipe and its tracked selections.
+- `debstall-sh -R cuda-toolkit --dry-run` previews removal of the tracked CUDA toolkit. The recipe and its source stay installed when you remove only that package.
+- `debstall-sh -R nvidia-repo --dry-run` previews removal of the repository recipe and its tracked selections.
 
 After checking the proposed APT transaction, repeat the corresponding
 command without `--dry-run`.
@@ -113,8 +113,8 @@ key using `CDISTRO`. Increment `pkgver` or `pkgrel` and publish the
 regenerated metadata to make the new revision discoverable.
 [NVIDIA recipe](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
 
-On the upgraded Debian system, run `debstall -Lu` to check for a newer
-compatible recipe and `debstall -Up` to apply the updates. Debstall updates
+On the upgraded Debian system, run `debstall-sh -Lu` to check for a newer
+compatible recipe and `debstall-sh -Up` to apply the updates. Debstall updates
 repository recipes first, refreshes the APT indexes and then upgrades the
 remaining recipes. Existing package selections are carried over.
 
@@ -122,7 +122,7 @@ remaining recipes. Existing package selections are carried over.
 
 The NVIDIA recipe declares both `conflicts` and `replaces` for the earlier
 `nvidia-cuda-repo` package. With an up-to-date client, run
-`debstall -I nvidia-repo` to replace the bootstrap package and move its
+`debstall-sh -I nvidia-repo` to replace the bootstrap package and move its
 tracked package selections to the new group. Debstall simulates the APT
 transaction before applying the replacement.
 [NVIDIA recipe](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
@@ -130,7 +130,7 @@ transaction before applying the replacement.
 ## Fast Forward for Debian 13
 
 ```bash
-debstall -I debian-fastforward-repo
+debstall-sh -I debian-fastforward-repo
 ```
 
 The recipe configures the four Trixie Fast Forward suites, including
