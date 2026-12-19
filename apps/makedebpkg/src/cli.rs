@@ -200,6 +200,15 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
                         )
                     );
                 }
+                if !config.selected_optional_groups.is_empty() {
+                    println!(
+                        "{}",
+                        t!(
+                            "plan.optional_selection",
+                            names = config.selected_optional_groups.join(", ")
+                        )
+                    );
+                }
                 ExitCode::SUCCESS
             }
             Err(error) => {
@@ -274,6 +283,15 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
             if !config.selected_packages.contains(&value) {
                 config.selected_packages.push(value);
             }
+        } else if !literal && argument == "--optional" {
+            let value = arguments
+                .next()
+                .and_then(|value| value.into_string().ok())
+                .filter(|value| crate::config::optional_selector(value).is_some())
+                .ok_or_else(|| t!("cli.optional_value").into_owned())?;
+            if !config.selected_optional_groups.contains(&value) {
+                config.selected_optional_groups.push(value);
+            }
         } else if !literal && argument == "--print0" {
             print0 = true;
         } else if !literal
@@ -344,7 +362,8 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
             || config.cache_dir.is_some()
             || config.cache_ttl_hours.is_some()
             || config.refresh
-            || !config.selected_packages.is_empty())
+            || !config.selected_packages.is_empty()
+            || !config.selected_optional_groups.is_empty())
         || mode == Mode::Validate && config.lintian
     {
         return Err(t!("cli.target_mode").into());
@@ -352,7 +371,9 @@ fn parse(arguments: Vec<OsString>) -> Result<Options, String> {
     if mode != Mode::Build && (output.is_some() || print0) {
         return Err(t!("engine.build_options").into_owned());
     }
-    if mode == Mode::CheckChroots && !config.selected_packages.is_empty() {
+    if mode == Mode::CheckChroots
+        && (!config.selected_packages.is_empty() || !config.selected_optional_groups.is_empty())
+    {
         return Err(t!("cli.package_mode").into_owned());
     }
     Ok(Options {
@@ -371,9 +392,10 @@ fn print_help() -> ExitCode {
         "makedebpkg {}\n\n{}",
         env!("CARGO_PKG_VERSION"),
         format_args!(
-            "{}\n\n{}\n\n{}\n\n{}\n\n{}",
+            "{}\n\n{}\n{}\n\n{}\n\n{}\n\n{}",
             t!("cli.help"),
             t!("cli.package_help"),
+            t!("cli.optional_help"),
             t!("cli.cache_help"),
             t!("cli.session_help"),
             t!("cli.hash_usage")

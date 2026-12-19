@@ -98,9 +98,18 @@ concrètes, puis retourne les chemins des paquets produits ou un échec.
 déclarées restent construites et contrôlées. La publication conserve les dépendances
 d’exécution construites, transitivement, à partir de `Depends`, `Pre-Depends`
 et des métadonnées des dépôts requis ; les alternatives construites sont conservées.
-Les noms inconnus sont refusés avant acquisition et le plan affiche la sélection.
-Les sources Debian peuvent déjà déclarer les binaires retenus dans `pkgname` :
-les autres sorties amont nécessaires sont construites mais non publiées.
+Le plan affiche la sélection et refuse les noms inconnus lorsque la liste des
+binaires est disponible. Les sorties implicites des sources Debian distantes ou
+modifiées par des patches sont confirmées après leur construction.
+`pkgname` identifie la recette. `packages` sélectionne les sorties principales
+et `package.optional` les sorties facultatives. En l’absence de `packages`,
+les recettes générées utilisent `pkgname` et les sources Debian découvrent
+leurs sorties binaires effectives. La sélection conserve aussi les dépendances
+d’exécution construites, y compris les sorties facultatives nécessaires.
+Les groupes `package.optional.GROUPE` permettent d’ajouter une sélection via
+`--optional RECETTE:GROUPE`. Les références locales `chemin.debscript:GROUPE`
+ajoutent les binaires du groupe aux sorties principales du prérequis. Une même
+recette peut être référencée en build et en runtime dans la session commune.
 
 ### Ordre des opérations
 

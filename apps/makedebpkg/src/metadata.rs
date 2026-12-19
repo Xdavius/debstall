@@ -10,8 +10,10 @@ fn quote(value: &str) -> String {
 }
 
 pub fn shell(recipe: &Recipe) -> String {
-    let names = recipe.pkgname.as_slice();
-    let base = recipe.pkgbase.as_deref().unwrap_or(&names[0]);
+    let names = recipe.binary_names();
+    let optional_names = recipe.optional_names();
+    let groups = optional_group_entries(recipe);
+    let base = recipe.pkgname.as_str();
     let mut output = String::new();
     let nproc_limit = recipe
         .nproc_limit
@@ -26,6 +28,14 @@ pub fn shell(recipe: &Recipe) -> String {
         ("debscript_pkgbase", base),
         ("pkgname", base),
         ("pkgbase", base),
+        (
+            "debscript_automatic_packages",
+            if recipe.automatic_packages() {
+                "true"
+            } else {
+                "false"
+            },
+        ),
         ("nproc_limit", nproc_limit.as_str()),
         ("debscript_source", &recipe.source),
         ("debscript_from", recipe.from.as_deref().unwrap_or("")),
@@ -61,8 +71,10 @@ pub fn shell(recipe: &Recipe) -> String {
         output.push_str(&format!("{name}={}\n", quote(value)));
     }
     for (name, values) in [
-        ("debscript_pkgnames", names),
-        ("debian_runtime", names),
+        ("debscript_pkgnames", names.as_slice()),
+        ("debian_runtime", recipe.primary_packages()),
+        ("debscript_optional_pkgnames", &optional_names),
+        ("debscript_optional_groups", &groups),
         ("debscript_arch", &recipe.arch),
         ("debian_source_patches", &recipe.patches),
         ("extramakedepends", &recipe.extramakedepends),
@@ -105,8 +117,21 @@ pub fn shell(recipe: &Recipe) -> String {
 }
 
 pub fn candidate(path: &Path, recipe: &Recipe) -> String {
-    let names = recipe.pkgname.as_slice();
-    let base = recipe.pkgbase.as_deref().unwrap_or(&names[0]);
+    let names = if recipe.automatic_packages() {
+        crate::sources_debian::local_binary_names(path, recipe).unwrap_or_else(|| {
+            let mut names = vec![recipe.pkgname.clone()];
+            names.extend(
+                recipe
+                    .binary_names()
+                    .into_iter()
+                    .filter(|name| name != &recipe.pkgname),
+            );
+            names
+        })
+    } else {
+        recipe.binary_names()
+    };
+    let base = recipe.pkgname.as_str();
     let kind = if recipe.kind.as_deref() == Some("repository") {
         "repository"
     } else {
@@ -155,13 +180,24 @@ pub fn candidate(path: &Path, recipe: &Recipe) -> String {
         })
         .unwrap_or_else(|| recipe.target.as_deref().unwrap_or("all").to_string());
     format!(
-        "{base}|{kind}|{source}|{}|{}|{architecture}|{version}|{description}|{}|true|{}|{}",
+        "{base}|{kind}|{source}|{}|{}|{architecture}|{version}|{description}|{}|true|{}|{}|{}|{}|{}",
         recipe.from.as_deref().unwrap_or(""),
         target,
         path.file_name().unwrap_or_default().to_string_lossy(),
         recipe.debian_backports,
-        names.join(";")
+        names.join(";"),
+        recipe.optional_names().join(";"),
+        recipe.automatic_packages(),
+        optional_group_entries(recipe).join(";")
     )
+}
+
+fn optional_group_entries(recipe: &Recipe) -> Vec<String> {
+    recipe
+        .optional_groups
+        .iter()
+        .map(|(group, names)| format!("{group}={}", names.join(",")))
+        .collect()
 }
 
 pub fn require_repositories(control: &Path, names: &[String]) -> Result<(), String> {

@@ -44,6 +44,7 @@ fn usage_errors_are_distinct_from_recipe_errors() {
     assert!(help.contains("The default mode builds recipes"));
     assert!(help.contains("--lintian"));
     assert!(help.contains("--metadata"));
+    assert!(help.contains("--optional RECIPE:GROUP"));
     assert!(help.contains("TTL/refresh policy as builds"));
     assert!(cli(&["--version"]).status.success());
     assert_eq!(
@@ -57,6 +58,63 @@ fn usage_errors_are_distinct_from_recipe_errors() {
         .status
         .code(),
         Some(1)
+    );
+}
+
+#[test]
+fn optional_groups_can_be_selected_alongside_explicit_binaries() {
+    let output = cli(&[
+        "--plan",
+        "--suite",
+        "trixie",
+        "--arch",
+        "amd64",
+        "--optional",
+        "mesa:dev",
+        "--optional",
+        "libdrm:dev",
+        "--package",
+        "mesa-vulkan-drivers",
+        "tests/fixtures/mesa.debscript",
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("Include optional groups: mesa:dev, libdrm:dev"));
+    assert!(
+        text.contains("extramakedepends: libdrm/libdrm-backport.debscript (automatic dev group)")
+    );
+    assert!(text.contains("Publish: mesa-vulkan-drivers"));
+    for selector in ["mesa", "mesa:", "mesa:bad group", "mesa:dev:tests"] {
+        assert_eq!(
+            cli(&[
+                "--plan",
+                "--optional",
+                selector,
+                "tests/fixtures/mesa.debscript"
+            ])
+            .status
+            .code(),
+            Some(2)
+        );
+    }
+    let output = cli(&[
+        "--plan",
+        "--suite",
+        "trixie",
+        "--arch",
+        "amd64",
+        "--optional",
+        "mesa:missing",
+        "tests/fixtures/mesa.debscript",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("unknown optional package group mesa:missing")
     );
 }
 

@@ -19,6 +19,20 @@ pub struct Config {
     pub lintian: bool,
     pub cache_explicit: bool,
     pub selected_packages: Vec<String>,
+    pub selected_optional_groups: Vec<String>,
+}
+
+pub(crate) fn optional_selector(value: &str) -> Option<(&str, &str)> {
+    let (recipe, group) = value.split_once(':')?;
+    (crate::dependencies::package_name(recipe) && valid_optional_group(group))
+        .then_some((recipe, group))
+}
+
+pub(crate) fn valid_optional_group(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
 }
 
 pub fn valid_target(value: &str) -> bool {

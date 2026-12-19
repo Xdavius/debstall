@@ -59,8 +59,9 @@ pub(crate) fn rules(
 ) -> Result<String, String> {
     let recipe = &prepared.recipe;
     let root = &prepared.source.directory;
+    let names = recipe.binary_names();
     let mut groups = BTreeMap::<String, Vec<&str>>::new();
-    for name in recipe.pkgname.as_slice() {
+    for name in &names {
         let relative = recipe
             .package
             .get(name)

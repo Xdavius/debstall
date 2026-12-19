@@ -152,6 +152,38 @@ pub fn fields(text: &str) -> Result<BTreeMap<String, String>, String> {
     Ok(fields)
 }
 
+/// Local descriptors can supply candidate names without fetching or unpacking sources.
+pub(crate) fn local_binary_names(path: &Path, recipe: &Recipe) -> Option<Vec<String>> {
+    if !recipe.automatic_packages()
+        || !recipe.source.ends_with(".dsc")
+        || recipe.source.starts_with("https://")
+    {
+        return None;
+    }
+    let text = fs::read_to_string(path.parent()?.join(&recipe.source)).ok()?;
+    let descriptor = fields(&text).ok()?;
+    let names = if let Some(list) = descriptor.get("Package-List") {
+        list.lines()
+            .filter_map(|line| {
+                let mut columns = line.split_whitespace();
+                let name = columns.next()?;
+                (columns.next()? == "deb").then(|| name.to_string())
+            })
+            .collect::<Vec<_>>()
+    } else {
+        descriptor
+            .get("Binary")?
+            .split(',')
+            .map(|name| name.trim().to_string())
+            .collect()
+    };
+    (!names.is_empty()
+        && names
+            .iter()
+            .all(|name| crate::dependencies::package_name(name)))
+    .then_some(names)
+}
+
 pub fn components(text: &str) -> Result<Vec<Component>, String> {
     let fields = fields(text)?;
     let mut seen = BTreeSet::new();
@@ -377,7 +409,8 @@ pub fn adapt(
     let debian = source.join("debian");
     let original = fs::read_to_string(debian.join("control")).map_err(|e| e.to_string())?;
     let mut paragraphs = Vec::new();
-    let expected: BTreeSet<_> = recipe.pkgname.as_slice().iter().cloned().collect();
+    let automatic = recipe.automatic_packages();
+    let expected: BTreeSet<_> = recipe.binary_names().into_iter().collect();
     let mut present = BTreeSet::new();
     let mut binary_architectures = BTreeMap::new();
     for paragraph in original
@@ -479,7 +512,15 @@ pub fn adapt(
     for input in inputs {
         crate::sources::verify_file_sha256(&bundle.join(&input.snapshot), &input.sha256)?;
     }
-    crate::maintscripts::install(recipe, &bundle, inputs, &debian)?;
+    if automatic {
+        let mut effective = recipe.clone();
+        effective.packages = Some(binary_architectures.keys().cloned().collect());
+        effective.optional_packages.clear();
+        effective.optional_groups.clear();
+        crate::maintscripts::install(&effective, &bundle, inputs, &debian)?;
+    } else {
+        crate::maintscripts::install(recipe, &bundle, inputs, &debian)?;
+    }
     Ok(GeneratedPackaging {
         directory: debian,
         source_name: name.into(),
@@ -489,9 +530,44 @@ pub fn adapt(
         } else {
             "any".into()
         },
-        binaries: recipe.pkgname.as_slice().to_vec(),
+        binaries: if automatic {
+            Vec::new()
+        } else {
+            recipe.primary_packages().to_vec()
+        },
+        optional_binaries: recipe.optional_names(),
+        discover_binaries: automatic,
         binary_architectures,
     })
+}
+
+/// Add dependency names resolved from previously built local recipes.
+pub(crate) fn add_local_dependencies(
+    control: &Path,
+    build: &[String],
+    runtime: &[String],
+) -> Result<(), String> {
+    if build.is_empty() && runtime.is_empty() {
+        return Ok(());
+    }
+    let text = fs::read_to_string(control).map_err(|e| e.to_string())?;
+    let mut paragraphs = Vec::new();
+    for paragraph in text.split("\n\n").filter(|p| !p.trim().is_empty()) {
+        let mut record = fields(paragraph)?;
+        if record.contains_key("Source") {
+            append_relations(&mut record, "Build-Depends", "makedepends", build)?;
+        } else if record.contains_key("Package") {
+            append_relations(&mut record, "Depends", "depends", runtime)?;
+        }
+        paragraphs.push(
+            record
+                .into_iter()
+                .map(|(key, value)| format!("{key}: {}", value.replace('\n', "\n ")))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+    fs::write(control, paragraphs.join("\n\n") + "\n").map_err(|e| e.to_string())
 }
 
 fn append_relations(

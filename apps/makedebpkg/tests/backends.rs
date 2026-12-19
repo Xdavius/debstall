@@ -37,6 +37,56 @@ fn descriptors_reject_traversal_duplicates_missing_hashes_and_invalid_sizes() {
     assert_eq!(components(&text).unwrap()[0].size, 12);
 }
 
+#[test]
+#[ignore = "requires native dpkg-deb; uses only local fixture archives"]
+fn native_descriptor_collects_actual_outputs_including_optional_binaries() {
+    let root = tempfile::tempdir().unwrap();
+    let debian = root.path().join("bundle/source/debian");
+    fs::create_dir_all(&debian).unwrap();
+    fs::write(debian.join("control"), "Source: native-source\n\nPackage: native-bin\nArchitecture: all\nDescription: Main output\n\nPackage: native-dev\nArchitecture: all\nDescription: Optional output\n\nPackage: native-foreign\nArchitecture: arm64\nDescription: Foreign output\n").unwrap();
+    fs::write(
+        debian.join("changelog"),
+        "native-source (1.0-1) unstable; urgency=medium\n",
+    )
+    .unwrap();
+    let recipe = Recipe::parse(Path::new("native.debscript"), "pkgname='native-source'\nsource='native-source'\nfrom='sid'\npackage.optional=['native-dev']\n").unwrap();
+    let mut packaging =
+        makedebpkg::sources_debian::adapt(root.path(), "bundle", &recipe, &[], "trixie").unwrap();
+    assert!(packaging.discover_binaries);
+    let artifacts = root.path().join("artifacts");
+    fs::create_dir(&artifacts).unwrap();
+    for name in ["native-bin", "native-dev", "native-bin-dbgsym"] {
+        let tree = root.path().join(name);
+        fs::create_dir_all(tree.join("DEBIAN")).unwrap();
+        fs::write(tree.join("DEBIAN/control"), format!("Package: {name}\nSource: native-source\nVersion: {}\nArchitecture: all\nMaintainer: Test <test@example.invalid>\nDescription: Fixture\n", packaging.version)).unwrap();
+        checked(
+            Command::new("dpkg-deb")
+                .args(["--build", "--root-owner-group"])
+                .arg(tree)
+                .arg(artifacts.join(format!("{name}_{}_all.deb", packaging.version))),
+        );
+    }
+    let found = makedebpkg::build::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
+    assert_eq!(found.packages.len(), 2);
+    assert!(found.packages.iter().any(|path| {
+        path.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("native-dev_")
+    }));
+    assert_eq!(found.debug_packages.len(), 1);
+    packaging.discover_binaries = false;
+    packaging.binaries = vec!["native-bin".into()];
+    let explicit =
+        makedebpkg::build::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
+    assert_eq!(explicit.packages.len(), 2);
+    packaging.optional_binaries = vec!["native-foreign".into()];
+    let selected =
+        makedebpkg::build::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
+    assert_eq!(selected.packages.len(), 1);
+    assert_eq!(selected.debug_packages.len(), 1);
+}
+
 fn repository(root: &Path) -> PathBuf {
     let key = root.join("archive.gpg");
     fs::write(&key, b"fixture key data").unwrap();
@@ -529,16 +579,23 @@ fn native_real_repository_packages_pass_lintian_and_preserve_configuration() {
 fn repository_versions_include_epoch() {
     let root = tempfile::tempdir().unwrap();
     let path = repository(root.path());
+    let text = fs::read_to_string(&path).unwrap().replace(
+        "pkgname = 'probe-repo'",
+        "pkgname = 'probe-source'\npackages = ['probe-repo']",
+    );
+    fs::write(&path, text).unwrap();
     let mut recipe = Recipe::load(&path).unwrap();
     recipe.epoch = Some(2);
     let generated =
         makedebpkg::repository::prepare(&path, &recipe, "trixie", &root.path().join("output"))
             .unwrap();
     assert_eq!(generated.version, "2:1.0-makedebpkg1");
+    assert_eq!(generated.source_name, "probe-source");
+    assert_eq!(generated.binaries, ["probe-repo"]);
     assert!(
         fs::read_to_string(generated.directory.join("changelog"))
             .unwrap()
-            .starts_with("probe-repo (2:1.0-makedebpkg1)")
+            .starts_with("probe-source (2:1.0-makedebpkg1)")
     );
 }
 

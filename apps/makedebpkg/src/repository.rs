@@ -67,8 +67,8 @@ pub fn validate(recipe: &Recipe) -> Result<(), String> {
         return Err(invalid());
     }
     if recipe.source != "repository"
-        || recipe.pkgname.as_slice().len() != 1
-        || !recipe.pkgname.as_slice()[0].ends_with("-repo")
+        || recipe.binary_names().len() != 1
+        || !recipe.binary_names()[0].ends_with("-repo")
         || recipe.pkgver.is_none()
         || !recipe.arch.iter().all(|arch| arch == "all")
     {
@@ -146,7 +146,7 @@ pub fn write_tree(
     if !repository.targets.is_empty() && !repository.targets.iter().any(|target| target == suite) {
         return Err(t!("repository.invalid").into_owned());
     }
-    let name = &recipe.pkgname.as_slice()[0];
+    let name = &recipe.binary_names()[0];
     let parent = recipe_path
         .parent()
         .ok_or_else(|| t!("repository.invalid").into_owned())?
@@ -250,7 +250,8 @@ pub(crate) fn prepare_with_inputs(
     inputs: &[crate::sources::InputRecord],
 ) -> Result<GeneratedPackaging, String> {
     use std::os::unix::fs::PermissionsExt;
-    let name = &recipe.pkgname.as_slice()[0];
+    let name = &recipe.binary_names()[0];
+    let source = &recipe.pkgname;
     let version = recipe.generated_version(
         recipe
             .pkgver
@@ -261,7 +262,7 @@ pub(crate) fn prepare_with_inputs(
     let payload = debian.join("payload");
     write_tree(path, recipe, suite, &payload)?;
     let mut control = format!(
-        "Source: {name}\nSection: admin\nPriority: optional\nMaintainer: {}\nBuild-Depends: debhelper-compat (= 13)\nRules-Requires-Root: no\n\nPackage: {name}\nArchitecture: all\nDepends: ${{misc:Depends}}\nXB-X-Debstall-Kind: repository\n",
+        "Source: {source}\nSection: admin\nPriority: optional\nMaintainer: {}\nBuild-Depends: debhelper-compat (= 13)\nRules-Requires-Root: no\n\nPackage: {name}\nArchitecture: all\nDepends: ${{misc:Depends}}\nXB-X-Debstall-Kind: repository\n",
         recipe
             .maintainer
             .first()
@@ -314,7 +315,7 @@ pub(crate) fn prepare_with_inputs(
     write(&debian, "control", control.as_bytes())?;
     write(&debian, "source/format", b"3.0 (quilt)\n")?;
     // A stable non-ancient epoch keeps generated data packages reproducible.
-    write(&debian, "changelog", format!("{name} ({version}) {suite}; urgency=medium\n\n  * Package repository configuration from a debscript.\n\n -- {}  Sat, 01 Jan 2000 00:00:00 +0000\n", recipe.maintainer.first().map_or("Debstall Builder <debstall@localhost>", String::as_str)).as_bytes())?;
+    write(&debian, "changelog", format!("{source} ({version}) {suite}; urgency=medium\n\n  * Package repository configuration from a debscript.\n\n -- {}  Sat, 01 Jan 2000 00:00:00 +0000\n", recipe.maintainer.first().map_or("Debstall Builder <debstall@localhost>", String::as_str)).as_bytes())?;
     write(&debian, "copyright", b"Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Repository configuration\nCopyright: 2026 Debstall contributors\nLicense: GPL-3+\n See /usr/share/common-licenses/GPL-3 for the full license.\n")?;
     write(&debian, "rules", format!("#!/usr/bin/make -f\nexport SOURCE_DATE_EPOCH = 946684800\n%:\n\tdh $@\noverride_dh_auto_configure:\noverride_dh_auto_clean:\noverride_dh_auto_build:\noverride_dh_auto_test:\noverride_dh_auto_install:\n\tmkdir -p debian/{name}\n\tcp -a debian/payload/. debian/{name}/\n").as_bytes())?;
     fs::set_permissions(debian.join("rules"), fs::Permissions::from_mode(0o755))
@@ -340,10 +341,12 @@ pub(crate) fn prepare_with_inputs(
     crate::maintscripts::install(recipe, destination, inputs, &debian)?;
     Ok(GeneratedPackaging {
         directory: debian,
-        source_name: name.clone(),
+        source_name: source.clone(),
         version,
         architecture: "all".into(),
         binaries: vec![name.clone()],
+        optional_binaries: Vec::new(),
+        discover_binaries: false,
         binary_architectures: Default::default(),
     })
 }

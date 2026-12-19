@@ -74,7 +74,7 @@ pub(crate) fn rules(
     // A single Bash process preserves variables and functions between phases.
     runner.push_str("cd -- \"$srcdir\"\nif declare -F prepare >/dev/null; then prepare; fi\ncd -- \"$srcdir\"\nif declare -F build >/dev/null; then build; fi\ncd -- \"$srcdir\"\nif [[ \" ${DEB_BUILD_OPTIONS:-} \" != *' nocheck '* ]] && declare -F check >/dev/null; then check; fi\n");
     let original = values(program.globals(), "pkgname");
-    for (index, name) in recipe.pkgname.as_slice().iter().enumerate() {
+    for (index, name) in recipe.binary_names().iter().enumerate() {
         let function = if original.len() == 1 {
             "package".into()
         } else {
@@ -86,7 +86,7 @@ pub(crate) fn rules(
     // One target runs the four phases exactly once, in order. Other dh defaults
     // must not inspect arbitrary source trees or select their own build system.
     let rules = "#!/usr/bin/make -f\n%:\n\tdh $@\noverride_dh_auto_configure:\noverride_dh_auto_build:\noverride_dh_auto_test:\noverride_dh_auto_install:\n\t/bin/bash debian/pacscript-build.bash\noverride_dh_auto_clean:\n".to_owned();
-    for name in recipe.pkgname.as_slice() {
+    for name in &recipe.binary_names() {
         for (file, dispatch) in [
             (
                 "preinst",

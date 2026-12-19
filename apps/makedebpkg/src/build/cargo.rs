@@ -20,7 +20,7 @@ pub fn rules(prepared: &PreparedRecipe, timestamp: u64, version: &str) -> Result
         return Err(t!("backend.cargo_lock").into_owned());
     }
     let directory = make_quote(relative);
-    let name = &prepared.recipe.pkgname.as_slice()[0];
+    let name = &prepared.recipe.binary_names()[0];
     let build_arguments = make_arguments(&prepared.recipe.overrides.build);
     let test_arguments = make_arguments(&prepared.recipe.overrides.test);
     let install_arguments = make_arguments(&prepared.recipe.overrides.install);

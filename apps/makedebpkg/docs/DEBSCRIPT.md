@@ -7,9 +7,37 @@ See [the samples](samples/README.md) for complete examples and source analysis c
 
 ## Required fields and source modes
 
-Every recipe declares `pkgname` and `source`. `pkgname` is either one binary
-package name or an array of names. A split recipe may set `pkgbase` for the
-source package; otherwise the first binary name supplies it.
+Every recipe declares `pkgname` and `source`. `pkgname` is the single name
+of the recipe and the generated source package. `packages` lists the main
+binary outputs when explicitly selected. `package.optional` lists additional
+binary outputs that can be selected individually. For generated Git, DKMS
+and repository packages, omitting `packages` makes `pkgname` the main output.
+For native Debian sources, including `.dsc` descriptors and named APT sources,
+omitting `packages` selects every actual binary `.deb` output except those
+listed in `package.optional`. The native source name comes from its packaging.
+
+Optional binaries can also be organized into maintainer-defined groups using
+`package.optional.GROUP`. Group names may contain ASCII letters, digits,
+underscores and hyphens. A binary may belong to more than one group.
+Choose the grouped syntax or the flat `package.optional` list for a recipe.
+See [optional package group conventions](#optional-package-group-conventions)
+for recommended names and Debian packaging practices.
+
+```toml
+pkgname = "libdrm"
+source = "libdrm_2.4.134-3.dsc"
+package.optional.dev = ["libdrm-dev"]
+package.optional.tests = ["libdrm-tests"]
+```
+
+The engine still builds the native source with its upstream Debian rules, so
+the optional development package is available to dependent builds. The actual
+architecture-specific outputs are discovered after building. `[package.NAME]`
+continues to provide per-binary metadata, including for optional binaries.
+An optional native binary may be unavailable for a particular target
+architecture. An explicit selection must match an actual built output.
+Older declarations using `pkgbase` or an array-valued `pkgname` are accepted
+for compatibility with existing catalogs.
 
 For Git sources, set `from = "git"` and an HTTPS repository URL. Select at most
 one of `branch`, `tag` and `release`. Without a selector, the engine uses HEAD.
@@ -147,8 +175,8 @@ and [dh_autoreconf](https://manpages.debian.org/trixie/dh-autoreconf/dh_autoreco
 Makefile, CMake, Meson and Autoconf support several outputs from the same directory:
 
 ```toml
-pkgbase = "example"
-pkgname = ["example", "example-data"]
+pkgname = "example"
+packages = ["example", "example-data"]
 source = "https://example.org/project.git"
 from = "git"
 sha256 = "skip"
@@ -176,6 +204,67 @@ See [dh_install](https://manpages.debian.org/trixie/debhelper/dh_install.1.en.ht
 
 Outputs with distinct `sourcedir` values continue to use separate native
 installations. They may also use `install_files` when an explicit split is wanted.
+
+## Optional package group conventions
+
+Groups are maintainer-defined names for selecting binary outputs. Prefer short,
+consistent lowercase names that describe what installing the group provides.
+These suggested Debscript group names follow familiar Debian package names and
+packaging practices.
+
+| Group | Typical Debian binary names | Purpose |
+| --- | --- | --- |
+| `dev` | `libfoo-dev`, `libfoo-headers` | Headers, linker files, static libraries and build tools needed to develop against a library. Bare `extramakedepends` references automatically include the available members of this group. [Debian Policy §8.4](https://www.debian.org/doc/debian-policy/ch-sharedlibs.html#development-files) |
+| `doc` | `foo-doc`, `foo-doc-fr` | Additional documentation and language-specific manuals. [Debian Policy §12.3](https://www.debian.org/doc/debian-policy/ch-docs.html#additional-documentation) |
+| `tools` | `foo-tools`, `foo-utils` | Supplementary commands and runtime support tools. [Debian Policy §8.2](https://www.debian.org/doc/debian-policy/ch-sharedlibs.html#shared-library-support-files) |
+| `tests` | `foo-tests`, `libdrm-tests` | Installed test programs and validation utilities. [Debian libdrm-tests](https://packages.debian.org/trixie/libdrm-tests) |
+| `examples` | `foo-examples` | Separately packaged examples or demonstrations. |
+| `data` or `common` | `foo-data`, `foo-common` | Additional datasets, artwork or shared resources that users can install separately. [Debian Developer's Reference](https://www.debian.org/doc/manuals/developers-reference/best-pkging-practices.en.html#architecture-independent-data) |
+| Feature name | `mesa-opencl-icd`, `mesa-va-drivers` | Optional features, such as `opencl`, `video` or `plugins`. |
+
+Keep the core executables and runtime libraries among the main outputs. Debian
+packages containing shared runtime libraries normally include the library's
+SONAME version in their names, such as `libdrm2`. Maintain these binary names
+when declaring groups. [Debian Policy §8.1](https://www.debian.org/doc/debian-policy/ch-sharedlibs.html#run-time-shared-libraries)
+
+Include shared resources required at runtime in the main outputs or declare the
+appropriate `depends` relation. For example, `libdrm2` depends on `libdrm-common`,
+so its common files belong to the runtime installation. For large architecture-independent
+resources, Debian recommends considering a separate `Architecture: all` package.
+[Debian libdrm2](https://packages.debian.org/trixie/libdrm2), [Debian Developer's Reference](https://www.debian.org/doc/manuals/developers-reference/best-pkging-practices.en.html#architecture-independent-data)
+
+For example, a source that already produces these binary names might declare
+the following outputs.
+
+```toml
+pkgname = "example"
+packages = ["libexample1", "example-common"]
+
+package.optional.dev = ["libexample-dev"]
+package.optional.doc = ["libexample-doc"]
+package.optional.tools = ["example-tools"]
+package.optional.tests = ["example-tests"]
+package.optional.plugins = ["example-plugin-extra"]
+```
+
+[Mesa](samples/13-mesa-local-dependencies/mesa.debscript) uses
+`dev`, `video`, `opencl` and `tests`, while
+[libdrm](samples/13-mesa-local-dependencies/libdrm/libdrm-backport.debscript)
+uses `dev` and `tests`.
+
+Use the ordinary `depends`, `recommends` and `suggests` relationships to express
+actual package requirements. Debian Policy recommends at most `Recommends` for
+separate documentation, or at most `Suggests` for the supplemental formats
+described in the policy. [Debian Policy §12.3](https://www.debian.org/doc/debian-policy/ch-docs.html#additional-documentation)
+
+Debhelper normally generates `-dbgsym` packages automatically. The engine
+publishes the matching debug symbols with their selected parent binaries.
+Explicitly packaged upstream debugging tools may use a custom `debug` group.
+See [dh_strip](https://manpages.debian.org/trixie/debhelper/dh_strip.1.en.html)
+and [Debian debug packages](https://wiki.debian.org/DebugPackage).
+
+Groups can be selected in the CLI and used by local build or runtime dependencies.
+See [dependencies and output selection](#dependencies-and-output-selection).
 
 ## Extra files and local inputs
 
@@ -215,6 +304,36 @@ the current recipe. Extensions select the format. Debscript prerequisites build
 first in the same compatible chroot. Pacscript prerequisites use the same Rust session when the optional Pacstall component is enabled. Repository recipes use these same lists;
 no separate repository-dependency variables exist.
 
+A bare recipe path in `extramakedepends` selects the main binaries and the
+available members of its `dev` group. A bare `extradepends` reference selects
+the main binaries. For example, Mesa requires libdrm's development files during
+compilation and its main libraries at runtime.
+
+```toml
+extramakedepends = ["libdrm/libdrm-backport.debscript"]
+extradepends = ["libdrm/libdrm-backport.debscript"]
+```
+
+The engine builds the prerequisite once even when both lists reference it.
+Append `:GROUP` to explicitly select the group alongside its main binaries.
+An explicit group selection controls which optional binaries are included,
+including when the group is different from `dev`.
+Repeat a reference with a different group to combine several groups. A grouped
+prerequisite installs its main binaries, the selected group members and their
+built dependencies inside the chroot. Flat optional lists retain their previous
+availability to dependent builds. A build-only group is published only when
+explicitly selected or required by runtime dependencies. Runtime references
+add the selected group to generated Debian dependency metadata. Native Debian
+sources keep their upstream runtime relations and include explicitly requested
+optional group members.
+
+A local reference can also select a single declared binary, such as
+`"libdrm/libdrm-backport.debscript:libdrm-dev"`. This installs that binary and
+its built runtime dependencies. Use `:package=NAME` to explicitly select a
+binary when its name coincides with a group or when its name is only discovered
+during a native Debian build. A bare recipe reference can be repeated alongside
+an individual selector to include its default selection as well.
+
 To publish a subset of declared binary outputs:
 
 ```sh
@@ -222,18 +341,35 @@ makedebpkg --suite trixie --arch amd64 \
   --package example --package another-tool recipe1.debscript recipe2.debscript
 ```
 
-The engine still builds and checks every declared output in the invocation.
+To include one or more named optional groups, repeat `--optional RECIPE:GROUP`:
+
+```sh
+makedebpkg --suite trixie --arch amd64 --optional mesa:dev --optional mesa:video mesa.debscript
+```
+
+Groups supplement the default publication or an explicit `--package` selection.
+The recipe name is `pkgname`. The engine rejects unknown group names before
+acquisition and includes the members available on the build targets.
+
+The engine still builds and checks every selected recipe's outputs.
 It publishes the requested names plus built packages required by their actual
 `Depends`, `Pre-Depends` and repository metadata, transitively. When multiple
 alternatives are built, they are conservatively retained. External APT packages
 are not build outputs. Build-only prerequisites are not published unless selected
 or required at runtime. Debug packages follow their associated selected binaries.
 
-Unknown names fail before acquisition. `--plan --package NAME` displays the
-selection without running APT; final runtime closure is determined after building.
-Without `--package`, publication keeps all declared outputs and local prerequisites
-as before. Selection does not override `pkgname`: a binary omitted from a Debian
-source recipe's declaration cannot be selected through the CLI.
+Unknown names fail before acquisition when the available binary names are known.
+For implicit remote Debian sources, validation of a requested binary is deferred
+until build outputs are available. `--plan --package NAME` displays the selection
+without running APT. Final runtime closure is determined after building.
+Without `--package`, publication keeps the main outputs and their built runtime
+dependencies, including any optional package required transitively. Optional
+packages remain available during the shared build session. A binary omitted
+from both explicit `packages` and `package.optional` is excluded from selection.
+Local descriptors provide potential candidate names offline. Architecture-specific
+availability and any patched control changes are established during the build.
+For an implicit remote source, the complete binary list becomes available only
+after acquisition and build.
 
 ## Services and maintainer scripts
 
@@ -250,6 +386,9 @@ exactly one standalone `#DEBHELPER#` line so automatic maintenance fragments rem
 Handle dpkg's arguments and error recovery and keep scripts idempotent.
 
 Pacscript translation belongs to the optional `pacstall` Cargo component.
+The translator maps Pacscript `pkgbase` (or its first original `pkgname`) to
+the recipe name, and the binary names including `gives` to `packages`.
+All translated binary outputs are main packages by default.
 With that feature enabled, shell functions remain in the internal model and
 execute in the common target chroot. Mixed formats and PAC prerequisites use
 that same session. Without it, PAC files and prerequisites are rejected before

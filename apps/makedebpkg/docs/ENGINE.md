@@ -40,7 +40,8 @@ Both fields accept either format; the filename extension selects its reader.
 The plan recursively resolves both formats, deduplicates prerequisites and
 rejects cycles and incompatible target groups before starting a bootstrap.
 Prerequisites build first; their declared binaries are installed through APT
-before their consumer builds. `extramakedepends` adds binary names to
+before their consumer builds. Bare `extramakedepends` references select main
+binaries and the available members of the `dev` group. `extramakedepends` adds binary names to
 `Build-Depends`; for Git and translated PAC recipes, `extradepends` adds ordinary prerequisite names
 to the consumer's `Depends`. Native Debian recipes retain upstream runtime
 relations instead of automatically depending on every prerequisite output.
@@ -66,11 +67,23 @@ through `dpkg-buildpackage`, `DEB_BUILD_OPTIONS` and `CARGO_BUILD_JOBS`, without
 splitting compatible recipes into different chroots. Pacscript `NCPU` is the
 native `nproc` result, rather than a fixed value of one.
 
-Repeat `--package NAME` to publish a subset of declared binaries. All outputs
-are still built and checked; actual built runtime dependencies and required
-repository packages are retained transitively. Matching debug packages remain
-in the publication. Without this option, publication keeps all declared outputs.
-The option also works with `--plan`, which validates names before acquisition.
+Repeat `--package NAME` to publish a subset of available binaries, including
+optional outputs. Actual built runtime dependencies and required repository
+packages are retained transitively. Matching debug packages remain in the
+publication. Without this option, publication starts from the main outputs
+of every recipe, excluding `package.optional` unless required at runtime.
+Native Debian recipes without `packages` discover their binary outputs from
+the actual build. The option also works with `--plan`, which validates names
+when they are known before acquisition.
+
+`package.optional.GROUP` defines a named subset of optional binaries. Repeat
+`--optional RECIPE:GROUP` to add groups to the publication. Local prerequisite
+references can append `:GROUP` to the recipe path. The worker installs the main
+outputs, requested group outputs and built runtime dependency closure in the
+shared chroot. Build-only groups do not become publication roots.
+An individual binary selector (`:BINARY` or `:package=BINARY`) installs the
+selected binary and its runtime dependency closure. An explicit group or
+individual selector takes precedence over automatic inclusion of the `dev` group.
 
 SIGINT and SIGTERM are forwarded to native process groups. The engine waits
 for mmdebstrap cleanup and releases cache locks before returning an error.

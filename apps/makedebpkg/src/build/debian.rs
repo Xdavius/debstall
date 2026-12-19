@@ -73,7 +73,12 @@ pub fn collect(
     } else {
         architecture
     };
-    let expected: BTreeSet<_> = packaging.binaries.iter().cloned().collect();
+    let required: BTreeSet<_> = packaging.binaries.iter().cloned().collect();
+    let expected: BTreeSet<_> = required
+        .iter()
+        .chain(&packaging.optional_binaries)
+        .cloned()
+        .collect();
     let mut found = BTreeMap::new();
     let mut debug_packages = Vec::new();
     for entry in std::fs::read_dir(root).map_err(|e| e.to_string())? {
@@ -122,7 +127,21 @@ pub fn collect(
         let Some(name) = fields.get("Package") else {
             return Err(t!("build.artifact", path = path.display()).into_owned());
         };
-        let declared_name = name.strip_suffix("-dbgsym").unwrap_or(name);
+        if path
+            .file_name()
+            .and_then(|file| file.to_str())
+            .and_then(|file| file.split_once('_'))
+            .map(|(name, _)| name)
+            != Some(*name)
+        {
+            return Err(t!("build.artifact", path = path.display()).into_owned());
+        }
+        let declared_name =
+            if packaging.binary_architectures.contains_key(*name) || expected.contains(*name) {
+                *name
+            } else {
+                name.strip_suffix("-dbgsym").unwrap_or(name)
+            };
         let package_architecture = if packaging
             .binary_architectures
             .get(declared_name)
@@ -143,29 +162,37 @@ pub fn collect(
         {
             return Err(t!("build.artifact", path = path.display()).into_owned());
         }
-        if expected.contains(*name) {
+        if expected.contains(*name)
+            || (packaging.discover_binaries && packaging.binary_architectures.contains_key(*name))
+        {
             if found.insert(name.to_string(), path.clone()).is_some() {
                 return Err(t!("build.artifact", path = path.display()).into_owned());
             }
-        } else if name
-            .strip_suffix("-dbgsym")
-            .is_some_and(|base| expected.contains(base))
-        {
+        } else if name.strip_suffix("-dbgsym").is_some_and(|base| {
+            expected.contains(base)
+                || (packaging.discover_binaries
+                    && packaging.binary_architectures.contains_key(base))
+        }) {
             debug_packages.push(path);
         } else if !packaging.binary_architectures.contains_key(declared_name) {
             return Err(t!("build.artifact", path = path.display()).into_owned());
         }
     }
-    if found.keys().cloned().collect::<BTreeSet<_>>() != expected {
+    if found.is_empty() || required.iter().any(|name| !found.contains_key(name)) {
         return Err(t!("build.missing").into_owned());
     }
     debug_packages.sort();
     Ok(Artifacts {
-        packages: packaging
-            .binaries
-            .iter()
-            .map(|name| found[name].clone())
-            .collect(),
+        packages: if packaging.discover_binaries {
+            found.into_values().collect()
+        } else {
+            packaging
+                .binaries
+                .iter()
+                .chain(&packaging.optional_binaries)
+                .filter_map(|name| found.get(name).cloned())
+                .collect()
+        },
         debug_packages,
     })
 }

@@ -17,9 +17,8 @@ fn quote(value: &str) -> String {
 
 pub(crate) fn install(recipe: &Recipe, debian: &Path, rules: &mut String) -> Result<(), String> {
     let names: Vec<_> = recipe
-        .pkgname
-        .as_slice()
-        .iter()
+        .binary_names()
+        .into_iter()
         .filter(|name| recipe.coinstallable(name) == Some(true))
         .collect();
     if names.is_empty() {

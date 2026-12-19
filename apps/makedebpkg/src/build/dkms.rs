@@ -10,7 +10,7 @@ use std::{fmt::Write, path::Path};
 
 pub fn rules(prepared: &PreparedRecipe, debian: &Path, version: &str) -> Result<String, String> {
     let recipe = &prepared.recipe;
-    let name = &recipe.pkgname.as_slice()[0];
+    let name = &recipe.binary_names()[0];
     let module = recipe
         .dkms_name
         .as_deref()

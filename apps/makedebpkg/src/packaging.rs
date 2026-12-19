@@ -21,6 +21,10 @@ pub struct GeneratedPackaging {
     pub architecture: String,
     pub binaries: Vec<String>,
     #[serde(default)]
+    pub optional_binaries: Vec<String>,
+    #[serde(default)]
+    pub discover_binaries: bool,
+    #[serde(default)]
     pub binary_architectures: std::collections::BTreeMap<String, String>,
 }
 
@@ -49,7 +53,7 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
     if destination.symlink_metadata().is_ok() {
         return Err(t!("packaging.exists").into_owned());
     }
-    let names = recipe.pkgname.as_slice();
+    let names = &recipe.binary_names();
     let backend = if recipe.is_pacscript() {
         "pacscript"
     } else {
@@ -116,7 +120,7 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         })
         .unwrap_or_else(|| format!("0~git{timestamp}.{}", &commit[..12]));
     let version = recipe.generated_version(&upstream);
-    let base = recipe.pkgbase.as_deref().unwrap_or(&names[0]);
+    let base = recipe.pkgname.as_str();
     let maintainer = recipe
         .maintainer
         .first()
@@ -491,6 +495,8 @@ pub fn generate(prepared: &PreparedRecipe, suite: &str) -> Result<GeneratedPacka
         version,
         architecture: architecture.into(),
         binaries: names.to_vec(),
+        optional_binaries: Vec::new(),
+        discover_binaries: false,
         binary_architectures,
     })
 }
@@ -557,7 +563,7 @@ fn append_file_mappings(
     let recipe = &prepared.recipe;
     let root = &prepared.source.directory;
     let mut commands = String::new();
-    for name in recipe.pkgname.as_slice() {
+    for name in &recipe.binary_names() {
         let package = recipe.package.get(name);
         let mut destinations = BTreeSet::new();
         for mapping in recipe

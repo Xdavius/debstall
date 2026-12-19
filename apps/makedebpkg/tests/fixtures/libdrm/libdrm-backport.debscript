@@ -1,6 +1,9 @@
-pkgname = "libdrm-backport"
+pkgname = "libdrm"
 source = "libdrm"
 from = "sid"
 target = "trixie"
 arch = ["amd64", "i386"]
 debian_backports = true
+
+package.optional.dev = ["libdrm-dev"]
+package.optional.tests = ["libdrm-tests"]

@@ -171,7 +171,7 @@ install_files = ['usr/share/make-probe/extra']
     let native_recipe = root.path().join("native.debscript");
     fs::write(
         &native_recipe,
-        "pkgname = 'native-selected'\nsource = 'native-probe_1.0.dsc'\narch = ['all']\n",
+        "pkgname = 'native-probe'\nsource = 'native-probe_1.0.dsc'\narch = ['all']\npackage.optional = ['native-extra']\n",
     )
     .unwrap();
     paths.push(native_recipe);

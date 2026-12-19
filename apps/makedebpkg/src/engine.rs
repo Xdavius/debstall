@@ -3,7 +3,7 @@
 //! One native bootstrap per group; recipes execute only in its target root.
 
 use crate::{
-    build::Plan,
+    build::{DependencySelection, Plan},
     chroot::{Session, shell_quote},
     config::Config,
     output::Record,
@@ -12,6 +12,7 @@ use crate::{
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -27,6 +28,7 @@ struct Work {
     cache_ttl_seconds: u64,
     refresh: bool,
     selected_packages: Vec<String>,
+    selected_optional_packages: Vec<String>,
     jobs: Vec<WorkJob>,
 }
 
@@ -34,11 +36,25 @@ struct Work {
 #[serde(deny_unknown_fields)]
 struct WorkJob {
     packaging: Option<GeneratedPackaging>,
-    dependencies: Vec<usize>,
+    dependencies: Vec<LocalDependency>,
     recipe: crate::debscript::Recipe,
     inputs: Vec<crate::sources::InputRecord>,
     cargo: bool,
     required_repositories: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalDependency {
+    job: usize,
+    build: bool,
+    selection: DependencySelection,
+}
+
+#[derive(Default)]
+struct BuiltJob {
+    packages: BTreeMap<String, PathBuf>,
+    primary: Vec<String>,
 }
 
 pub fn run(plan: &Plan, config: &Config, output: &Path) -> Result<Vec<PathBuf>, String> {
@@ -68,8 +84,7 @@ pub fn run_with_sources(
         (job.recipe.from.as_deref() == Some("git") || job.recipe.is_pacscript())
             && job
                 .recipe
-                .pkgname
-                .as_slice()
+                .binary_names()
                 .iter()
                 .any(|name| job.recipe.coinstallable(name) == Some(true))
     }) {
@@ -108,6 +123,15 @@ pub fn run_with_sources(
         fs::create_dir(&group).map_err(|e| e.to_string())?;
         let inputs = group.join("inputs");
         fs::create_dir(&inputs).map_err(|e| e.to_string())?;
+        let mut selected_optional_packages = Vec::new();
+        for selector in &config.selected_optional_groups {
+            let names = plan.optional_group(selector)?;
+            let (recipe, _) =
+                crate::config::optional_selector(selector).expect("validated selection");
+            if jobs.iter().any(|job| job.recipe.pkgname == recipe) {
+                selected_optional_packages.extend(names.iter().cloned());
+            }
+        }
         let mut work = Work {
             architecture: environment.architecture.clone(),
             native_architecture: native_architecture.clone(),
@@ -116,18 +140,21 @@ pub fn run_with_sources(
             cache_ttl_seconds: policy.ttl.as_secs(),
             refresh: policy.force_refresh,
             selected_packages: config.selected_packages.clone(),
+            selected_optional_packages,
             jobs: Vec::new(),
         };
         for (index, job) in jobs.iter().enumerate() {
             cancellation.check()?;
             eprintln!("{}", t!("engine.preparing", path = job.path.display()));
             let destination = inputs.join(index.to_string());
-            let mut recipe = job.recipe.clone();
+            let recipe = job.recipe.clone();
+            let mut dependencies = Vec::new();
             for (paths, build) in [
                 (&job.recipe.extramakedepends, true),
                 (&job.recipe.extradepends, false),
             ] {
                 for name in paths {
+                    let (name, selector) = crate::build::dependency_reference(name)?;
                     let path = job
                         .path
                         .parent()
@@ -143,20 +170,19 @@ pub fn run_with_sources(
                     {
                         continue;
                     }
-                    let dependency = jobs
+                    let dependency_index = jobs
                         .iter()
-                        .find(|candidate| candidate.path == path)
-                        .expect("validated dependency");
-                    if build {
-                        recipe
-                            .makedepends
-                            .extend(dependency.recipe.pkgname.as_slice().iter().cloned());
-                    } else if job.recipe.from.as_deref() == Some("git") || job.recipe.is_pacscript()
-                    {
-                        recipe
-                            .depends
-                            .extend(dependency.recipe.pkgname.as_slice().iter().cloned());
-                    }
+                        .position(|candidate| candidate.path == path)
+                        .filter(|position| *position < index)
+                        .ok_or_else(|| t!("engine.cycle", path = path.display()).into_owned())?;
+                    dependencies.push(LocalDependency {
+                        job: dependency_index,
+                        build,
+                        selection: crate::build::resolve_dependency_selection(
+                            &jobs[dependency_index].recipe,
+                            selector,
+                        )?,
+                    });
                 }
             }
             #[cfg(feature = "pacstall")]
@@ -223,15 +249,6 @@ pub fn run_with_sources(
                 };
                 (packaging, snapshots, false)
             };
-            let dependencies = crate::build::local_dependencies(&job.path, &job.recipe)?
-                .iter()
-                .map(|path| {
-                    jobs.iter()
-                        .position(|candidate| candidate.path == *path)
-                        .filter(|position| *position < index)
-                        .ok_or_else(|| t!("engine.cycle", path = path.display()).into_owned())
-                })
-                .collect::<Result<_, _>>()?;
             work.jobs.push(WorkJob {
                 packaging,
                 dependencies,
@@ -247,7 +264,7 @@ pub fn run_with_sources(
                 .map(|path| {
                     let recipe =
                         crate::debscript::Recipe::load(&path).map_err(|e| e.to_string())?;
-                    Ok(recipe.pkgname.as_slice()[0].clone())
+                    Ok(recipe.binary_names()[0].clone())
                 })
                 .collect::<Result<_, String>>()?,
             });
@@ -267,7 +284,7 @@ pub fn run_with_sources(
             if work
                 .jobs
                 .iter()
-                .any(|job| job.recipe.pkgname.as_slice() == recipe.pkgname.as_slice())
+                .any(|job| job.recipe.binary_names() == recipe.binary_names())
             {
                 continue;
             }
@@ -352,23 +369,41 @@ pub fn run_with_sources(
         );
         session.run()?;
     }
-    if !config.selected_packages.is_empty() {
-        let mut selected = Vec::new();
-        for group in outputs {
-            let records: Vec<Record> = serde_json::from_slice(
-                &fs::read(group.join("artifacts.json")).map_err(|e| e.to_string())?,
-            )
-            .map_err(|e| e.to_string())?;
-            if !records.is_empty() {
-                selected.push(group);
-            }
+    let mut selected = Vec::new();
+    let mut published_names = std::collections::BTreeSet::new();
+    for group in outputs {
+        let records: Vec<Record> = serde_json::from_slice(
+            &fs::read(group.join("artifacts.json")).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        if !records.is_empty() {
+            published_names.extend(
+                records
+                    .iter()
+                    .filter(|record| !record.debug)
+                    .filter_map(|record| record.file.split('_').next().map(String::from)),
+            );
+            selected.push(group);
         }
-        if selected.is_empty() {
-            return Err(t!("engine.output_invalid").into_owned());
-        }
-        return crate::output::publish_checked(&selected, output, || cancellation.check());
     }
-    crate::output::publish_checked(&outputs, output, || cancellation.check())
+    for name in &config.selected_packages {
+        if !published_names.contains(name) {
+            return Err(t!("plan.package_unknown", name = name).into_owned());
+        }
+    }
+    for selector in &config.selected_optional_groups {
+        if !plan
+            .optional_group(selector)?
+            .iter()
+            .any(|name| published_names.contains(name))
+        {
+            return Err(t!("engine.optional_missing", selector = selector).into_owned());
+        }
+    }
+    if selected.is_empty() {
+        return Err(t!("engine.output_invalid").into_owned());
+    }
+    crate::output::publish_checked(&selected, output, || cancellation.check())
 }
 
 pub(crate) fn target(root: &Path, program: &str) -> Command {
@@ -424,7 +459,7 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             "lintian",
         ]))?;
     }
-    let mut built: Vec<Vec<PathBuf>> = Vec::new();
+    let mut built: Vec<BuiltJob> = Vec::new();
     let mut records = Vec::new();
     let mut runtime_dependencies = std::collections::BTreeMap::new();
     for (index, job) in work.jobs.iter().enumerate() {
@@ -435,16 +470,44 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
         let directory = format!("/build/{index}");
         let uid = (50000 + index).to_string();
         let name = format!("builder-{index}");
-        let dependencies: Vec<_> = job
-            .dependencies
+        let mut install_names = BTreeSet::new();
+        let mut build_names = BTreeSet::new();
+        let mut runtime_names = BTreeSet::new();
+        for dependency in &job.dependencies {
+            let output = built
+                .get(dependency.job)
+                .ok_or_else(|| t!("engine.output_invalid").into_owned())?;
+            let prerequisite = &work.jobs[dependency.job].recipe;
+            let (selected, explicit) = selected_dependency_packages(
+                prerequisite,
+                &dependency.selection,
+                output,
+                dependency.build,
+            )?;
+            if prerequisite.optional_groups.is_empty()
+                && dependency.selection == DependencySelection::Primary
+            {
+                // Flat legacy lists remain available in dependent builds.
+                install_names.extend(output.packages.keys().cloned());
+            } else {
+                install_names.extend(selected.iter().cloned());
+            }
+            if dependency.build {
+                build_names.extend(selected);
+            } else if job.recipe.from.as_deref() == Some("git") || job.recipe.is_pacscript() {
+                runtime_names.extend(selected);
+            } else {
+                // Native sources retain upstream runtime relations and include explicitly selected binaries.
+                runtime_names.extend(explicit);
+            }
+        }
+        expand_dependencies(&mut install_names, &runtime_dependencies);
+        let packages: Vec<_> = built
             .iter()
-            .map(|dependency| {
-                built
-                    .get(*dependency)
-                    .ok_or_else(|| t!("engine.output_invalid").into_owned())
-            })
-            .collect::<Result<_, _>>()?;
-        let packages: Vec<_> = dependencies.iter().flat_map(|paths| paths.iter()).collect();
+            .flat_map(|job| job.packages.iter())
+            .filter(|(name, _)| install_names.contains(*name))
+            .map(|(_, path)| path)
+            .collect();
         if !packages.is_empty() {
             checked(
                 target(root, "/usr/bin/apt-get")
@@ -531,6 +594,13 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                 .join("source/debian/control"),
             &job.required_repositories,
         )?;
+        crate::sources_debian::add_local_dependencies(
+            &root
+                .join(directory.trim_start_matches('/'))
+                .join("source/debian/control"),
+            &build_names.into_iter().collect::<Vec<_>>(),
+            &runtime_names.into_iter().collect::<Vec<_>>(),
+        )?;
         checked(target(root, "/usr/bin/apt-get").args([
             "-y",
             "--no-install-recommends",
@@ -593,7 +663,7 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             "{}",
             t!(
                 "engine.parallelism",
-                name = job.recipe.pkgname.as_slice().join(", "),
+                name = job.recipe.pkgname.as_str(),
                 jobs = jobs,
                 available = available
             )
@@ -642,20 +712,28 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
         }
         let artifacts =
             crate::build::debian::collect(&protected, packaging, &work.architecture, Some(root))?;
-        let mut local = Vec::new();
+        let mut local = BuiltJob::default();
+        let optional_names = job.recipe.optional_names();
         for (debug, paths) in [
             (false, artifacts.packages),
             (true, artifacts.debug_packages),
         ] {
             for path in paths {
-                if !debug && !work.selected_packages.is_empty() {
+                if !debug {
                     let name = path
                         .file_name()
                         .and_then(|value| value.to_str())
                         .and_then(|value| value.split('_').next())
                         .ok_or_else(|| t!("engine.output_invalid").into_owned())?;
-                    runtime_dependencies
-                        .insert(name.to_string(), binary_dependencies(root, &path)?);
+                    if runtime_dependencies
+                        .insert(name.to_string(), binary_dependencies(root, &path)?)
+                        .is_some()
+                    {
+                        return Err(t!("engine.output_conflict", name = name).into_owned());
+                    }
+                    if !optional_names.iter().any(|optional| optional == name) {
+                        local.primary.push(name.to_string());
+                    }
                 }
                 let file = path
                     .file_name()
@@ -673,7 +751,12 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                     debug,
                 });
                 if !debug {
-                    local.push(Path::new("/output").join(file));
+                    let name = file
+                        .split('_')
+                        .next()
+                        .expect("validated artifact name")
+                        .to_string();
+                    local.packages.insert(name, Path::new("/output").join(file));
                 }
             }
         }
@@ -681,15 +764,72 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
         fs::remove_dir_all(&protected).map_err(|e| e.to_string())?;
         built.push(local);
     }
-    if !work.selected_packages.is_empty() {
-        retain_selected(&mut records, &runtime_dependencies, &work.selected_packages);
-    }
+    let mut selected = if work.selected_packages.is_empty() {
+        built
+            .into_iter()
+            .flat_map(|job| job.primary)
+            .collect::<Vec<_>>()
+    } else {
+        work.selected_packages
+    };
+    selected.extend(work.selected_optional_packages);
+    retain_selected(&mut records, &runtime_dependencies, &selected);
     fs::write(
         root.join("output/artifacts.json"),
         serde_json::to_vec(&records).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn selected_dependency_packages(
+    recipe: &crate::debscript::Recipe,
+    selection: &DependencySelection,
+    output: &BuiltJob,
+    build: bool,
+) -> Result<(BTreeSet<String>, Vec<String>), String> {
+    let mut selected: BTreeSet<_> = output.primary.iter().cloned().collect();
+    let extra = match selection {
+        DependencySelection::Primary if build => recipe
+            .optional_groups
+            .get("dev")
+            .into_iter()
+            .flatten()
+            .filter(|name| output.packages.contains_key(*name))
+            .cloned()
+            .collect(),
+        DependencySelection::Primary => Vec::new(),
+        DependencySelection::Group(group) => {
+            let selector = format!("{}:{group}", recipe.pkgname);
+            let names = recipe
+                .optional_groups
+                .get(group)
+                .ok_or_else(|| t!("plan.optional_unknown", selector = &selector).into_owned())?;
+            let available: Vec<_> = names
+                .iter()
+                .filter(|name| output.packages.contains_key(*name))
+                .cloned()
+                .collect();
+            if available.is_empty() {
+                return Err(t!("engine.optional_missing", selector = selector).into_owned());
+            }
+            available
+        }
+        DependencySelection::Package(name) => {
+            if !output.packages.contains_key(name) {
+                return Err(t!(
+                    "engine.dependency_package_missing",
+                    name = name,
+                    recipe = recipe.pkgname.as_str()
+                )
+                .into_owned());
+            }
+            selected.clear();
+            vec![name.clone()]
+        }
+    };
+    selected.extend(extra.iter().cloned());
+    Ok((selected, extra))
 }
 
 fn binary_dependencies(
@@ -733,6 +873,22 @@ fn retain_selected(
     selected: &[String],
 ) {
     let mut names: std::collections::BTreeSet<_> = selected.iter().cloned().collect();
+    expand_dependencies(&mut names, dependencies);
+    records.retain(|record| {
+        let package = record.file.split('_').next().unwrap_or("");
+        let package = if record.debug {
+            package.strip_suffix("-dbgsym").unwrap_or(package)
+        } else {
+            package
+        };
+        names.contains(package)
+    });
+}
+
+fn expand_dependencies(
+    names: &mut BTreeSet<String>,
+    dependencies: &BTreeMap<String, BTreeSet<String>>,
+) {
     loop {
         let before = names.len();
         let extra: Vec<_> = names
@@ -746,15 +902,6 @@ fn retain_selected(
             break;
         }
     }
-    records.retain(|record| {
-        let package = record.file.split('_').next().unwrap_or("");
-        let package = if record.debug {
-            package.strip_suffix("-dbgsym").unwrap_or(package)
-        } else {
-            package
-        };
-        names.contains(package)
-    });
 }
 
 fn merge_tree(source: &Path, destination: &Path) -> Result<(), String> {
@@ -815,6 +962,140 @@ pub(crate) fn unprivileged(
 #[cfg(test)]
 mod selection_tests {
     use super::*;
+
+    #[test]
+    fn grouped_prerequisite_installs_main_and_requested_group_with_runtime_closure() {
+        let recipe = crate::debscript::Recipe::parse(Path::new("library.debscript"), "pkgname='library'\nsource='library'\nfrom='sid'\npackage.optional.dev=['library-dev','library-foreign']\npackage.optional.tests=['library-tests']\npackage.optional.data=['library-common']\n").unwrap();
+        let output = BuiltJob {
+            packages: ["library", "library-dev", "library-tests", "library-common"]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name.into(),
+                        PathBuf::from(format!("/output/{name}_1_all.deb")),
+                    )
+                })
+                .collect(),
+            primary: vec!["library".into()],
+        };
+        let (mut selected, group) = selected_dependency_packages(
+            &recipe,
+            &DependencySelection::Group("dev".into()),
+            &output,
+            true,
+        )
+        .unwrap();
+        assert_eq!(group, ["library-dev"]);
+        let dependencies = [("library-dev".into(), ["library-common".into()].into())].into();
+        expand_dependencies(&mut selected, &dependencies);
+        assert_eq!(
+            selected,
+            [
+                "library".into(),
+                "library-dev".into(),
+                "library-common".into()
+            ]
+            .into()
+        );
+        assert!(
+            selected_dependency_packages(
+                &recipe,
+                &DependencySelection::Group("unknown".into()),
+                &output,
+                true,
+            )
+            .is_err()
+        );
+        let (mut exact, explicit) = selected_dependency_packages(
+            &recipe,
+            &DependencySelection::Package("library-dev".into()),
+            &output,
+            true,
+        )
+        .unwrap();
+        assert_eq!(explicit, ["library-dev"]);
+        expand_dependencies(&mut exact, &dependencies);
+        assert_eq!(
+            exact,
+            ["library-dev".into(), "library-common".into()].into()
+        );
+        assert!(
+            selected_dependency_packages(
+                &recipe,
+                &DependencySelection::Package("library-foreign".into()),
+                &output,
+                true,
+            )
+            .is_err()
+        );
+
+        let directory = tempfile::tempdir().unwrap();
+        let control = directory.path().join("control");
+        fs::write(&control, "Source: app\nBuild-Depends: debhelper-compat (= 13)\n\nPackage: app\nDepends: ${misc:Depends}\nDescription: Application\n").unwrap();
+        crate::sources_debian::add_local_dependencies(
+            &control,
+            &["library".into(), "library-dev".into()],
+            &["library".into()],
+        )
+        .unwrap();
+        let text = fs::read_to_string(control).unwrap();
+        assert!(text.contains("Build-Depends: debhelper-compat (= 13), library, library-dev"));
+        assert!(text.contains("Depends: ${misc:Depends}, library\n"));
+    }
+
+    #[test]
+    fn bare_build_reference_includes_dev_group_but_runtime_and_explicit_references_keep_their_selection()
+     {
+        let recipe = crate::debscript::Recipe::parse(Path::new("library.debscript"), "pkgname='library'\nsource='library'\nfrom='sid'\npackage.optional.dev=['library-dev','library-foreign']\npackage.optional.tests=['library-tests']\n").unwrap();
+        let output = BuiltJob {
+            packages: ["library", "library-dev", "library-tests"]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name.into(),
+                        PathBuf::from(format!("/output/{name}_1_all.deb")),
+                    )
+                })
+                .collect(),
+            primary: vec!["library".into()],
+        };
+        let (build, _) =
+            selected_dependency_packages(&recipe, &DependencySelection::Primary, &output, true)
+                .unwrap();
+        assert_eq!(build, ["library".into(), "library-dev".into()].into());
+        let (runtime, _) =
+            selected_dependency_packages(&recipe, &DependencySelection::Primary, &output, false)
+                .unwrap();
+        assert_eq!(runtime, ["library".into()].into());
+        let (explicit, _) = selected_dependency_packages(
+            &recipe,
+            &DependencySelection::Group("tests".into()),
+            &output,
+            true,
+        )
+        .unwrap();
+        assert_eq!(explicit, ["library".into(), "library-tests".into()].into());
+        let (exact, _) = selected_dependency_packages(
+            &recipe,
+            &DependencySelection::Package("library-tests".into()),
+            &output,
+            true,
+        )
+        .unwrap();
+        assert_eq!(exact, ["library-tests".into()].into());
+        let without_dev = BuiltJob {
+            packages: [("library".into(), PathBuf::from("/output/library_1_all.deb"))].into(),
+            primary: vec!["library".into()],
+        };
+        let (available, _) = selected_dependency_packages(
+            &recipe,
+            &DependencySelection::Primary,
+            &without_dev,
+            true,
+        )
+        .unwrap();
+        assert_eq!(available, ["library".into()].into());
+    }
 
     #[test]
     fn selected_outputs_keep_transitive_runtime_dependencies_and_matching_debug_only() {

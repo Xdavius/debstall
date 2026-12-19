@@ -36,6 +36,64 @@ impl RecipeFormat {
     }
 }
 
+/// A local recipe path can optionally select a group or a binary package.
+pub(crate) fn dependency_reference(value: &str) -> Result<(&str, Option<&str>), String> {
+    let (path, selector) = match value.rsplit_once(':') {
+        Some((path, selector))
+            if matches!(
+                Path::new(path).extension().and_then(|ext| ext.to_str()),
+                Some("debscript" | "pacscript")
+            ) =>
+        {
+            let valid = if let Some(name) = selector.strip_prefix("package=") {
+                crate::dependencies::package_name(name)
+            } else {
+                config::valid_optional_group(selector)
+                    || crate::dependencies::package_name(selector)
+            };
+            if !valid {
+                return Err(t!("recipe.dependency_selector", selector = selector).into_owned());
+            }
+            (path, Some(selector))
+        }
+        _ => (value, None),
+    };
+    RecipeFormat::from_path(Path::new(path))?;
+    Ok((path, selector))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum DependencySelection {
+    Primary,
+    Group(String),
+    Package(String),
+}
+
+pub(crate) fn resolve_dependency_selection(
+    recipe: &Recipe,
+    selector: Option<&str>,
+) -> Result<DependencySelection, String> {
+    let Some(selector) = selector else {
+        return Ok(DependencySelection::Primary);
+    };
+    if recipe.optional_groups.contains_key(selector) {
+        return Ok(DependencySelection::Group(selector.into()));
+    }
+    let name = selector.strip_prefix("package=").unwrap_or(selector);
+    if recipe.binary_names().iter().any(|binary| binary == name)
+        || (selector.starts_with("package=")
+            && crate::dependencies::package_name(name)
+            && (recipe.automatic_packages() || recipe.is_pacscript()))
+    {
+        return Ok(DependencySelection::Package(name.into()));
+    }
+    Err(t!(
+        "plan.dependency_selector_unknown",
+        selector = format!("{}:{selector}", recipe.pkgname)
+    )
+    .into_owned())
+}
+
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Environment {
     pub suite: String,
@@ -147,10 +205,10 @@ impl Plan {
                     repositories: repositories[&canonical].iter().cloned().collect(),
                 };
                 let jobs = groups.entry(environment).or_default();
-                for name in recipe.pkgname.as_slice() {
+                for name in &recipe.binary_names() {
                     if let Some(previous) = jobs
                         .iter()
-                        .find(|job| job.recipe.pkgname.as_slice().contains(name))
+                        .find(|job| job.recipe.binary_names().contains(name))
                     {
                         return Err(t!(
                             "plan.output_conflict",
@@ -183,15 +241,44 @@ impl Plan {
             }
         }
         for name in &config.selected_packages {
-            if !groups
-                .values()
-                .flatten()
-                .any(|job| job.recipe.pkgname.as_slice().contains(name))
-            {
+            if !groups.values().flatten().any(|job| {
+                if job.recipe.automatic_packages() {
+                    !job.recipe.patches.is_empty()
+                        || crate::sources_debian::local_binary_names(&job.path, &job.recipe)
+                            .is_none_or(|names| names.contains(name))
+                } else {
+                    job.recipe.binary_names().contains(name)
+                }
+            }) {
                 return Err(t!("plan.package_unknown", name = name).into_owned());
             }
         }
-        Ok(Self { groups })
+        let plan = Self { groups };
+        for selector in &config.selected_optional_groups {
+            plan.optional_group(selector)?;
+        }
+        Ok(plan)
+    }
+
+    pub(crate) fn optional_group(&self, selector: &str) -> Result<&[String], String> {
+        let (recipe, group) = config::optional_selector(selector)
+            .ok_or_else(|| t!("cli.optional_value").into_owned())?;
+        let mut jobs = self
+            .groups
+            .values()
+            .flatten()
+            .filter(|job| job.recipe.pkgname == recipe);
+        let job = jobs
+            .next()
+            .ok_or_else(|| t!("plan.optional_unknown", selector = selector).into_owned())?;
+        if jobs.any(|other| other.path != job.path) {
+            return Err(t!("plan.optional_ambiguous", selector = selector).into_owned());
+        }
+        job.recipe
+            .optional_groups
+            .get(group)
+            .map(Vec::as_slice)
+            .ok_or_else(|| t!("plan.optional_unknown", selector = selector).into_owned())
     }
 
     pub fn print(&self) {
@@ -214,8 +301,61 @@ impl Plan {
                 println!(
                     "  {} → {}",
                     job.path.display(),
-                    job.recipe.pkgname.as_slice().join(", ")
+                    if job.recipe.automatic_packages() {
+                        t!(
+                            "plan.automatic_packages",
+                            name = job.recipe.pkgname.as_str()
+                        )
+                        .into_owned()
+                    } else {
+                        job.recipe.primary_packages().join(", ")
+                    }
                 );
+                if !job.recipe.optional_packages.is_empty() {
+                    println!(
+                        "    {}",
+                        t!(
+                            "plan.optional_packages",
+                            names = job.recipe.optional_packages.join(", ")
+                        )
+                    );
+                }
+                for (group, names) in &job.recipe.optional_groups {
+                    println!(
+                        "    {}",
+                        t!(
+                            "plan.optional_group",
+                            group = group,
+                            names = names.join(", ")
+                        )
+                    );
+                }
+                for (field, references) in [
+                    ("extramakedepends", &job.recipe.extramakedepends),
+                    ("extradepends", &job.recipe.extradepends),
+                ] {
+                    for reference in references {
+                        let Ok((path, selector)) = dependency_reference(reference) else {
+                            continue;
+                        };
+                        if selector.is_some() {
+                            println!("    {field}: {reference}");
+                        } else if field == "extramakedepends"
+                            && job
+                                .path
+                                .parent()
+                                .and_then(|parent| parent.join(path).canonicalize().ok())
+                                .is_some_and(|path| {
+                                    jobs.iter().any(|dependency| {
+                                        dependency.path == path
+                                            && dependency.recipe.optional_groups.contains_key("dev")
+                                    })
+                                })
+                        {
+                            println!("    {field}: {reference} ({})", t!("plan.automatic_dev"));
+                        }
+                    }
+                }
             }
         }
         println!("{}", t!("plan.not_executed"));
@@ -255,9 +395,8 @@ fn extra_recipes(
         .iter()
         .filter(|_| !runtime_only)
         .chain(&recipe.extradepends)
-        .map(|name| RecipeFormat::from_path(Path::new(name)).map(|_| name))
         .map(|name| {
-            let name = name?;
+            let (name, selector) = dependency_reference(name)?;
             let path = path
                 .parent()
                 .expect("recipe parent")
@@ -265,6 +404,7 @@ fn extra_recipes(
                 .canonicalize()
                 .map_err(|e| e.to_string())?;
             let recipe = Recipe::load(&path).map_err(|e| e.to_string())?;
+            resolve_dependency_selection(&recipe, selector)?;
             Ok((path, recipe))
         })
         .collect()

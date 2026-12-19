@@ -48,7 +48,7 @@ pub(crate) fn install(
     debian: &Path,
 ) -> Result<(), String> {
     let input_root = bundle.join("inputs").canonicalize().ok();
-    for name in recipe.pkgname.as_slice() {
+    for name in &recipe.binary_names() {
         let package = recipe.package.get(name);
         for ((script, global), (_, local)) in recipe.scripts.entries().into_iter().zip(
             package.map(|p| p.scripts.entries()).unwrap_or([

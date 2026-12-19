@@ -1,4 +1,4 @@
-pkgbase = "mesa"
+pkgname = "mesa"
 source = "mesa"
 from = "sid"
 target = "trixie"
@@ -7,6 +7,7 @@ clean_build_on_disk = true
 arch = ["amd64", "i386"]
 
 extramakedepends = [
+  "libdrm/libdrm-backport.debscript",
   "venus-protocol/venus-protocol-backport.debscript",
   "wayland-protocols/wayland-protocols-backport.debscript",
 ]
@@ -16,14 +17,23 @@ extradepends = [
 
 patches = ["trixie-toolchain.patch"]
 
-pkgname = [
+packages = [
   "libegl-mesa0",
   "libgbm1",
   "libgl1-mesa-dri",
   "libglx-mesa0",
   "mesa-libgallium",
-  "mesa-opencl-icd",
-  "mesa-va-drivers",
-  "mesa-vdpau-drivers",
   "mesa-vulkan-drivers",
 ]
+
+package.optional.dev = [
+  "libegl1-mesa-dev",
+  "libgbm-dev",
+  "libgl1-mesa-dev",
+  "libgles2-mesa-dev",
+  "mesa-common-dev",
+]
+
+package.optional.video = ["mesa-va-drivers", "mesa-vdpau-drivers"]
+package.optional.opencl = ["mesa-opencl-icd"]
+package.optional.tests = ["mesa-drm-shim"]

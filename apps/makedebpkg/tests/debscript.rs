@@ -11,6 +11,80 @@ const BASE: &str =
     "pkgname = 'example'\nsource = 'https://example.org/project.git'\nfrom = 'git'\n";
 
 #[test]
+fn root_and_main_optional_binary_outputs_are_independent() {
+    let single = parse(BASE).unwrap();
+    assert_eq!(single.pkgname, "example");
+    assert_eq!(single.primary_packages(), ["example"]);
+    let split = parse(&format!("{BASE}packages=['example-bin']\npackage.optional=['example-doc']\n[package.example-doc]\npkgdesc='Documentation'\n")).unwrap();
+    assert_eq!(split.pkgname, "example");
+    assert_eq!(split.primary_packages(), ["example-bin"]);
+    assert_eq!(split.binary_names(), ["example-bin", "example-doc"]);
+    assert_eq!(split.optional_packages, ["example-doc"]);
+    assert_eq!(
+        split.package["example-doc"].pkgdesc.as_deref(),
+        Some("Documentation")
+    );
+    assert_eq!(
+        serde_json::from_value::<Recipe>(serde_json::to_value(&split).unwrap()).unwrap(),
+        split
+    );
+    for fields in [
+        "packages=[]",
+        "packages=['example-bin', 'example-bin']",
+        "packages=['example-bin']\npackage.optional=['example-bin']",
+        "package.optional=['example']",
+        "package.optional=['Bad Name']",
+        "package.optional='example-doc'",
+    ] {
+        assert!(parse(&format!("{BASE}{fields}\n")).is_err(), "{fields}");
+    }
+    let legacy = parse("pkgbase='example'\npkgname=['example-bin','example-doc']\nsource='https://example.org/project.git'\nfrom='git'\n").unwrap();
+    assert_eq!(legacy.pkgname, "example");
+    assert_eq!(legacy.primary_packages(), ["example-bin", "example-doc"]);
+}
+
+#[test]
+fn only_native_sources_discover_outputs_when_packages_is_absent() {
+    for source in ["source='example'\nfrom='sid'", "source='example.dsc'"] {
+        let native = parse(&format!("pkgname='source-name'\n{source}\npackage.optional=['example-dev']\n[package.example-bin]\npkgdesc='Binary'\n")).unwrap();
+        assert!(native.automatic_packages());
+        assert!(native.primary_packages().is_empty());
+        assert_eq!(native.binary_names(), ["example-dev", "example-bin"]);
+    }
+    let explicit = parse("pkgname='source-name'\nsource='example.dsc'\npackages=['example-bin']\npackage.optional=['example-dev']\n").unwrap();
+    assert!(!explicit.automatic_packages());
+    assert_eq!(explicit.primary_packages(), ["example-bin"]);
+}
+
+#[test]
+fn optional_groups_are_named_and_may_share_binary_members() {
+    let recipe = parse(&format!("{BASE}package.optional.dev=['example-dev','example-common']\npackage.optional.tests=['example-common','example-tests']\n[package.example-dev]\npkgdesc='Development files'\n")).unwrap();
+    assert_eq!(recipe.primary_packages(), ["example"]);
+    assert_eq!(
+        recipe.optional_groups["dev"],
+        ["example-dev", "example-common"]
+    );
+    assert_eq!(
+        recipe.optional_names(),
+        ["example-dev", "example-common", "example-tests"]
+    );
+    assert_eq!(
+        recipe.binary_names(),
+        ["example", "example-dev", "example-common", "example-tests"]
+    );
+    for fields in [
+        "package.optional.dev=[]",
+        "package.optional.dev=['example-dev','example-dev']",
+        "package.optional.dev=['example']",
+        "package.optional.dev='example-dev'",
+        "package.optional.'bad group'=['example-dev']",
+        "package.optional=['example-doc']\npackage.optional.dev=['example-dev']",
+    ] {
+        assert!(parse(&format!("{BASE}{fields}\n")).is_err(), "{fields}");
+    }
+}
+
+#[test]
 fn coinstallable_files_are_exact_git_debscript_paths_with_package_additions() {
     let recipe = parse(&format!("{BASE}coinstallable = true\ncoinstallable_files = ['usr/share/probe/common']\n[package.example]\ncoinstallable_files = ['usr/share/probe/extra']\n")).unwrap();
     assert_eq!(
@@ -211,7 +285,10 @@ fn existing_recipe_families_are_readable() {
         Recipe::parse(Path::new(name), text).unwrap();
     }
     let mesa = parse(include_str!("fixtures/mesa.debscript")).unwrap();
-    assert_eq!(mesa.pkgname.as_slice().len(), 9);
+    assert_eq!(mesa.binary_names().len(), 15);
+    assert_eq!(mesa.primary_packages().len(), 6);
+    assert_eq!(mesa.optional_names().len(), 9);
+    assert_eq!(mesa.optional_groups["dev"].len(), 5);
     assert_eq!(mesa.from.as_deref(), Some("sid"));
     assert_eq!(mesa.target.as_deref(), Some("trixie"));
     let split = parse(include_str!("fixtures/debstall-sh.debscript")).unwrap();

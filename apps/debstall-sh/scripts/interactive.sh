@@ -43,22 +43,7 @@ for ((query_number=0; query_number<${#queries[@]}; query_number++)); do
     mkdir "$directory"
     if [[ ${queries[query_number]} == *.debscript && -f ${queries[query_number]} ]]; then
         local_path=$(realpath -- "${queries[query_number]}")
-        makedebpkg --validate "$local_path"
-        (
-            reader=/usr/share/makedebpkg/lib/debscript.sh
-            [[ -r $reader ]] || reader="$scripts/../../makedebpkg/lib/debscript.sh"
-            debscript_pkgnames=() debscript_arch=()
-            debscript_pkgbase='' debscript_source='' debscript_from='' debscript_target='' debian_backports=false
-            # shellcheck source=/dev/null
-            source "$reader"
-            read_debscript "$local_path"
-            outputs=$(IFS=';'; printf '%s' "${debscript_pkgnames[*]}")
-            [[ $outputs ]] || outputs=$debscript_pkgbase
-            arches=$(IFS=,; printf '%s' "${debscript_arch[*]}")
-            printf '%s|recipe|%s|%s|%s|%s|||%s|true|%s|%s\n' \
-                "$debscript_pkgbase" "$debscript_source" "$debscript_from" "$debscript_target" "$arches" \
-                "${local_path##*/}" "$debian_backports" "$outputs"
-        ) > "$directory/index-1"
+        makedebpkg --candidate-row "$local_path" > "$directory/index-1"
         printf 'file://%s\n' "${local_path%/*}" > "$directory/catalog-1"
         printf '%s\n' "$local_path" > "$directory/local-1"
         candidate_recipes '' "file://${local_path%/*}" "$directory/index-1" "$directory/results"

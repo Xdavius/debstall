@@ -1,6 +1,6 @@
 # Placeholder checksum for schema and planning tests. This fixture is not fetched.
-pkgbase = "debstall-sh"
-pkgname = ["makedebpkg", "debstall-sh"]
+pkgname = "debstall-sh"
+packages = ["makedebpkg", "debstall-sh"]
 pkgver = "7.4.1"
 pkgrel = "1"
 pkgdesc = "Debian package builder and management frontend"

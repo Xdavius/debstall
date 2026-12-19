@@ -1,5 +1,5 @@
-pkgbase = "example"
-pkgname = ["example", "example-data"]
+pkgname = "example"
+packages = ["example", "example-data"]
 pkgver = "1.2"
 epoch = 1
 pkgrel = "2"

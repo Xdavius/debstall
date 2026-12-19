@@ -123,7 +123,10 @@ Open [12-debian-source/hello.debscript](12-debian-source/hello.debscript).
 
 ## 13. Rebuild a Debian source with local prerequisites
 
-Mesa declares source recipes for a shared build session. `extramakedepends` identifies build prerequisites; `extradepends` identifies runtime prerequisites. The native source recipe lists the Mesa binary outputs to publish.
+Mesa declares source recipes for a shared build session. `extramakedepends` identifies build prerequisites; `extradepends` identifies runtime prerequisites. Mesa, libdrm, Venus and Wayland Protocols follow Sid through named APT sources and are built for Trixie. `packages` lists the default Mesa graphics outputs. `package.optional.dev`, `.video`, `.opencl` and `.tests` group the other binaries available on amd64 and i386. The libdrm recipe discovers its native outputs automatically and exposes development and test groups. Mesa's bare `extramakedepends` reference to libdrm automatically includes its `dev` group.
+
+See the [optional package group conventions](../DEBSCRIPT.md#optional-package-group-conventions)
+for suggested names based on Debian packaging practices.
 
 Open [13-mesa-local-dependencies/mesa.debscript](13-mesa-local-dependencies/mesa.debscript).
 
@@ -133,9 +136,7 @@ Open [13-mesa-local-dependencies/mesa.debscript](13-mesa-local-dependencies/mesa
 
 The descriptor is a file beside the recipe. It identifies the source components and their checksums. The declared SHA256 refers to the raw `.dsc` file. No `from` field is needed for a descriptor.
 
-Open [13-mesa-local-dependencies/libdrm/libdrm-backport.debscript](13-mesa-local-dependencies/libdrm/libdrm-backport.debscript).
-
-[Upstream catalog recipe](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/mesa/libdrm/libdrm-backport.debscript).
+Open [14-local-dsc/libdrm.debscript](14-local-dsc/libdrm.debscript) for a separate pinned descriptor example.
 
 ## 15. Remote Debian source descriptor
 

@@ -52,7 +52,18 @@ pub fn inspect_local_inputs(
         ("extradepends", &recipe.extradepends),
     ] {
         for value in values {
-            inputs.push(check_file(directory, field, value)?);
+            let (file, selector) = if field == "patches" {
+                (value.as_str(), None)
+            } else {
+                crate::build::dependency_reference(value)?
+            };
+            let input = check_file(directory, field, file)?;
+            if let Some(selector) = selector {
+                let text = std::fs::read_to_string(&input.path).map_err(|e| e.to_string())?;
+                let prerequisite = Recipe::parse(&input.path, &text).map_err(|e| e.to_string())?;
+                crate::build::resolve_dependency_selection(&prerequisite, Some(selector))?;
+            }
+            inputs.push(input);
         }
     }
     if let Some(repository) = &recipe.repository {

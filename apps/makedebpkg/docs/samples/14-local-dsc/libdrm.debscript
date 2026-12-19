@@ -1,0 +1,8 @@
+pkgname = "libdrm"
+source = "libdrm_2.4.134-3.dsc"
+sha256 = "14a47b201d672e1c3a4c13b105fb4c70d7265aab84948310ee5d1a30374171d5"
+target = "trixie"
+arch = ["amd64", "i386"]
+debian_backports = true
+package.optional.dev = ["libdrm-dev"]
+package.optional.tests = ["libdrm-tests"]

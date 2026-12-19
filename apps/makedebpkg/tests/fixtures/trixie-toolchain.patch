@@ -1,15 +1,3 @@
---- a/debian/changelog
-+++ b/debian/changelog
-@@ -0,0 +1,6 @@
-+mesa (26.3.1-1~bpo13+1~debstall2) trixie-backports; urgency=medium
-+
-+  * Build Mesa 26.3.1 for Debian 13 with LLVM 19 and Wayland protocols 1.49 or newer.
-+
-+ -- Debstall <debstall@localhost>  Sun, 06 Dec 2026 00:00:00 +0000
-+
-@@ -38 +44 @@
--  * Migrate to llvm-22.
-+  * Migrate to llvm-19.
 --- a/debian/rules
 +++ b/debian/rules
 @@ -16 +16 @@

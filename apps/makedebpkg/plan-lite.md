@@ -38,6 +38,27 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT
 
 ### Priorité 1 — Stabilisation
 
+- [x] Simplifier les sorties Debscript : `pkgname` identifie la recette,
+  `packages` sélectionne les binaires principaux et `package.optional` les
+  binaires facultatifs. Sans `packages`, utiliser `pkgname` pour les recettes
+  générées et toutes les sorties natives pour les sources Debian (`.dsc` ou APT).
+  Conserver les dépendances nécessaires, la sélection `--package`, les
+  surcharges par paquet et la traduction Pacscript. Migrer les recettes,
+  les exemples, les index de découverte et la documentation. Garder la lecture
+  des anciennes déclarations pendant la migration des catalogues.
+- [x] Ajouter les groupes facultatifs personnalisés `package.optional.GROUPE`,
+  sélectionnables via `--optional RECETTE:GROUPE` et les références locales
+  `chemin.debscript:GROUPE` dans `extramakedepends` et `extradepends`.
+  Installer les sorties principales et les groupes demandés dans le chroot,
+  conserver les dépendances nécessaires, et distinguer les groupes de build
+  des groupes publiés. Utiliser Mesa et libdrm comme cas de référence.
+- [x] Permettre aussi la sélection d’un seul binaire dans une référence locale,
+  `chemin.debscript:BINAIRE` ou `chemin.debscript:package=BINAIRE`, avec ses
+  dépendances d’exécution construites.
+- [x] Inclure automatiquement les binaires disponibles du groupe `dev` dans
+  une référence `extramakedepends` sans suffixe. Les sélecteurs explicites
+  gardent leur sélection exacte et les références `extradepends` sélectionnent
+  les sorties principales par défaut.
 - [ ] Rejouer la matrice complète avec Rust 1.85, avec et sans Pacstall.
 - [ ] Vérifier la construction et l’installation autonomes de makedebpkg depuis
   sa branche Git, son Makefile et ses points d’entrée locaux.

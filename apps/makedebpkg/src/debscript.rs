@@ -26,23 +26,6 @@ impl fmt::Display for RecipeError {
 
 impl std::error::Error for RecipeError {}
 
-/// The format allows one package name or a list of binary package names.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum PackageNames {
-    One(String),
-    Many(Vec<String>),
-}
-
-impl PackageNames {
-    pub fn as_slice(&self) -> &[String] {
-        match self {
-            Self::One(name) => std::slice::from_ref(name),
-            Self::Many(names) => names,
-        }
-    }
-}
-
 /// A common list, or exact file lists selected by Debian binary architecture.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -146,9 +129,13 @@ pub struct Recipe {
     #[cfg(feature = "pacstall")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) pacscript: Option<crate::pacscript::Program>,
-    pub pkgname: PackageNames,
+    pub pkgname: String,
+    pub packages: Option<Vec<String>>,
+    #[serde(default)]
+    pub optional_packages: Vec<String>,
+    #[serde(default)]
+    pub optional_groups: BTreeMap<String, Vec<String>>,
     pub source: String,
-    pub pkgbase: Option<String>,
     pub pkgver: Option<String>,
     pub epoch: Option<u64>,
     pub pkgrel: Option<String>,
@@ -227,6 +214,46 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    pub fn automatic_packages(&self) -> bool {
+        self.packages.is_none()
+            && !matches!(self.from.as_deref(), Some("git" | "pacscript"))
+            && self.kind.as_deref() != Some("repository")
+    }
+
+    pub fn primary_packages(&self) -> &[String] {
+        if self.automatic_packages() {
+            &[]
+        } else {
+            self.packages
+                .as_deref()
+                .unwrap_or(std::slice::from_ref(&self.pkgname))
+        }
+    }
+
+    pub fn optional_names(&self) -> Vec<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        self.optional_packages
+            .iter()
+            .chain(self.optional_groups.values().flatten())
+            .filter(|name| seen.insert(*name))
+            .cloned()
+            .collect()
+    }
+
+    /// Names known before acquisition, in declaration order.
+    pub fn binary_names(&self) -> Vec<String> {
+        let mut names = self.primary_packages().to_vec();
+        names.extend(self.optional_names());
+        if self.automatic_packages() {
+            for name in self.package.keys() {
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
+        names
+    }
+
     pub(crate) fn coinstallable_files(&self, name: &str) -> Vec<(Option<&str>, &str)> {
         self.coinstallable_files
             .entries()
@@ -381,10 +408,50 @@ impl Recipe {
                 message: t!("pacscript.disabled").into_owned(),
             });
         }
-        let recipe: Self = toml::from_str(text).map_err(|error| RecipeError {
+        let error = |message: String| RecipeError {
             path: path.into(),
-            message: error.to_string(),
-        })?;
+            message,
+        };
+        let mut table: toml::Table = toml::from_str(text).map_err(|err| error(err.to_string()))?;
+        // Accept previous declarations so existing catalogs can be migrated independently.
+        let base = table.remove("pkgbase");
+        if base.is_some() || table.get("pkgname").is_some_and(toml::Value::is_array) {
+            if table.contains_key("packages") {
+                return Err(error(t!("recipe.legacy_packages").into_owned()));
+            }
+            let names = match table.remove("pkgname") {
+                Some(toml::Value::Array(names)) => names,
+                Some(name) => vec![name],
+                None => return Err(error(t!("recipe.package_required").into_owned())),
+            };
+            let root = base
+                .or_else(|| names.first().cloned())
+                .ok_or_else(|| error(t!("recipe.package_required").into_owned()))?;
+            table.insert("pkgname".into(), root);
+            table.insert("packages".into(), toml::Value::Array(names));
+        }
+        if table.contains_key("optional_packages") || table.contains_key("optional_groups") {
+            return Err(error(t!("recipe.optional_field").into_owned()));
+        }
+        if let Some(optional) = table
+            .get_mut("package")
+            .and_then(toml::Value::as_table_mut)
+            .and_then(|package| package.remove("optional"))
+        {
+            let field = if optional.is_table() {
+                "optional_groups"
+            } else {
+                "optional_packages"
+            };
+            table.insert(field.into(), optional);
+        }
+        let recipe: Self =
+            toml::Value::Table(table)
+                .try_into()
+                .map_err(|error: toml::de::Error| RecipeError {
+                    path: path.into(),
+                    message: error.to_string(),
+                })?;
         #[cfg(feature = "pacstall")]
         if recipe.pacscript.is_some() {
             return Err(RecipeError {
@@ -403,8 +470,33 @@ impl Recipe {
         if let Some(limit) = &self.nproc_limit {
             limit.resolve(1)?;
         }
-        let names = self.pkgname.as_slice();
-        if names.is_empty() {
+        if !package_name(&self.pkgname) {
+            return Err(t!("recipe.invalid_base").into());
+        }
+        for (group, members) in &self.optional_groups {
+            if !crate::config::valid_optional_group(group) || members.is_empty() {
+                return Err(t!("recipe.optional_group", group = group).into_owned());
+            }
+            let mut seen = std::collections::BTreeSet::new();
+            for name in members {
+                if !package_name(name) || !seen.insert(name) {
+                    return Err(t!("recipe.invalid_name", name = format!("{name:?}")).into_owned());
+                }
+            }
+        }
+        if self
+            .optional_packages
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != self.optional_packages.len()
+        {
+            return Err(t!("recipe.optional_duplicate").into_owned());
+        }
+        let names = &self.binary_names();
+        if self.packages.as_ref().is_some_and(Vec::is_empty)
+            || (!self.automatic_packages() && names.is_empty())
+        {
             return Err(t!("recipe.package_required").into());
         }
         let mut seen = std::collections::BTreeSet::new();
@@ -426,13 +518,6 @@ impl Recipe {
             {
                 return Err(t!("recipe.coinstallable").into_owned());
             }
-        }
-        if self
-            .pkgbase
-            .as_deref()
-            .is_some_and(|name| !package_name(name))
-        {
-            return Err(t!("recipe.invalid_base").into());
         }
         if self.source.is_empty() {
             return Err(t!("recipe.empty_source").into());
@@ -648,17 +733,17 @@ impl Recipe {
                     folder_mapping(field, value)?;
                 } else if matches!(field, "files" | "local_files") {
                     mapping(field, value)?;
+                } else if matches!(field, "extramakedepends" | "extradepends") {
+                    let (path, _) = crate::build::dependency_reference(value)
+                        .map_err(|message| format!("{field}: {message}"))?;
+                    relative_path(field, path)?;
                 } else {
                     relative_path(field, value)?;
-                    if matches!(field, "extramakedepends" | "extradepends") {
-                        crate::build::RecipeFormat::from_path(Path::new(value))
-                            .map_err(|message| format!("{field}: {message}"))?;
-                    }
                 }
             }
         }
         for (name, package) in &self.package {
-            if !names.contains(name) {
+            if !package_name(name) || (!self.automatic_packages() && !names.contains(name)) {
                 return Err(t!("recipe.unlisted_package", name = name).into_owned());
             }
             for (script, value) in package.scripts.entries() {

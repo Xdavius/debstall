@@ -529,13 +529,15 @@ pub(crate) fn model(program: Program) -> Result<Recipe, String> {
         })
         .collect::<Result<_, String>>()?;
     let mut map = serde_json::Map::new();
-    map.insert("pkgname".into(), serde_json::json!(output_names));
+    let root = scalar(vars, "pkgbase").unwrap_or_else(|| names[0].clone());
+    map.insert("pkgname".into(), root.into());
+    map.insert("packages".into(), serde_json::json!(output_names));
     map.insert("source".into(), "pacscript-source".into());
     map.insert("from".into(), "pacscript".into());
     if let Some(epoch) = epoch {
         map.insert("epoch".into(), epoch.into());
     }
-    for field in ["pkgbase", "pkgver", "pkgrel", "pkgdesc", "url"] {
+    for field in ["pkgver", "pkgrel", "pkgdesc", "url"] {
         if let Some(value) = scalar(vars, field) {
             map.insert(field.into(), value.into());
         }
@@ -892,7 +894,7 @@ mod tests {
     fn static_metadata_and_heredoc_are_preserved() {
         let source = "pkgname=demo\npkgver=1\nsource=()\nsha256sums=()\npackage() {\ncat <<'END' > \"$pkgdir/file\"\n} ${unknown} $(touch forbidden)\nEND\n}\n";
         let recipe = translate(Path::new("demo.pacscript"), source).unwrap();
-        assert_eq!(recipe.pkgname.as_slice(), ["demo"]);
+        assert_eq!(recipe.binary_names(), ["demo"]);
         assert!(recipe.pacscript.unwrap().functions["package"].contains("$(touch forbidden)"));
     }
     #[test]

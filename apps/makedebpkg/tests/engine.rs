@@ -359,7 +359,7 @@ fn native_shared_session_dependencies_fresh_roots_and_transaction_failure() {
         ),
         (
             "second",
-            "test -e /tmp/session-proof && test -f /usr/share/rs-first/message",
+            "test -e /tmp/session-proof && test -f /usr/share/rs-first/message && test -f /usr/share/rs-first-dev/message && test ! -e /usr/share/rs-first-tests/message",
         ),
         ("broken", "false"),
     ] {
@@ -367,14 +367,26 @@ fn native_shared_session_dependencies_fresh_roots_and_transaction_failure() {
         fs::create_dir(&directory).unwrap();
         fs::write(directory.join("message"), name).unwrap();
         fs::write(directory.join("Makefile"), format!("all:\n\ttest $$(id -u) -ne 0\n\t{check}\ninstall:\n\tinstall -Dm644 message $(DESTDIR)$(PREFIX)/share/rs-{name}/message\ntest:\n\ttrue\nclean:\n\ttrue\n")).unwrap();
+        if name == "first" {
+            use std::io::Write;
+            let mut makefile = fs::OpenOptions::new()
+                .append(true)
+                .open(directory.join("Makefile"))
+                .unwrap();
+            writeln!(makefile, "install: install-optional\ninstall-optional:\n\tinstall -Dm644 message $(DESTDIR)$(PREFIX)/share/rs-first-dev/message\n\tinstall -Dm644 message $(DESTDIR)$(PREFIX)/share/rs-first-tests/message").unwrap();
+        }
     }
     git(&origin, &["add", "."]);
     git(&origin, &["commit", "-qm", "tiny build fixtures"]);
-    let first = recipe(root.path(), "rs-first", "sourcedir = 'first'");
+    let first = recipe(
+        root.path(),
+        "rs-first",
+        "sourcedir = 'first'\npackage.optional.dev = ['rs-first-dev']\npackage.optional.tests = ['rs-first-tests']\n[package.rs-first]\ninstall_files = ['usr/share/rs-first']\n[package.rs-first-dev]\ninstall_files = ['usr/share/rs-first-dev']\n[package.rs-first-tests]\ninstall_files = ['usr/share/rs-first-tests']",
+    );
     let second = recipe(
         root.path(),
         "rs-second",
-        "sourcedir = 'second'\nextradepends = ['rs-first.debscript']",
+        "sourcedir = 'second'\nextramakedepends = ['rs-first.debscript']\nextradepends = ['rs-first.debscript']",
     );
     let config = config(root.path());
     let output = root.path().join("published");
@@ -418,6 +430,7 @@ fn native_shared_session_dependencies_fresh_roots_and_transaction_failure() {
         .unwrap();
     assert!(result.status.success());
     assert!(String::from_utf8_lossy(&result.stdout).contains("rs-first"));
+    assert!(!String::from_utf8_lossy(&result.stdout).contains("rs-first-dev"));
     // Keep every native Git operation, substituting only this test URL's
     // transport so the complete CLI can be exercised without a public fixture.
     use std::os::unix::fs::PermissionsExt;
@@ -432,6 +445,8 @@ fn native_shared_session_dependencies_fresh_roots_and_transaction_failure() {
             "--arch",
             "amd64",
             "--print0",
+            "--optional",
+            "rs-first:dev",
             "--output-dir",
         ])
         .arg(&output)
@@ -458,7 +473,19 @@ fn native_shared_session_dependencies_fresh_roots_and_transaction_failure() {
         .filter(|bytes| !bytes.is_empty())
         .map(|bytes| PathBuf::from(std::str::from_utf8(bytes).unwrap()))
         .collect();
-    assert_eq!(again.len(), 2);
+    assert_eq!(again.len(), 3);
+    assert!(again.iter().any(|path| {
+        path.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("rs-first-dev_")
+    }));
+    assert!(!again.iter().any(|path| {
+        path.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("rs-first-tests_")
+    }));
     assert!(
         again
             .iter()

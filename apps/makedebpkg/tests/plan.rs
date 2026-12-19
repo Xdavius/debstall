@@ -29,9 +29,9 @@ fn compatible_recipes_share_one_group_in_input_order() {
     assert_eq!(environment.suite, "trixie");
     assert!(environment.backports);
     assert_eq!(jobs.len(), 5);
-    assert_eq!(jobs[3].recipe.pkgbase.as_deref(), Some("mesa"));
+    assert_eq!(jobs[3].recipe.pkgname, "mesa");
     assert_eq!(jobs[3].recipe.from.as_deref(), Some("sid"));
-    assert_eq!(jobs[4].recipe.pkgname.as_slice(), ["xboxctl"]);
+    assert_eq!(jobs[4].recipe.binary_names(), ["xboxctl"]);
 }
 
 #[test]
@@ -99,6 +99,67 @@ fn different_recipes_cannot_publish_the_same_binary_in_one_target() {
             .unwrap_err()
             .contains("already produced")
     );
+}
+
+#[test]
+fn optional_binaries_and_local_descriptor_outputs_can_be_selected() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("probe.debscript");
+    std::fs::write(
+        &path,
+        "pkgname='probe-source'\nsource='probe.dsc'\npackage.optional=['probe-dev']\n",
+    )
+    .unwrap();
+    std::fs::write(temp.path().join("probe.dsc"), "Source: probe-source\nBinary: probe-bin, probe-dev, probe-udeb\nPackage-List:\n probe-bin deb misc optional arch=any\n probe-dev deb libdevel optional arch=any\n probe-udeb udeb debian-installer optional arch=any\n").unwrap();
+    let mut options = config();
+    options.selected_packages = vec!["probe-bin".into(), "probe-dev".into()];
+    let plan = Plan::prepare(std::slice::from_ref(&path), &options).unwrap();
+    let job = &plan.groups.values().next().unwrap()[0];
+    assert!(job.recipe.automatic_packages());
+    let row = makedebpkg::metadata::candidate(&path, &job.recipe);
+    let fields = row.split('|').collect::<Vec<_>>();
+    assert_eq!(
+        &fields[11..],
+        ["probe-bin;probe-dev", "probe-dev", "true", ""]
+    );
+    options.selected_packages = vec!["probe-udeb".into()];
+    assert!(Plan::prepare(&[path], &options).is_err());
+}
+
+#[test]
+fn optional_group_selectors_and_grouped_prerequisites_are_resolved_without_acquisition() {
+    let temp = tempfile::tempdir().unwrap();
+    let prerequisite = temp.path().join("library.debscript");
+    std::fs::write(&prerequisite, "pkgname='library'\nsource='library'\nfrom='sid'\npackage.optional.dev=['library-dev']\npackage.optional.tests=['library-tests']\n").unwrap();
+    let consumer = temp.path().join("app.debscript");
+    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\nextramakedepends=['library.debscript:dev']\nextradepends=['library.debscript']\n").unwrap();
+    let mut options = config();
+    options.selected_optional_groups = vec!["library:dev".into()];
+    let plan = Plan::prepare(std::slice::from_ref(&consumer), &options).unwrap();
+    let jobs = plan.groups.values().next().unwrap();
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(jobs[0].recipe.pkgname, "library");
+    assert_eq!(jobs[0].recipe.optional_groups["dev"], ["library-dev"]);
+    let inputs = makedebpkg::sources::inspect_local_inputs(&consumer, &jobs[1].recipe).unwrap();
+    assert_eq!(inputs[0].declared, "library.debscript");
+    assert_eq!(inputs[0].path, prerequisite);
+    let row = makedebpkg::metadata::candidate(&prerequisite, &jobs[0].recipe);
+    assert!(row.ends_with("|dev=library-dev;tests=library-tests"));
+    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\nextramakedepends=['library.debscript:library-dev','library.debscript:package=library']\n").unwrap();
+    assert_eq!(
+        Plan::prepare(std::slice::from_ref(&consumer), &options)
+            .unwrap()
+            .groups
+            .values()
+            .next()
+            .unwrap()
+            .len(),
+        2
+    );
+    options.selected_optional_groups = vec!["library:missing".into()];
+    assert!(Plan::prepare(std::slice::from_ref(&consumer), &options).is_err());
+    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\nextramakedepends=['library.debscript:missing']\n").unwrap();
+    assert!(makedebpkg::debscript::Recipe::load(&consumer).is_err());
 }
 
 #[test]

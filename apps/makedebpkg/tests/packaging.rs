@@ -757,7 +757,7 @@ fn shared_source_installs_once_and_rejects_overlapping_assignments() {
     std::fs::write(directory.path().join("note"), "private local content").unwrap();
     let mut prepared = prepared(
         directory.path(),
-        "pkgname = ['hello-native', 'hello-data']\npkgver = '1.0'\n[package.hello-native]\ninstall_files = ['usr/bin/hello-debscript']\n[package.hello-data]\ninstall_files = ['etc', 'usr/share']\nfiles = ['example.conf:/usr/share/hello-data/source.conf']\nlocal_files = ['note:/usr/share/hello-data/note']",
+        "pkgname = 'hello-source'\npackages = ['hello-native']\npackage.optional = ['hello-data']\npkgver = '1.0'\n[package.hello-native]\ninstall_files = ['usr/bin/hello-debscript']\n[package.hello-data]\ninstall_files = ['etc', 'usr/share']\nfiles = ['example.conf:/usr/share/hello-data/source.conf']\nlocal_files = ['note:/usr/share/hello-data/note']",
         false,
     );
     prepared
@@ -778,6 +778,8 @@ fn shared_source_installs_once_and_rejects_overlapping_assignments() {
         .pop();
     std::fs::write(directory.path().join("note"), "modified after preparation").unwrap();
     let generated = generate_makefile(&prepared, "trixie").unwrap();
+    assert_eq!(generated.source_name, "hello-source");
+    assert_eq!(generated.binaries, ["hello-native", "hello-data"]);
     let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
     assert_eq!(rules.matches("\tdh_auto_build ").count(), 1);
     assert_eq!(rules.matches("\tdh_auto_install ").count(), 1);

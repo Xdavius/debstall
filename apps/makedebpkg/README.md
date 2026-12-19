@@ -44,6 +44,7 @@ recipes when the optional Pacstall component is enabled).
 | `--print0`                                | Separate published package paths with NUL bytes.                                  |
 | `--lintian`                               | Check the built packages and fail on Lintian errors before publication.           |
 | `--package NAME`                          | Publish the selected binary and its built runtime dependencies. Repeat as needed. |
+| `--optional RECIPE:GROUP`                 | Add a named optional package group to the publication. Repeat as needed.          |
 | `--config FILE`                           | Read an explicit TOML configuration file.                                         |
 | `--cache-dir PATH`                        | Override the persistent cache directory.                                          |
 | `--cache-ttl-hours N`                     | Set metadata validity in hours (default 24, 0 always refreshes).                  |
@@ -58,7 +59,7 @@ checks, without building recipes or installing their build dependencies.
 Metadata modes inspect exactly one local recipe and do not execute its phases.
 The Git checksum modes operate on a local Git repository.
 
-`--output-dir` and `--print0` apply to builds. `--package` applies to builds and
+`--output-dir` and `--print0` apply to builds. `--package` and `--optional` apply to builds and
 planning. Other declared outputs are still built and checked. Target,
 configuration and cache options apply to builds, planning and chroot checks.
 Verified downloads can be reused after a metadata refresh.

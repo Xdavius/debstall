@@ -27,6 +27,10 @@ package_sources() {
 }
 "#;
     let recipe = Recipe::parse(Path::new("toolchain.pacscript"), source).unwrap();
+    assert_eq!(recipe.pkgname, "toolchain");
+    assert_eq!(recipe.primary_packages(), ["compiler", "sources"]);
+    assert!(recipe.optional_packages.is_empty());
+    assert!(recipe.optional_groups.is_empty());
     assert_eq!(
         recipe.package["compiler"].depends,
         [
@@ -110,7 +114,7 @@ fn external_connection_is_accepted_without_affecting_translation() {
             &format!("{base}external_connection={value}\n"),
         )
         .unwrap();
-        assert_eq!(recipe.pkgname.as_slice(), ["probe"]);
+        assert_eq!(recipe.binary_names(), ["probe"]);
     }
 }
 
@@ -174,7 +178,7 @@ package() {
         } else {
             "probe-generic"
         };
-        assert_eq!(recipe.pkgname.as_slice(), [name]);
+        assert_eq!(recipe.binary_names(), [name]);
         assert_eq!(
             recipe.package[name].pkgdesc.as_deref(),
             Some("Target description")
@@ -259,7 +263,7 @@ fn planning_mixed_recipes_orders_prerequisites_without_running_functions() {
     let jobs = plan.groups.values().next().unwrap();
     assert_eq!(
         jobs.iter()
-            .map(|j| j.recipe.pkgname.as_slice()[0].as_str())
+            .map(|j| j.recipe.pkgname.as_str())
             .collect::<Vec<_>>(),
         ["helper", "consumer"]
     );
