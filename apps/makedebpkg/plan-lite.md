@@ -128,6 +128,18 @@ le parcours standard.
 
 ### Évolutions selon les besoins
 
+- [ ] Résoudre les versions exactes des sources Debian via les index `Sources` et
+  Debian Snapshot, puis exploiter ces métadonnées dans la CI et le futur catalogue
+  Rust. Voir la [note de conception](plan-debian-source-versions.md).
+- [ ] Enrichir les entrées des dépôts APT tiers dans le futur catalogue avec les
+  versions et familles de paquets disponibles par variante et architecture,
+  éventuellement via un fichier annexe TOML généré par CI dans chaque dossier
+  de recette. Voir le [cas NVIDIA](plan-debian-source-versions.md#dépôts-apt-tiers--cas-nvidia).
+- [ ] Étudier le suivi de branche et le verrouillage de version par Debstall,
+  puis choisir un mécanisme après comparaison des paquets `.deb` de pinning,
+  des préférences APT gérées directement et d'`apt-mark hold`, en privilégiant
+  l'intégration native à Debian et la simplicité.
+  Voir la [gestion commune des versions](plan-debian-source-versions.md#gestion-commune-des-versions-par-debstall).
 - [ ] Ajouter `--analyse-source URL` pour générer un modèle de Debscript depuis
   une URL Git, une release (`…/releases/latest`, par exemple), une archive ou
   un fichier `.deb`, `.AppImage` ou `.dsc`. Déduire les champs fiables et laisser
