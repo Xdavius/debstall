@@ -94,6 +94,25 @@ Les types existants sont `dkms`, `repository`, `binary`, `appimage`, `deb` et
 - [ ] Étendre l'acquisition des archives aux sources à compiler.
 - [ ] Permettre de compiler une archive source avec les systèmes de construction
   existants (Makefile, CMake, Meson, Autoconf, Cargo).
+- [ ] Réutiliser un dossier `debian/` fourni par un dépôt Git, sans nécessiter
+  de `.dsc`. Après sélection du tag ou du commit, appliquer les adaptations
+  communes aux sources Debian (version, dépendances, sorties et correctifs)
+  en conservant les règles et scripts amont. Utiliser Lutris, qui combine
+  Meson, Python et un empaquetage Debian existant, comme cas de référence.
+- [ ] Étudier `buildsystem = "pybuild"` pour les projets Python classiques
+  utilisant `pyproject.toml` ou `setup.py`, en s'appuyant sur le paquet Debian
+  `dh-python` et les dépendances de construction appropriées.
+- [ ] Étendre les systèmes de construction pris en charge via debhelper,
+  notamment `qmake`, `qmake6`, `ant`, `perl_makemaker`, `perl_build` et
+  `ninja`. Prévoir un parcours générique pour les systèmes supplémentaires
+  fournis par des paquets Debian déclarés dans `makedepends`. Vérifier leur
+  disponibilité dans la cible après installation des dépendances de build,
+  en utilisant la même séquence de phases Debian.
+- [ ] Étudier `buildsystem = "custom"` pour les projets dont les systèmes de
+  construction ne sont pas pris en charge par debhelper. Prévoir des
+  commandes explicites pour les phases de configuration, compilation,
+  test et installation, avec un dossier de préparation du paquet défini.
+  Définir leur syntaxe et leur articulation avec les arguments `[overrides]`.
 - [x] Étendre `type` aux modes d’empaquetage suivants.
   - `binary` — distribuer un binaire ou une archive précompilée, comme Ventoy.
     `sourcedir = "auto"` sélectionne l'unique dossier englobant avant
@@ -123,6 +142,11 @@ Les types existants sont `dkms`, `repository`, `binary`, `appimage`, `deb` et
 
 ### Priorité 4 — Systemd et Debhelper
 
+- [ ] Prendre en charge l'intégration de `dh_python3` avec les systèmes de
+  construction existants. Lorsqu'une recette déclare `dh-sequence-python3`
+  dans `makedepends`, étudier l'ajout automatique de `${python3:Depends}`
+  au champ Depends généré. Valider la gestion du bytecode et des scripts
+  de maintenance avec une application Python construite via Meson.
 - [ ] Étendre `[systemd]` aux sources Debian reconstruites. Appliquer les options
   `enable` et `start` de `dh_installsystemd` en préservant les règles et scripts
   de maintenance amont. Définir la conduite à tenir en cas d’override existant.
