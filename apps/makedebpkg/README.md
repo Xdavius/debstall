@@ -24,8 +24,11 @@ makedebpkg --help
 makedebpkg --version
 ```
 
-The default mode builds the supplied local `.debscript` recipes (or `.pacscript`
-recipes when the optional Pacstall component is enabled).
+The default mode builds the supplied local `.debscript` recipes and recipe
+formats supported by installed translators.
+Git recipes can select a build system explicitly or install declared files
+directly when it is omitted. Special package types include `dkms`, `repository`,
+`binary`, `appimage`, `deb` and `meta`.
 
 | Option                                    | Purpose                                                                           |
 | ----------------------------------------- | --------------------------------------------------------------------------------- |
@@ -64,36 +67,36 @@ planning. Other declared outputs are still built and checked. Target,
 configuration and cache options apply to builds, planning and chroot checks.
 Verified downloads can be reused after a metadata refresh.
 
-## Optional Pacstall component
+## Recipe translators
 
-The default Cargo build supports Debscript only. Pacstall compatibility is a
-compile-time component, enabled explicitly by the `pacstall` Cargo feature:
+The core engine reads Debscript. Pacscript compatibility is provided by the
+separately installable package `makedebpkg-pacscript`, which provides
+`/usr/lib/makedebpkg/plugins/pacscript`.
 
 ```sh
-cargo build --locked --release --no-default-features
-cargo build --locked --release --no-default-features --features pacstall
-make CARGO_FEATURES=pacstall
+make
+make COMPONENT=pacscript
+make install
+make COMPONENT=pacscript install
 ```
 
-Without this feature, the Bash parser, PAC source acquisition and PAC build
-adapter are not compiled. Tree-sitter and its Bash grammar are optional
-dependencies and are absent from the core dependency graph. Requests for
-`.pacscript` files, including local prerequisites, fail before downloads or
-bootstrap with a diagnostic explaining how to enable the component.
-`--help` reports whether this executable includes Pacstall support.
+The core discovers translators by recipe extension in
+`/usr/lib/makedebpkg/plugins/`. Each executable is named after its extension.
+Set `MAKEDEBPKG_TRANSLATOR_DIR` to an explicit directory for development or
+a custom installation. The Makefile uses `PLUGIN_DIR` for the installed
+plugin directory and the engine’s compiled default. `--help` lists the available recipe formats. A missing translator
+produces a diagnostic before any downloads or chroot bootstrap.
 
-The dedicated [Rust engine build recipe](../../../recipes/packages/makedebpkg/makedebpkg.debscript)
-uses the Makefile with `CARGO_FEATURES=pacstall` for build, test and install.
-The Makefile installs the executable and the complete documentation. The three
-phases must select the same features; core-only packages can omit
-`CARGO_FEATURES=pacstall` from all three lists. The Debstall
-recipe packages the frontend separately. The engine recipe tracks the
-`makedebpkg-rs` development branch, with a package version generated from the
-resolved commit. Publish the local source changes before building from GitHub.
+The Pacscript plugin contains the Bash parser, PAC-specific metadata, source
+selection and generation of Debian packaging. The core retains build planning,
+source verification and the isolated Debian build session. The core executable
+has no dependency on Tree-sitter. See [the translator protocol](docs/TRANSLATORS.md)
+for third-party integrations.
 
-Run `make check` for the selected `CARGO_FEATURES`, or `make check-all` to test
-both the core and Pacstall configurations. Enabling the component also compiles
-the C-based Bash grammar; core builds do not compile that grammar.
+Run `make check` for the core and `make check-all` for the complete workspace.
+The separate build recipes track the `makedebpkg-rs` development branch. The
+Debstall frontend depends on the Pacscript plugin to support its existing
+catalog.
 
 ## Build recipes
 

@@ -43,7 +43,7 @@ pub fn shell(recipe: &Recipe) -> String {
         ("debscript_tag", recipe.tag.as_deref().unwrap_or("")),
         (
             "debscript_buildsystem",
-            recipe.buildsystem.as_deref().unwrap_or("auto"),
+            recipe.buildsystem.as_deref().unwrap_or(""),
         ),
         ("debscript_type", recipe.kind.as_deref().unwrap_or("")),
         (
@@ -155,7 +155,7 @@ pub fn candidate(path: &Path, recipe: &Recipe) -> String {
     let version = upstream
         .map(|version| recipe.generated_version(version))
         .unwrap_or_default();
-    let source = if recipe.from.as_deref() == Some("git") {
+    let source = if recipe.from.as_deref() == Some("git") || recipe.artifact_type() {
         base
     } else {
         &recipe.source

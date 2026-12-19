@@ -59,6 +59,25 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
     if arguments
         .first()
+        .is_some_and(|argument| argument == "--target-worker")
+    {
+        if arguments.len() != 4 {
+            return ExitCode::from(2);
+        }
+        return match crate::target_worker::worker(
+            &PathBuf::from(&arguments[1]),
+            &arguments[2].to_string_lossy(),
+            &arguments[3].to_string_lossy(),
+        ) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("makedebpkg: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if arguments
+        .first()
         .is_some_and(|argument| argument == "--session-worker")
     {
         if arguments.len() != 3 {
@@ -146,7 +165,7 @@ pub fn run(arguments: impl IntoIterator<Item = OsString>) -> ExitCode {
             eprintln!("makedebpkg: {error}");
             return ExitCode::FAILURE;
         }
-        return match crate::build::Plan::prepare(&paths, &config) {
+        return match crate::planner::Plan::prepare(&paths, &config) {
             Ok(plan) => {
                 if mode == Mode::Build {
                     return match crate::engine::run(&plan, &config, &output)
@@ -401,12 +420,13 @@ fn print_help() -> ExitCode {
             t!("cli.hash_usage")
         )
     );
+    let formats = crate::translator::available_formats();
     println!(
         "\n{}",
-        if cfg!(feature = "pacstall") {
-            t!("pacscript.enabled_help")
+        if formats.is_empty() {
+            t!("translator.none")
         } else {
-            t!("pacscript.disabled_help")
+            t!("translator.available", formats = formats.join(", "))
         }
     );
     ExitCode::SUCCESS

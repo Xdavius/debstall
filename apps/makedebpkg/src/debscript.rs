@@ -125,10 +125,16 @@ pub struct Systemd {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ArtifactSource {
+    pub source: String,
+    pub sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Recipe {
-    #[cfg(feature = "pacstall")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) pacscript: Option<crate::pacscript::Program>,
+    pub translation: Option<crate::translator::Translation>,
     pub pkgname: String,
     pub packages: Option<Vec<String>>,
     #[serde(default)]
@@ -136,6 +142,8 @@ pub struct Recipe {
     #[serde(default)]
     pub optional_groups: BTreeMap<String, Vec<String>>,
     pub source: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub source_variants: BTreeMap<String, ArtifactSource>,
     pub pkgver: Option<String>,
     pub epoch: Option<u64>,
     pub pkgrel: Option<String>,
@@ -151,6 +159,8 @@ pub struct Recipe {
     pub branch: Option<String>,
     pub tag: Option<String>,
     pub release: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filename: Option<String>,
     pub sha256: Option<String>,
     pub target: Option<String>,
     #[serde(default)]
@@ -214,10 +224,19 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    pub(crate) fn artifact_type(&self) -> bool {
+        matches!(
+            self.kind.as_deref(),
+            Some("binary" | "appimage" | "deb" | "meta")
+        )
+    }
+
     pub fn automatic_packages(&self) -> bool {
         self.packages.is_none()
-            && !matches!(self.from.as_deref(), Some("git" | "pacscript"))
+            && self.from.as_deref() != Some("git")
+            && !self.is_translated()
             && self.kind.as_deref() != Some("repository")
+            && !self.artifact_type()
     }
 
     pub fn primary_packages(&self) -> &[String] {
@@ -282,37 +301,40 @@ impl Recipe {
             .map_or_else(|| Ok(available.max(1)), |limit| limit.resolve(available))
     }
     pub(crate) fn for_target(&self, _suite: &str, _architecture: &str) -> Result<Self, String> {
-        #[cfg(feature = "pacstall")]
-        if self.pacscript.is_some() {
-            return crate::pacscript_context::resolve(self, _suite, _architecture);
+        if self.is_translated() {
+            return crate::translator::resolve(self, _suite, _architecture);
         }
-        Ok(self.clone())
+        let mut recipe = self.clone();
+        if let Some(variant) = recipe.source_variants.remove(_architecture) {
+            recipe.source = variant.source;
+            recipe.sha256 = variant.sha256;
+        }
+        recipe.source_variants.clear();
+        Ok(recipe)
     }
     pub(crate) fn binary_architecture<'a>(&self, _name: &str, fallback: &'a str) -> &'a str {
-        #[cfg(feature = "pacstall")]
-        if let Some(program) = &self.pacscript {
-            return program.architecture(_name);
+        if let Some(translation) = &self.translation {
+            if let Some(architectures) = translation.architectures.get(_name) {
+                return if architectures.iter().any(|arch| arch == "all") {
+                    "all"
+                } else {
+                    "any"
+                };
+            }
         }
         fallback
     }
 
     pub(crate) fn autodepends(&self, _name: &str) -> bool {
-        #[cfg(feature = "pacstall")]
-        if let Some(program) = &self.pacscript {
-            return program.autodepends(_name);
-        }
-        true
+        self.translation
+            .as_ref()
+            .and_then(|translation| translation.autodepends.get(_name))
+            .copied()
+            .unwrap_or(true)
     }
 
-    pub(crate) fn is_pacscript(&self) -> bool {
-        #[cfg(feature = "pacstall")]
-        {
-            self.pacscript.is_some()
-        }
-        #[cfg(not(feature = "pacstall"))]
-        {
-            false
-        }
+    pub(crate) fn is_translated(&self) -> bool {
+        self.translation.is_some()
     }
 
     /// Preserve a source epoch by default, or replace it when explicitly set.
@@ -332,9 +354,14 @@ impl Recipe {
     }
 
     pub fn generated_version(&self, upstream: &str) -> String {
-        let separator = if self.is_pacscript()
+        let separator = if self.kind.as_deref() == Some("deb") {
+            '+'
+        } else if self.is_translated()
             || self.from.as_deref() == Some("git")
-            || self.kind.as_deref() == Some("repository")
+            || matches!(
+                self.kind.as_deref(),
+                Some("repository" | "binary" | "appimage" | "meta")
+            )
         {
             '-'
         } else {
@@ -359,7 +386,9 @@ impl Recipe {
             })?;
         if let (Some(expected), Some(source)) = (
             recipe.sha256.as_deref(),
-            inputs.iter().find(|input| input.field == "source"),
+            inputs
+                .iter()
+                .find(|input| input.field == "source" && input.declared == recipe.source),
         ) {
             crate::sources::verify_file_sha256(&source.path, expected).map_err(|message| {
                 RecipeError {
@@ -367,6 +396,21 @@ impl Recipe {
                     message,
                 }
             })?;
+        }
+        for variant in recipe.source_variants.values() {
+            if let (Some(expected), Some(input)) = (
+                variant.sha256.as_deref(),
+                inputs
+                    .iter()
+                    .find(|input| input.field == "source" && input.declared == variant.source),
+            ) {
+                crate::sources::verify_file_sha256(&input.path, expected).map_err(|message| {
+                    RecipeError {
+                        path: path.into(),
+                        message,
+                    }
+                })?;
+            }
         }
         if let Some(repository) = &recipe.repository {
             for candidate in std::iter::once(repository.clone()).chain(
@@ -393,19 +437,16 @@ impl Recipe {
     }
 
     pub fn parse(path: &Path, text: &str) -> Result<Self, RecipeError> {
-        if path
+        if let Some(format) = path
             .extension()
-            .is_some_and(|extension| extension == "pacscript")
+            .and_then(|extension| extension.to_str())
+            .filter(|format| *format != "debscript")
         {
-            #[cfg(feature = "pacstall")]
-            return crate::pacscript::translate(path, text).map_err(|message| RecipeError {
-                path: path.into(),
-                message: t!("pacscript.translation", detail = message).into_owned(),
-            });
-            #[cfg(not(feature = "pacstall"))]
-            return Err(RecipeError {
-                path: path.into(),
-                message: t!("pacscript.disabled").into_owned(),
+            return crate::translator::translate(format, path, text).map_err(|message| {
+                RecipeError {
+                    path: path.into(),
+                    message,
+                }
             });
         }
         let error = |message: String| RecipeError {
@@ -445,6 +486,14 @@ impl Recipe {
             };
             table.insert(field.into(), optional);
         }
+        if table.get("type").and_then(toml::Value::as_str) == Some("meta") {
+            table
+                .entry("source")
+                .or_insert_with(|| toml::Value::String("meta".into()));
+            table
+                .entry("arch")
+                .or_insert_with(|| toml::Value::Array(vec![toml::Value::String("all".into())]));
+        }
         let recipe: Self =
             toml::Value::Table(table)
                 .try_into()
@@ -452,11 +501,10 @@ impl Recipe {
                     path: path.into(),
                     message: error.to_string(),
                 })?;
-        #[cfg(feature = "pacstall")]
-        if recipe.pacscript.is_some() {
+        if recipe.translation.is_some() {
             return Err(RecipeError {
                 path: path.into(),
-                message: "pacscript is an internal field".into(),
+                message: t!("translator.internal").into_owned(),
             });
         }
         recipe.validate().map_err(|message| RecipeError {
@@ -466,7 +514,7 @@ impl Recipe {
         Ok(recipe)
     }
 
-    pub(crate) fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         if let Some(limit) = &self.nproc_limit {
             limit.resolve(1)?;
         }
@@ -499,6 +547,27 @@ impl Recipe {
         {
             return Err(t!("recipe.package_required").into());
         }
+        if let Some(translation) = &self.translation {
+            if !crate::translator::valid_format(&translation.format)
+                || translation.format == "debscript"
+                || translation
+                    .architectures
+                    .iter()
+                    .any(|(name, architectures)| {
+                        !names.contains(name)
+                            || architectures
+                                .iter()
+                                .any(|architecture| !crate::config::valid_target(architecture))
+                    })
+                || translation
+                    .autodepends
+                    .keys()
+                    .any(|name| !names.contains(name))
+            {
+                return Err(t!("translator.protocol", format = &translation.format).into_owned());
+            }
+            crate::translated_sources::validate(translation)?;
+        }
         let mut seen = std::collections::BTreeSet::new();
         for name in names {
             if !package_name(name) || !seen.insert(name) {
@@ -522,13 +591,42 @@ impl Recipe {
         if self.source.is_empty() {
             return Err(t!("recipe.empty_source").into());
         }
-        let git = self.from.as_deref() == Some("git");
+        let artifact = self.artifact_type();
+        let git = self.from.as_deref() == Some("git") && !artifact;
+        let latest_artifact = crate::backends::artifact::latest_repository(self).is_some();
+        if self.filename.is_some() && !latest_artifact {
+            return Err(t!("artifact.filename").into_owned());
+        }
+        if !self.source_variants.is_empty() {
+            if !matches!(self.kind.as_deref(), Some("binary" | "appimage" | "deb")) {
+                return Err(t!("artifact.variant").into_owned());
+            }
+            for (architecture, variant) in &self.source_variants {
+                if matches!(architecture.as_str(), "any" | "all")
+                    || !crate::config::valid_target(architecture)
+                    || (!self.arch.is_empty()
+                        && !self
+                            .arch
+                            .iter()
+                            .any(|arch| arch == "any" || arch == architecture))
+                {
+                    return Err(t!("artifact.variant").into_owned());
+                }
+                let mut candidate = self.clone();
+                candidate.source_variants.clear();
+                candidate.source = variant.source.clone();
+                candidate.sha256 = variant.sha256.clone();
+                candidate.validate()?;
+            }
+        }
+        let direct_files =
+            git || matches!(self.kind.as_deref(), Some("binary" | "appimage" | "meta"));
         let has_extra_files = !self.coinstallable_files.is_empty()
             || self
                 .package
                 .values()
                 .any(|package| !package.coinstallable_files.is_empty());
-        if has_extra_files && (!git || self.is_pacscript()) {
+        if has_extra_files && (!git || self.is_translated()) {
             return Err(t!("multiarch.debscript_only").into_owned());
         }
         if has_extra_files
@@ -580,6 +678,8 @@ impl Recipe {
             }
         } else if self.kind.as_deref() == Some("repository") {
             crate::repository::validate(self)?;
+        } else if artifact {
+            crate::backends::artifact::validate(self)?;
         } else if self.source.ends_with(".dsc") {
             if self.source.starts_with("http://") {
                 return Err(t!("debian.https").into_owned());
@@ -593,7 +693,9 @@ impl Recipe {
         } else if !package_name(&self.source) || self.from.as_deref().is_none_or(str::is_empty) {
             return Err(t!("recipe.debian_source").into());
         }
-        if self.release.is_some() && (!git || self.branch.is_some() || self.tag.is_some()) {
+        if self.release.is_some()
+            && ((!git && !latest_artifact) || self.branch.is_some() || self.tag.is_some())
+        {
             return Err(t!("recipe.release_selector").into_owned());
         }
         if self.release.as_deref().is_some_and(|value| {
@@ -608,7 +710,9 @@ impl Recipe {
                 .as_deref()
                 .is_none_or(|value| value == "latest");
         match self.sha256.as_deref() {
-            Some("skip") if !floating_git => return Err(t!("recipe.sha_skip").into_owned()),
+            Some("skip") if !floating_git && !latest_artifact => {
+                return Err(t!("recipe.sha_skip").into_owned());
+            }
             Some("skip") => {}
             Some(value) if value.len() == 64 && value.bytes().all(|c| c.is_ascii_hexdigit()) => {}
             Some(_) => return Err(t!("recipe.sha_value").into_owned()),
@@ -634,7 +738,7 @@ impl Recipe {
             }
         }
         if let Some(kind) = &self.kind {
-            if !(kind == "dkms" && git || kind == "repository" && !git) {
+            if !(kind == "dkms" && git || (kind == "repository" || artifact) && !git) {
                 return Err(t!("recipe.dkms_type").into());
             }
         }
@@ -648,7 +752,31 @@ impl Recipe {
                 return Err(t!("recipe.buildsystem").into());
             }
         }
-        if self.systemd.is_some() && !git {
+        if git
+            && self.kind.is_none()
+            && self.buildsystem.is_none()
+            && [
+                &self.overrides.configure,
+                &self.overrides.build,
+                &self.overrides.test,
+                &self.overrides.install,
+            ]
+            .iter()
+            .any(|values| !values.is_empty())
+        {
+            return Err(t!("recipe.buildsystem_required").into_owned());
+        }
+        if git
+            && self.kind.is_none()
+            && self.buildsystem.is_none()
+            && self
+                .package
+                .values()
+                .any(|package| !package.install_files.is_empty())
+        {
+            return Err(t!("recipe.package_files").into_owned());
+        }
+        if self.systemd.is_some() && !direct_files {
             return Err(t!("recipe.systemd_git").into_owned());
         }
         for (field, values) in [
@@ -711,7 +839,7 @@ impl Recipe {
             }
         }
         if !self.folders.is_empty() {
-            if !git {
+            if !direct_files {
                 return Err(t!("recipe.package_files").into_owned());
             }
             if names.len() > 1 {
@@ -730,11 +858,11 @@ impl Recipe {
         ] {
             for value in values {
                 if field == "folders" {
-                    folder_mapping(field, value)?;
+                    folder_mapping(field, value, artifact)?;
                 } else if matches!(field, "files" | "local_files") {
                     mapping(field, value)?;
                 } else if matches!(field, "extramakedepends" | "extradepends") {
-                    let (path, _) = crate::build::dependency_reference(value)
+                    let (path, _) = crate::planner::dependency_reference(value)
                         .map_err(|message| format!("{field}: {message}"))?;
                     relative_path(field, path)?;
                 } else {
@@ -778,7 +906,7 @@ impl Recipe {
                 for value in values {
                     let field_name = format!("package.{name}.{field}");
                     if field == "folders" {
-                        folder_mapping(&field_name, value)?;
+                        folder_mapping(&field_name, value, artifact)?;
                     } else {
                         mapping(&field_name, value)?;
                     }
@@ -788,7 +916,7 @@ impl Recipe {
                 || !package.files.is_empty()
                 || !package.folders.is_empty()
                 || !package.local_files.is_empty())
-                && !git
+                && !direct_files
             {
                 return Err(t!("recipe.package_files").into_owned());
             }
@@ -939,13 +1067,14 @@ fn mapping(field: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn folder_mapping(field: &str, value: &str) -> Result<(), String> {
+fn folder_mapping(field: &str, value: &str, allow_root: bool) -> Result<(), String> {
     mapping(field, value)?;
     let (source, destination) = value.split_once(':').expect("validated mapping");
     let source = Path::new(source);
-    if !source
-        .components()
-        .any(|part| matches!(part, Component::Normal(_)))
+    if (!allow_root
+        && !source
+            .components()
+            .any(|part| matches!(part, Component::Normal(_))))
         || source.starts_with(".git")
     {
         return Err(t!("recipe.relative_path", field = field, value = value).into_owned());

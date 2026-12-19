@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use makedebpkg::{
-    build::Plan,
     config::Config,
+    planner::Plan,
     sources::{GitRemote, GitSource},
 };
 use std::{
@@ -97,9 +97,8 @@ clean:
     let ordinary = root.path().join("ordinary.debscript");
     fs::write(&ordinary, "pkgname='ordinary-probe'\npkgver='1'\nsource='https://example.invalid/probe.git'\nfrom='git'\nsha256='skip'\nbuildsystem='makefile'\narch=['amd64','i386']\n").unwrap();
     let paths = vec![path, ordinary];
-    #[cfg(feature = "pacstall")]
-    let paths = {
-        let mut paths = paths;
+    let mut paths = paths;
+    if makedebpkg::translator::executable("pacscript").is_some() {
         let pac = root.path().join("pac.pacscript");
         fs::write(
             &pac,
@@ -115,8 +114,7 @@ package() {
         )
         .unwrap();
         paths.push(pac);
-        paths
-    };
+    }
     let config = Config {
         suite: Some("trixie".into()),
         architectures: vec!["amd64".into(), "i386".into()],

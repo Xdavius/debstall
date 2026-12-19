@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use makedebpkg::{
-    build::Plan,
     config::Config,
     output::{Record, digest, publish},
+    planner::Plan,
 };
 use std::{
     fs,
@@ -68,9 +68,11 @@ fn incompatible_local_dependencies_fail_before_execution() {
 }
 
 #[test]
-#[cfg(feature = "pacstall")]
 fn extra_dependencies_select_the_format_by_extension_without_executing_pacscripts() {
-    use makedebpkg::build::{RecipeFormat, local_dependencies};
+    if makedebpkg::translator::executable("pacscript").is_none() {
+        return;
+    }
+    use makedebpkg::planner::{RecipeFormat, local_dependencies};
     let root = tempfile::tempdir().unwrap();
     let leaf = recipe(root.path(), "leaf", "");
     let imperative = root.path().join("helper.pacscript");
@@ -94,7 +96,7 @@ fn extra_dependencies_select_the_format_by_extension_without_executing_pacscript
     let parsed = &jobs.last().unwrap().recipe;
     assert_eq!(
         RecipeFormat::from_path(Path::new(&parsed.extramakedepends[0])).unwrap(),
-        RecipeFormat::Pacscript
+        RecipeFormat::Translated("pacscript".into())
     );
     assert_eq!(
         RecipeFormat::from_path(Path::new(&parsed.extramakedepends[1])).unwrap(),
@@ -136,7 +138,8 @@ fn extra_dependencies_reject_other_extensions_and_removed_fields() {
             let text = format!("{base}{field} = ['helper.{extension}']\n");
             assert_eq!(
                 Recipe::parse(Path::new("probe.debscript"), &text).is_ok(),
-                extension == "debscript" || cfg!(feature = "pacstall")
+                extension == "debscript"
+                    || makedebpkg::translator::executable("pacscript").is_some()
             );
         }
         for name in ["helper.sh", "helper.deb", "helper", "helper.debscript.bak"] {
@@ -271,7 +274,7 @@ fn signal_session_helper() {
 fn native_session_signal_helper() {
     let root =
         PathBuf::from(std::env::var_os("MAKEDEBPKG_SIGNAL_FIXTURE").expect("fixture directory"));
-    let environment = makedebpkg::build::Environment {
+    let environment = makedebpkg::planner::Environment {
         suite: "trixie".into(),
         architecture: "amd64".into(),
         backports: false,

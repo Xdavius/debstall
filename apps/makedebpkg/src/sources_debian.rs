@@ -225,7 +225,7 @@ fn safe_filename(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b".+~_-".contains(&c))
 }
 
-fn download(root: &Path, uri: &str, path: &str) -> Result<(), String> {
+pub(crate) fn download(root: &Path, uri: &str, path: &str) -> Result<(), String> {
     if !uri.starts_with("https://") {
         return Err(t!("debian.https").into_owned());
     }
@@ -299,13 +299,8 @@ pub fn acquire(
                 .arg("update"),
         )?;
         crate::engine::checked(
-            crate::engine::target(root, "/bin/sh")
-                .args([
-                    "-c",
-                    "cd \"$1\" && shift && exec apt-get \"$@\"",
-                    "source",
-                    directory,
-                ])
+            crate::engine::target(root, "/usr/bin/env")
+                .args(["--chdir", directory, "apt-get"])
                 .args(options)
                 .args([
                     "--download-only",

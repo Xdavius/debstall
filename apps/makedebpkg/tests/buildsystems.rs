@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use makedebpkg::{
-    build::Plan,
     config::Config,
+    planner::Plan,
     sources::{GitRemote, GitSource},
 };
 use std::{

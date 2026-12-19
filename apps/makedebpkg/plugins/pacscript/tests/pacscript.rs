@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#![cfg(feature = "pacstall")]
-use makedebpkg::{build::Plan, config::Config, debscript::Recipe};
+use makedebpkg::{config::Config, debscript::Recipe, planner::Plan};
 use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
 };
+
+fn core_binary() -> PathBuf {
+    std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("makedebpkg")
+}
 
 #[test]
 fn split_metadata_uses_static_overrides_and_own_version_relations() {
@@ -79,7 +88,7 @@ package() { :; }
     let recipe = Recipe::parse(Path::new("probe.pacscript"), source).unwrap();
     assert_eq!(recipe.target.as_deref(), Some("trixie"));
     assert_eq!(recipe.package["probe"].depends, ["libc6"]);
-    let program = makedebpkg::pacscript::parse(source).unwrap();
+    let program = makedebpkg_pacscript::pacscript::parse(source).unwrap();
     assert!(
         program
             .sources(Some("amd64"), Some("trixie"))
@@ -123,7 +132,7 @@ fn detailed_translation_errors_use_the_french_catalog() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("invalid.pacscript");
     fs::write(&path, "touch must-not-exist\n").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_makedebpkg"))
+    let output = Command::new(core_binary())
         .arg("--validate")
         .arg(path)
         .env("LC_ALL", "fr_FR.UTF-8")
@@ -201,7 +210,7 @@ package() {
 
 #[test]
 fn source_variants_follow_architecture_and_distribution_precedence() {
-    let program = makedebpkg::pacscript::parse("source=(base.tar)\nsha256sums=(SKIP)\nsource_amd64=(arch.tar)\nsha256sums_amd64=(SKIP)\nsource_debian=(debian.tar)\nsha256sums_debian=(SKIP)\nsource_trixie=(suite.tar)\nsha256sums_trixie=(SKIP)\nsource_debian_amd64=(debian-arch.tar)\nsha256sums_debian_amd64=(SKIP)\nsource_trixie_amd64=(suite-arch.tar)\nsha256sums_trixie_amd64=(SKIP)\n").unwrap();
+    let program = makedebpkg_pacscript::pacscript::parse("source=(base.tar)\nsha256sums=(SKIP)\nsource_amd64=(arch.tar)\nsha256sums_amd64=(SKIP)\nsource_debian=(debian.tar)\nsha256sums_debian=(SKIP)\nsource_trixie=(suite.tar)\nsha256sums_trixie=(SKIP)\nsource_debian_amd64=(debian-arch.tar)\nsha256sums_debian_amd64=(SKIP)\nsource_trixie_amd64=(suite-arch.tar)\nsha256sums_trixie_amd64=(SKIP)\n").unwrap();
     assert_eq!(
         program
             .sources(Some("amd64"), Some("trixie"))
@@ -401,7 +410,7 @@ package() {
     assert_eq!(plan.groups.len(), 1);
     let engine = std::env::var_os("MAKEDEBPKG_TEST_ENGINE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_makedebpkg").into());
+        .unwrap_or_else(core_binary);
     let packages = makedebpkg::engine::run_with_sources(
         &plan,
         &config,
@@ -551,4 +560,73 @@ fn checksum_scope_is_sha256_sha512_or_skip_only() {
     }
     let source = "pkgname=probe-git\npkgver=1\nsource=('repo::git+https://example.org/repo#branch=main')\nsha256sums=('SKIP')\npackage() { :; }\n";
     assert!(Recipe::parse(Path::new("probe.pacscript"), source).is_ok());
+}
+
+#[test]
+fn external_plugin_prepares_debian_packaging_from_private_snapshots() {
+    use makedebpkg::translator::{Operation, PROTOCOL_VERSION, Reply, Request, Response};
+    use std::process::Stdio;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("probe.pacscript");
+    let source = "pkgname=probe\npkgver=1\narch=(all)\nsource=(payload.txt)\nsha256sums=(SKIP)\npackage() { touch must-not-exist; }\n";
+    fs::write(&path, source).unwrap();
+    fs::write(root.path().join("payload.txt"), "payload").unwrap();
+
+    let invoke = |operation| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_makedebpkg-translate-pacscript"))
+            .current_dir(root.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        serde_json::to_writer(
+            child.stdin.take().unwrap(),
+            &Request {
+                version: PROTOCOL_VERSION,
+                operation,
+            },
+        )
+        .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let reply: Response = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(reply.version, PROTOCOL_VERSION);
+        reply.result
+    };
+
+    let Reply::Recipe(recipe) = invoke(Operation::Translate {
+        path: path.clone(),
+        text: source.into(),
+    }) else {
+        panic!("translation failed");
+    };
+    let Reply::Recipe(recipe) = invoke(Operation::Resolve {
+        recipe,
+        suite: "trixie".into(),
+        architecture: "amd64".into(),
+    }) else {
+        panic!("resolution failed");
+    };
+    let destination = root.path().join("prepared");
+    let inputs = makedebpkg::sources::snapshot_recipe(&path, &recipe, &destination).unwrap();
+    assert_eq!(inputs[0].field, "translator.source");
+    fs::remove_file(root.path().join("payload.txt")).unwrap();
+    let Reply::Packaging(packaging) = invoke(Operation::Prepare {
+        recipe,
+        destination: destination.clone(),
+        inputs,
+        suite: "trixie".into(),
+        architecture: "amd64".into(),
+        cache: root.path().join("cache"),
+        ttl_seconds: 3600,
+        refresh: false,
+    }) else {
+        panic!("preparation failed");
+    };
+    assert_eq!(packaging.binaries, ["probe"]);
+    assert_eq!(packaging.version, "1-makedebpkg1");
+    assert!(packaging.directory.join("rules").is_file());
+    assert!(packaging.directory.join("pacscript-build.bash").is_file());
+    assert!(!root.path().join("must-not-exist").exists());
 }

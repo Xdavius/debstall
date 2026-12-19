@@ -66,7 +66,8 @@ fn native_descriptor_collects_actual_outputs_including_optional_binaries() {
                 .arg(artifacts.join(format!("{name}_{}_all.deb", packaging.version))),
         );
     }
-    let found = makedebpkg::build::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
+    let found =
+        makedebpkg::backends::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
     assert_eq!(found.packages.len(), 2);
     assert!(found.packages.iter().any(|path| {
         path.file_name()
@@ -78,11 +79,11 @@ fn native_descriptor_collects_actual_outputs_including_optional_binaries() {
     packaging.discover_binaries = false;
     packaging.binaries = vec!["native-bin".into()];
     let explicit =
-        makedebpkg::build::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
+        makedebpkg::backends::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
     assert_eq!(explicit.packages.len(), 2);
     packaging.optional_binaries = vec!["native-foreign".into()];
     let selected =
-        makedebpkg::build::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
+        makedebpkg::backends::debian::collect(&artifacts, &packaging, "amd64", None).unwrap();
     assert_eq!(selected.packages.len(), 1);
     assert_eq!(selected.debug_packages.len(), 1);
 }
@@ -138,8 +139,8 @@ fn repository_payload_has_scoped_key_pin_100_and_discovery_metadata() {
 #[test]
 fn repository_type_in_extra_dependencies_selects_apt_configuration_and_shared_groups() {
     use makedebpkg::{
-        build::{Plan, local_dependencies},
         config::Config,
+        planner::{Plan, local_dependencies},
     };
     let root = tempfile::tempdir().unwrap();
     let repository = repository(root.path());
@@ -282,8 +283,8 @@ fn repository_and_debian_sources_install_only_declared_maintainer_scripts() {
 #[ignore = "requires native Debian, network and Linux namespace permissions"]
 fn native_cargo_dkms_debian_and_repository_share_a_session() {
     use makedebpkg::{
-        build::Plan,
         config::Config,
+        planner::Plan,
         sources::{GitRemote, GitSource},
     };
     use std::os::unix::fs::PermissionsExt;

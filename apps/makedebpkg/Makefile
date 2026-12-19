@@ -2,28 +2,51 @@
 CARGO ?= cargo
 INSTALL ?= install
 PREFIX ?= /usr
+PLUGIN_DIR ?= $(PREFIX)/lib/makedebpkg/plugins
+BUILD_ENV = MAKEDEBPKG_DEFAULT_PLUGIN_DIR="$(PLUGIN_DIR)"
 CARGO_TARGET_DIR ?= target
-CARGO_FEATURES ?=
-FEATURE_FLAGS = --no-default-features $(if $(strip $(CARGO_FEATURES)),--features "$(CARGO_FEATURES)")
+COMPONENT ?= core
 
-.PHONY: all build check check-all install install-docs
+ifeq ($(COMPONENT),pacscript)
+PACKAGE = makedebpkg-pacscript
+EXECUTABLE = makedebpkg-translate-pacscript
+INSTALL_PATH = $(PLUGIN_DIR)/pacscript
+else ifeq ($(COMPONENT),core)
+PACKAGE = makedebpkg
+EXECUTABLE = makedebpkg
+INSTALL_PATH = $(PREFIX)/bin/makedebpkg
+else
+$(error Unknown component $(COMPONENT))
+endif
+
+.PHONY: all build check check-all test-plugins install install-docs
 all: build
 
 build:
-	$(CARGO) build --locked --release $(FEATURE_FLAGS) --target-dir "$(CARGO_TARGET_DIR)"
+	$(BUILD_ENV) $(CARGO) build --locked --release -p $(PACKAGE) --target-dir "$(CARGO_TARGET_DIR)"
 
 check:
 	$(CARGO) fmt --all -- --check
-	$(CARGO) check --locked --all-targets $(FEATURE_FLAGS) --target-dir "$(CARGO_TARGET_DIR)"
-	$(CARGO) test --locked --all-targets $(FEATURE_FLAGS) --target-dir "$(CARGO_TARGET_DIR)"
+ifeq ($(COMPONENT),pacscript)
+	$(MAKE) test-plugins
+	$(BUILD_ENV) MAKEDEBPKG_TRANSLATOR_DIR="$(abspath $(CARGO_TARGET_DIR))/debug/plugins" $(CARGO) test --locked -p $(PACKAGE) --all-targets --target-dir "$(CARGO_TARGET_DIR)"
+else
+	$(BUILD_ENV) $(CARGO) test --locked -p $(PACKAGE) --all-targets --target-dir "$(CARGO_TARGET_DIR)"
+endif
 
-check-all:
-	$(MAKE) check CARGO_FEATURES=
-	$(MAKE) check CARGO_FEATURES=pacstall
+check-all: check test-plugins
+	$(BUILD_ENV) MAKEDEBPKG_TRANSLATOR_DIR="$(abspath $(CARGO_TARGET_DIR))/debug/plugins" $(CARGO) test --locked --workspace --all-targets --target-dir "$(CARGO_TARGET_DIR)"
+
+test-plugins:
+	$(BUILD_ENV) $(CARGO) build --locked --workspace --target-dir "$(CARGO_TARGET_DIR)"
+	mkdir -p "$(CARGO_TARGET_DIR)/debug/plugins"
+	ln -sfn ../makedebpkg-translate-pacscript "$(CARGO_TARGET_DIR)/debug/plugins/pacscript"
 
 install: build
-	$(INSTALL) -Dm755 "$(CARGO_TARGET_DIR)/release/makedebpkg" "$(DESTDIR)$(PREFIX)/bin/makedebpkg"
+	$(INSTALL) -Dm755 "$(CARGO_TARGET_DIR)/release/$(EXECUTABLE)" "$(DESTDIR)$(INSTALL_PATH)"
+ifeq ($(COMPONENT),core)
 	$(MAKE) install-docs
+endif
 
 install-docs:
 	$(INSTALL) -d "$(DESTDIR)$(PREFIX)/share/makedebpkg/docs"

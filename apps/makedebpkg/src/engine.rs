@@ -3,11 +3,11 @@
 //! One native bootstrap per group; recipes execute only in its target root.
 
 use crate::{
-    build::{DependencySelection, Plan},
     chroot::{Session, shell_quote},
     config::Config,
     output::Record,
     packaging::GeneratedPackaging,
+    planner::{DependencySelection, Plan},
 };
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
@@ -71,7 +71,7 @@ pub fn run_with_sources(
     config: &Config,
     output: &Path,
     executable: &Path,
-    source_for: impl Fn(&crate::build::Job) -> Result<crate::sources::GitSource, String>,
+    source_for: impl Fn(&crate::planner::Job) -> Result<crate::sources::GitSource, String>,
 ) -> Result<Vec<PathBuf>, String> {
     // Reject unsupported recipes across all groups before any download/bootstrap.
     for jobs in plan.groups.values() {
@@ -81,7 +81,9 @@ pub fn run_with_sources(
     }
     let cancellation = crate::process::Cancellation::new()?;
     let native_architecture = if plan.groups.values().flatten().any(|job| {
-        (job.recipe.from.as_deref() == Some("git") || job.recipe.is_pacscript())
+        (job.recipe.from.as_deref() == Some("git")
+            || job.recipe.is_translated()
+            || job.recipe.artifact_type())
             && job
                 .recipe
                 .binary_names()
@@ -116,6 +118,7 @@ pub fn run_with_sources(
         .ok_or_else(|| t!("config.cache_missing").into_owned())?;
     let cache = crate::cache::Cache::new(cache_root.clone());
     let policy = config.cache_policy()?;
+    let mut latest_releases = BTreeMap::new();
     let mut sessions = Vec::new();
     let mut outputs = Vec::new();
     for (group_index, (environment, jobs)) in plan.groups.iter().enumerate() {
@@ -147,14 +150,14 @@ pub fn run_with_sources(
             cancellation.check()?;
             eprintln!("{}", t!("engine.preparing", path = job.path.display()));
             let destination = inputs.join(index.to_string());
-            let recipe = job.recipe.clone();
+            let mut recipe = job.recipe.clone();
             let mut dependencies = Vec::new();
             for (paths, build) in [
                 (&job.recipe.extramakedepends, true),
                 (&job.recipe.extradepends, false),
             ] {
                 for name in paths {
-                    let (name, selector) = crate::build::dependency_reference(name)?;
+                    let (name, selector) = crate::planner::dependency_reference(name)?;
                     let path = job
                         .path
                         .parent()
@@ -178,15 +181,14 @@ pub fn run_with_sources(
                     dependencies.push(LocalDependency {
                         job: dependency_index,
                         build,
-                        selection: crate::build::resolve_dependency_selection(
+                        selection: crate::planner::resolve_dependency_selection(
                             &jobs[dependency_index].recipe,
                             selector,
                         )?,
                     });
                 }
             }
-            #[cfg(feature = "pacstall")]
-            let pacscript_prepared = if recipe.is_pacscript() {
+            let translated_prepared = if recipe.is_translated() {
                 if crate::debscript::Recipe::load(&job.path)
                     .map_err(|e| e.to_string())?
                     .for_target(&environment.suite, &environment.architecture)?
@@ -194,10 +196,11 @@ pub fn run_with_sources(
                 {
                     return Err(t!("engine.recipe_changed", path = job.path.display()).into_owned());
                 }
-                let (packaging, snapshots) = crate::build::pacscript::prepare(
-                    &job.path,
+                let snapshots = crate::sources::snapshot_recipe(&job.path, &recipe, &destination)?;
+                let packaging = crate::translator::prepare(
                     &recipe,
                     &destination,
+                    &snapshots,
                     &environment.suite,
                     &environment.architecture,
                     &cache,
@@ -207,16 +210,11 @@ pub fn run_with_sources(
             } else {
                 None
             };
-            #[cfg(not(feature = "pacstall"))]
-            let pacscript_prepared: Option<(
-                GeneratedPackaging,
-                Vec<crate::sources::InputRecord>,
-            )> = None;
             let (packaging, snapshots, cargo) = if let Some((packaging, snapshots)) =
-                pacscript_prepared
+                translated_prepared
             {
                 (Some(packaging), snapshots, false)
-            } else if job.recipe.from.as_deref() == Some("git") {
+            } else if job.recipe.from.as_deref() == Some("git") && !job.recipe.artifact_type() {
                 let source = source_for(job)?;
                 let mut prepared =
                     source.prepare_recipe(&job.path, &cache, &policy, &destination)?;
@@ -230,15 +228,56 @@ pub fn run_with_sources(
                     .contains("cargo build --release --frozen");
                 (Some(packaging), prepared.inputs, cargo)
             } else {
-                if crate::debscript::Recipe::load(&job.path).map_err(|e| e.to_string())?
+                if crate::debscript::Recipe::load(&job.path)
+                    .map_err(|e| e.to_string())?
+                    .for_target(&environment.suite, &environment.architecture)?
                     != job.recipe
                 {
                     return Err(t!("engine.recipe_changed", path = job.path.display()).into_owned());
                 }
                 let snapshots = crate::sources::snapshot_recipe(&job.path, &recipe, &destination)?;
+                if let Some(repository) = crate::backends::artifact::latest_repository(&recipe) {
+                    let release = match latest_releases.entry(repository.to_ascii_lowercase()) {
+                        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                        std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
+                            crate::releases::cached_latest_release(repository, &cache, &policy)?,
+                        ),
+                    };
+                    let architecture = if recipe.arch.iter().any(|arch| arch == "all") {
+                        "all"
+                    } else {
+                        &environment.architecture
+                    };
+                    let kind = recipe.kind.as_deref().expect("release artifact kind");
+                    let (asset, sha256) = release.artifact(
+                        repository,
+                        kind,
+                        architecture,
+                        recipe.filename.as_deref(),
+                        recipe.sha256.as_deref(),
+                    )?;
+                    if kind != "deb" && recipe.pkgver.is_none() {
+                        recipe.pkgver = Some(release.package_version()?);
+                    }
+                    recipe.source = asset.browser_download_url.clone();
+                    recipe.sha256 = Some(sha256);
+                    recipe.from = None;
+                    recipe.release = None;
+                    recipe.filename = None;
+                    if recipe.pkgver.is_some() {
+                        recipe.validate()?;
+                    }
+                }
                 let packaging = if recipe.kind.as_deref() == Some("repository") {
                     Some(crate::repository::prepare_with_inputs(
                         &job.path,
+                        &recipe,
+                        &environment.suite,
+                        &destination,
+                        &snapshots,
+                    )?)
+                } else if recipe.artifact_type() && recipe.pkgver.is_some() {
+                    Some(crate::backends::artifact::prepare(
                         &recipe,
                         &environment.suite,
                         &destination,
@@ -255,7 +294,7 @@ pub fn run_with_sources(
                 recipe,
                 inputs: snapshots,
                 cargo,
-                required_repositories: crate::build::repository_dependencies(
+                required_repositories: crate::planner::repository_dependencies(
                     &job.path,
                     &job.recipe,
                     true,
@@ -273,7 +312,7 @@ pub fn run_with_sources(
         // client can include activation in the same reviewed APT transaction.
         let mut runtime_repositories = std::collections::BTreeSet::new();
         for job in jobs {
-            runtime_repositories.extend(crate::build::repository_dependencies(
+            runtime_repositories.extend(crate::planner::repository_dependencies(
                 &job.path,
                 &job.recipe,
                 true,
@@ -463,9 +502,8 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
     let mut records = Vec::new();
     let mut runtime_dependencies = std::collections::BTreeMap::new();
     for (index, job) in work.jobs.iter().enumerate() {
-        #[cfg(feature = "pacstall")]
-        if let Some(program) = &job.recipe.pacscript {
-            crate::pacscript_context::check_kernel(root, program)?;
+        if let Some(translation) = &job.recipe.translation {
+            crate::translated_sources::check_kernel(root, translation)?;
         }
         let directory = format!("/build/{index}");
         let uid = (50000 + index).to_string();
@@ -494,7 +532,10 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             }
             if dependency.build {
                 build_names.extend(selected);
-            } else if job.recipe.from.as_deref() == Some("git") || job.recipe.is_pacscript() {
+            } else if job.recipe.from.as_deref() == Some("git")
+                || job.recipe.is_translated()
+                || job.recipe.artifact_type()
+            {
                 runtime_names.extend(selected);
             } else {
                 // Native sources retain upstream runtime relations and include explicitly selected binaries.
@@ -529,19 +570,50 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             &name,
         ]))?;
         checked(target(root, "/usr/bin/chown").args(["-R", &format!("{uid}:65534"), &directory]))?;
+        let bundle = root.join(directory.trim_start_matches('/'));
+        let source_policy = crate::cache::CachePolicy {
+            ttl: std::time::Duration::from_secs(work.cache_ttl_seconds),
+            force_refresh: work.refresh,
+        };
+        let mut build_recipe = job.recipe.clone();
+        let floating_deb =
+            build_recipe.kind.as_deref() == Some("deb") && build_recipe.pkgver.is_none();
         let mut prepared_packaging = None;
         let packaging = if let Some(packaging) = &job.packaging {
             packaging
+        } else if floating_deb {
+            let artifact = bundle.join("artifact.input");
+            crate::backends::artifact::acquire(
+                root,
+                &directory,
+                &build_recipe,
+                &job.inputs,
+                &artifact,
+                &source_policy,
+            )?;
+            build_recipe.pkgver = Some(crate::backends::artifact::resolve_deb_version(
+                root,
+                &artifact,
+                &build_recipe,
+                &work.architecture,
+            )?);
+            build_recipe.validate()?;
+            let packaging = crate::backends::artifact::prepare(
+                &build_recipe,
+                &work.suite,
+                &bundle,
+                &job.inputs,
+            )?;
+            fs::rename(&artifact, packaging.directory.join("artifact.input"))
+                .map_err(|error| error.to_string())?;
+            prepared_packaging.insert(packaging)
         } else {
             let descriptor = crate::sources_debian::acquire_cached(
                 root,
                 &directory,
                 &job.recipe,
                 &job.inputs,
-                &crate::cache::CachePolicy {
-                    ttl: std::time::Duration::from_secs(work.cache_ttl_seconds),
-                    force_refresh: work.refresh,
-                },
+                &source_policy,
             )?;
             checked(target(root, "/usr/bin/chown").args([
                 "-R",
@@ -555,13 +627,14 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                     .map_err(|e| e.to_string())?
                     .display()
             );
-            checked(&mut unprivileged(
-                root,
-                &uid,
-                &directory,
-                "cd \"$1\" && dpkg-source --require-strong-checksums -x \"$2\" source",
-                &[&descriptor],
-            ))?;
+            checked(
+                unprivileged(root, &uid, &directory, &directory, "dpkg-source").args([
+                    "--require-strong-checksums",
+                    "-x",
+                    &descriptor,
+                    "source",
+                ]),
+            )?;
             for input in job.inputs.iter().filter(|input| input.field == "patches") {
                 crate::sources::verify_file_sha256(
                     &root
@@ -570,13 +643,17 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                     &input.sha256,
                 )?;
                 let patch = format!("{directory}/{}", input.snapshot.display());
-                checked(&mut unprivileged(
-                    root,
-                    &uid,
-                    &directory,
-                    "cd \"$1/source\" && exec patch --strip=1 --batch --forward --fuzz=0 --input=\"$2\"",
-                    &[&patch],
-                ))?;
+                checked(
+                    unprivileged(
+                        root,
+                        &uid,
+                        &directory,
+                        &format!("{directory}/source"),
+                        "patch",
+                    )
+                    .args(["--strip=1", "--batch", "--forward", "--fuzz=0"])
+                    .arg(format!("--input={patch}")),
+                )?;
             }
             let packaging = crate::sources_debian::adapt(
                 root,
@@ -607,22 +684,27 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             "build-dep",
             &format!("{directory}/source"),
         ]))?;
+        if job.recipe.artifact_type() && job.recipe.kind.as_deref() != Some("meta") && !floating_deb
+        {
+            crate::backends::artifact::acquire(
+                root,
+                &directory,
+                &job.recipe,
+                &job.inputs,
+                &bundle.join("source/debian/artifact.input"),
+                &source_policy,
+            )?;
+        }
         // A separate PID namespace kills all remaining descendants when its
         // init exits, without touching another session using the same UID map.
-        #[cfg(feature = "pacstall")]
-        if job.recipe.pacscript.is_some() {
-            crate::pacscript_sources::acquire(
+        if let Some(translation) = &job.recipe.translation {
+            crate::translated_sources::acquire(
                 root,
                 &directory,
                 &uid,
-                &job.recipe,
+                translation,
                 &job.inputs,
-                &work.architecture,
-                &work.suite,
-                &crate::cache::CachePolicy {
-                    ttl: std::time::Duration::from_secs(work.cache_ttl_seconds),
-                    force_refresh: work.refresh,
-                },
+                &source_policy,
             )?;
         }
         if job.cargo {
@@ -641,13 +723,14 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                 "{directory}/source/{}/Cargo.toml",
                 job.recipe.sourcedir.as_deref().unwrap_or(".")
             );
-            let fetched = checked(&mut unprivileged(
-                root,
-                &uid,
-                &directory,
-                "exec cargo fetch --locked --manifest-path \"$2\"",
-                &[&manifest],
-            ));
+            let fetched = checked(
+                unprivileged(root, &uid, &directory, &directory, "cargo").args([
+                    "fetch",
+                    "--locked",
+                    "--manifest-path",
+                    &manifest,
+                ]),
+            );
             merge_tree(
                 &root
                     .join(directory.trim_start_matches('/'))
@@ -672,9 +755,10 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             root,
             &uid,
             &directory,
-            "cd \"$1/source\" && exec dpkg-buildpackage -b -us -uc \"-j$2\"",
-            &[&jobs.to_string()],
+            &format!("{directory}/source"),
+            "dpkg-buildpackage",
         );
+        build.args(["-b", "-us", "-uc", &format!("-j{jobs}")]);
         build.env("DEB_BUILD_OPTIONS", format!("parallel={jobs}"));
         build.env("CARGO_BUILD_JOBS", jobs.to_string());
         build.env(
@@ -683,16 +767,36 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                 .as_deref()
                 .unwrap_or(&work.architecture),
         );
-        let result = checked(&mut build);
-        result?;
-        if work.lintian {
-            checked(&mut unprivileged(
+        if matches!(
+            job.recipe.kind.as_deref(),
+            Some("binary" | "appimage" | "deb")
+        ) {
+            crate::backends::artifact::execute(
                 root,
                 &uid,
                 &directory,
-                "exec lintian --fail-on error \"$1/\"*.deb",
-                &[],
-            ))?;
+                &build_recipe,
+                packaging,
+                &work.architecture,
+            )?;
+        }
+        if job.recipe.kind.as_deref() != Some("deb") {
+            checked(&mut build)?;
+        }
+        if work.lintian {
+            let mut lintian = unprivileged(root, &uid, &directory, &directory, "lintian");
+            lintian.args(["--fail-on", "error"]);
+            for entry in fs::read_dir(&bundle).map_err(|error| error.to_string())? {
+                let entry = entry.map_err(|error| error.to_string())?;
+                if entry
+                    .path()
+                    .extension()
+                    .is_some_and(|extension| extension == "deb")
+                {
+                    lintian.arg(Path::new(&directory).join(entry.file_name()));
+                }
+            }
+            checked(&mut lintian)?;
         }
         let protected = root.join("output").join(format!("job-{index}"));
         fs::create_dir(&protected).map_err(|e| e.to_string())?;
@@ -710,8 +814,12 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                 )?;
             }
         }
-        let artifacts =
-            crate::build::debian::collect(&protected, packaging, &work.architecture, Some(root))?;
+        let artifacts = crate::backends::debian::collect(
+            &protected,
+            packaging,
+            &work.architecture,
+            Some(root),
+        )?;
         let mut local = BuiltJob::default();
         let optional_names = job.recipe.optional_names();
         for (debug, paths) in [
@@ -940,8 +1048,8 @@ pub(crate) fn unprivileged(
     root: &Path,
     uid: &str,
     directory: &str,
-    script: &str,
-    arguments: &[&str],
+    current_dir: &str,
+    program: &str,
 ) -> Command {
     let mut command = Command::new("unshare");
     command
@@ -949,8 +1057,7 @@ pub(crate) fn unprivileged(
         .arg("chroot")
         .args(["--userspec", &format!("{uid}:65534"), "--groups=65534"])
         .arg(root)
-        .args(["/bin/sh", "-c", script, "build", directory])
-        .args(arguments)
+        .args(["/usr/bin/env", "--chdir", current_dir, program])
         .env_clear()
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .env("HOME", directory)

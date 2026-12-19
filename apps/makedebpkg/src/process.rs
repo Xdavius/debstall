@@ -63,6 +63,30 @@ pub fn output(command: &mut Command) -> Result<Output, String> {
     )
 }
 
+pub(crate) fn output_with_input(command: &mut Command, input: &[u8]) -> Result<Output, String> {
+    use std::io::Write;
+    managed(
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+        |mut child, _| {
+            let mut stdin = child.stdin.take().expect("piped stdin");
+            std::thread::scope(|scope| {
+                let writer = scope.spawn(move || stdin.write_all(input));
+                let output = child.wait_with_output()?;
+                let written = writer
+                    .join()
+                    .map_err(|_| std::io::Error::other("plugin input writer failed"))?;
+                if output.status.success() {
+                    written?;
+                }
+                Ok(output)
+            })
+        },
+    )
+}
+
 pub fn paths(command: &mut Command) -> Result<Output, String> {
     managed(
         command

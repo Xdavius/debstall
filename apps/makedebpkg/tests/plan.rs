@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use makedebpkg::{
-    build::Plan,
     config::{Config, suite_from_os_release},
+    planner::Plan,
 };
 use std::path::PathBuf;
 

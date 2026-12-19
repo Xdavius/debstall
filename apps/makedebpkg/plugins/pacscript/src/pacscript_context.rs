@@ -146,9 +146,15 @@ fn variables(raw: &Variables, architecture: &str, suite: &str) -> Result<Variabl
 }
 
 pub(crate) fn resolve(recipe: &Recipe, suite: &str, architecture: &str) -> Result<Recipe, String> {
-    let Some(program) = &recipe.pacscript else {
-        return Ok(recipe.clone());
-    };
+    let program: Program = serde_json::from_value(
+        recipe
+            .translation
+            .as_ref()
+            .ok_or("Missing translation")?
+            .state
+            .clone(),
+    )
+    .map_err(|error| error.to_string())?;
     check_compatibility(&program.variables, suite)?;
     let resolved = Resolved {
         suite: suite.into(),
@@ -160,7 +166,7 @@ pub(crate) fn resolve(recipe: &Recipe, suite: &str, architecture: &str) -> Resul
             .map(|(name, raw)| Ok((name.clone(), variables(raw, architecture, suite)?)))
             .collect::<Result<_, String>>()?,
     };
-    let mut program = program.clone();
+    let mut program = program;
     program.resolved = Some(resolved);
     crate::pacscript::model(program)
 }
@@ -432,42 +438,6 @@ pub(crate) fn validate_kernel(raw: &Variables) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn check_kernel(root: &std::path::Path, program: &Program) -> Result<(), String> {
-    let Some(value) = crate::pacscript::scalar(program.globals(), "limit_kver") else {
-        return Ok(());
-    };
-    validate_kernel(program.globals())?;
-    let relation = crate::dependencies::Relation::parse("limit_kver", &format!("kernel{value}"))?;
-    let (operator, version) = relation.alternatives[0].constraint.as_ref().unwrap();
-    let kernel = crate::engine::target(root, "/usr/bin/uname")
-        .arg("-r")
-        .stdout(std::process::Stdio::piped())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !kernel.status.success() {
-        return Err(t!("pacscript.kernel_constraint").into_owned());
-    }
-    let kernel = String::from_utf8(kernel.stdout).map_err(|e| e.to_string())?;
-    let status = crate::engine::target(root, "/usr/bin/dpkg")
-        .args([
-            "--compare-versions",
-            kernel.trim(),
-            &operator.to_string(),
-            version,
-        ])
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err(t!(
-            "pacscript.kernel_incompatible",
-            kernel = kernel.trim(),
-            constraint = value
-        )
-        .into_owned());
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,7 +466,7 @@ second line')
         assert_eq!(recipe.package["probe"].coinstallable, Some(true));
         let destination = root.path().join("prepared");
         let cache = crate::cache::Cache::new(root.path().join("cache"));
-        crate::build::pacscript::prepare(
+        crate::pacscript_packaging::prepare(
             &path,
             &recipe,
             &destination,

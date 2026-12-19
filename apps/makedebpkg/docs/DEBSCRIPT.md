@@ -7,11 +7,11 @@ See [the samples](samples/README.md) for complete examples and source analysis c
 
 ## Required fields and source modes
 
-Every recipe declares `pkgname` and `source`. `pkgname` is the single name
+Every recipe declares `pkgname`; all types except `meta` also declare `source`. `pkgname` is the single name
 of the recipe and the generated source package. `packages` lists the main
 binary outputs when explicitly selected. `package.optional` lists additional
 binary outputs that can be selected individually. For generated Git, DKMS
-and repository packages, omitting `packages` makes `pkgname` the main output.
+and the direct packaging types, omitting `packages` makes `pkgname` the main output.
 For native Debian sources, including `.dsc` descriptors and named APT sources,
 omitting `packages` selects every actual binary `.deb` output except those
 listed in `package.optional`. The native source name comes from its packaging.
@@ -61,12 +61,97 @@ A repository configuration recipe declares `source = "repository"`,
 its package is architecture independent. See the [repository section](ENGINE.md#repository-recipes-and-metadata)
 for keys, preferences, exact suites and variants.
 
+## Prebuilt artifacts and metapackages
+
+The `binary`, `deb` and `appimage` types take an HTTPS URL or a file relative
+to the recipe as `source`. Specify `pkgver` and the supported Debian
+architectures. HTTPS artifacts require a SHA256 checksum of the file itself.
+Local files are snapshotted and any declared checksum is verified. For a
+different artifact on another supported architecture, use `source_variants`.
+
+```toml
+pkgname = "example-tool"
+type = "binary"
+pkgver = "1.2"
+arch = ["amd64", "arm64"]
+source = "https://example.org/tool-amd64.tar.gz"
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+files = ["tool:/usr/bin/example-tool"]
+
+[source_variants.arm64]
+source = "https://example.org/tool-arm64.tar.gz"
+sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+```
+
+- `binary` extracts archives using libarchive or stages an individual file.
+  Map archive contents with `files` and `folders`, including per-package
+  mappings. An individual binary without mappings is installed in
+  `/usr/bin/PKGNAME`. Archive mappings are relative to `sourcedir`, which
+  defaults to the extraction root. Set `sourcedir = "auto"` to select the
+  unique enclosing directory when the archive has exactly one top-level
+  directory and no other entries. Otherwise the extraction root is used.
+  For example, the mapping `files = ["bin/tool:/usr/bin/tool"]` works with
+  an archive containing `tool-1.2/bin/tool`, even when the version changes.
+- `appimage` extracts a type 2 AppImage inside the build environment and
+  installs its contents in `/opt/PKGNAME`, a launcher in `/usr/bin/PKGNAME`,
+  and available desktop entries, icons and AppStream metadata. The launcher
+  is compiled from Rust within the target; `rustc` is added automatically as a
+  build dependency. Declare the
+  runtime dependencies of bundled applications explicitly. Additional file
+  mappings can refer to the extracted AppImage tree.
+- `deb` verifies the upstream binary name, full package version (`pkgver`,
+  including any Debian revision and epoch), and architecture. The original
+  payload, maintainer scripts and control metadata are retained, with a new
+  package version and any extra declared relationships. `pkgdesc`, `maintainer`
+  and `url` can override their matching metadata if supplied. This type
+  produces one binary and does not apply payload or maintainer script mappings.
+- `meta` builds a dependency-only package using normal Debian relationships.
+  `source = "meta"` and `arch = ["all"]` are implicit if omitted.
+
+```toml
+pkgname = "desktop-tools"
+type = "meta"
+pkgver = "1"
+depends = ["git", "curl", "vim | nano"]
+```
+
+Direct artifact URLs and local files do not use `from` or `buildsystem`. Use the usual `depends`,
+`recommends`, `suggests`, and local recipe dependencies as applicable.
+
+For `binary`, `deb` and `appimage`, use the same GitHub selector as a Git
+recipe (`source` is the repository, `from = "git"`, `release = "latest"`).
+The engine selects a matching release asset by type and target architecture.
+A URL ending in `/releases/latest` is also accepted as a shorthand for this
+selector. An optional `filename` pattern containing `*` resolves ambiguity,
+for example `filename = "tool-*-linux-*.tar.gz"`.
+
+For a floating release, omit `sha256` or set it to `skip` to use the digest
+published by GitHub. A declared SHA256 is checked and must match the published
+digest when available. The downloaded files are always checked against a
+SHA256 value. The version comes from the release tag for binary and AppImage
+packages, or from the downloaded package's control metadata for `.deb` files.
+An explicit `pkgver` takes precedence (and is checked for an upstream `.deb`).
+Use `source_variants` with fixed artifact URLs. Release metadata respects the
+cache TTL and `--refresh`; all architectures in a single invocation use the
+same release. Validation and planning remain offline.
+
+```toml
+pkgname = "heroic-games-launcher"
+packages = ["heroic"]
+type = "deb"
+arch = ["amd64", "arm64"]
+source = "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher.git"
+from = "git"
+release = "latest"
+```
+
 ## Versions, descriptions and defaults
 
 `pkgrel` defaults to `1`. Git `pkgver` uses an explicit value, then a resolved
-version tag, or a generated Git version. Generated Git and repository packages
-use `UPSTREAM-makedebpkgREVISION`. Existing Debian sources retain their original
-version and append `+makedebpkgREVISION`.
+version tag, or a generated Git version. Generated Git, repository, binary,
+AppImage and metapackages use `UPSTREAM-makedebpkgREVISION`. Existing Debian
+sources and repackaged Debian binaries retain their original version and append
+`+makedebpkgREVISION`.
 
 `epoch` is an optional non-negative TOML integer, for example `epoch = 2`.
 It is a separate field from `pkgver`: `pkgver = "1.2"` with `epoch = 2`
@@ -110,6 +195,10 @@ repeat `--arch` for an explicit multiarchitecture build. Conflicting choices fai
 Backports are enabled only when requested. Host APT sources are not imported.
 
 ## Build systems and native tools
+
+When a Git recipe omits `buildsystem`, it installs its declared files and
+folders directly, without running a configure, build, test or native install
+phase. Set `buildsystem = "auto"` explicitly to detect a build system.
 
 Git recipes may set `buildsystem` to:
 
@@ -268,9 +357,11 @@ See [dependencies and output selection](#dependencies-and-output-selection).
 
 ## Extra files and local inputs
 
-`files` maps an existing file in the Git source tree to a path inside the binary.
-`folders` recursively maps a Git source directory and its contents, including
-subdirectories, hidden files and symbolic links, preserving permissions.
+`files` maps an existing file in the Git source tree or extracted prebuilt
+artifact to a path inside the binary. `folders` recursively maps a source
+directory and its contents, including subdirectories, hidden files and symbolic
+links, preserving permissions. For binary archives, these mappings are relative
+to the directory selected by `sourcedir`.
 `local_files` maps a file beside the recipe. For a single-output recipe they can
 be global. For split recipes put them in the appropriate package section:
 
@@ -301,7 +392,7 @@ architecture restriction lists in added relations remain unsupported.
 
 `extramakedepends` and `extradepends` name local prerequisite recipes relative to
 the current recipe. Extensions select the format. Debscript prerequisites build
-first in the same compatible chroot. Pacscript prerequisites use the same Rust session when the optional Pacstall component is enabled. Repository recipes use these same lists;
+first in the same compatible chroot. Pacscript prerequisites use the same Rust session when the Pacscript translator is installed. Repository recipes use these same lists;
 no separate repository-dependency variables exist.
 
 A bare recipe path in `extramakedepends` selects the main binaries and the
@@ -385,11 +476,11 @@ Use UTF-8 /bin/sh or /bin/bash scripts, optionally with `-e`, LF line endings an
 exactly one standalone `#DEBHELPER#` line so automatic maintenance fragments remain.
 Handle dpkg's arguments and error recovery and keep scripts idempotent.
 
-Pacscript translation belongs to the optional `pacstall` Cargo component.
+Pacscript translation is supplied by the separately installed `makedebpkg-pacscript` plugin.
 The translator maps Pacscript `pkgbase` (or its first original `pkgname`) to
 the recipe name, and the binary names including `gives` to `packages`.
 All translated binary outputs are main packages by default.
-With that feature enabled, shell functions remain in the internal model and
+With the plugin installed, shell functions remain in the translator state and
 execute in the common target chroot. Mixed formats and PAC prerequisites use
-that same session. Without it, PAC files and prerequisites are rejected before
-downloads. Declarative phase arguments remain independent of this component.
+that same session. Without the plugin, PAC files and prerequisites are rejected before
+downloads. Declarative phase arguments remain independent of this plugin.

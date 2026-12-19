@@ -24,9 +24,8 @@ reste une référence pour le comportement des clients et du moteur Bash.
 
 1. **Priorité aux `.debscript`.** Stabiliser d’abord le parcours déclaratif
    complet, de la lecture aux paquets vérifiés. Le traducteur pacscript vient
-   ensuite et réutilise ce même moteur. Le support Pacstall est un composant
-   optionnel à la compilation, désactivé par défaut et activé explicitement
-   dans sa recette de construction avec la feature Cargo `pacstall`.
+   ensuite et réutilise ce même moteur. Le support Pacstall est fourni par le plugin externe
+   distribué dans le paquet séparé `makedebpkg-pacscript`.
 2. **Versions des paquets.** Toute construction porte le marqueur
    `makedebpkg` : `VERSION_AMONT-makedebpkgREVISION` pour les paquets Git,
    DKMS, de dépôt et les pacscripts traduits ; `VERSION_DEBIAN+makedebpkgREVISION`
@@ -69,7 +68,7 @@ les commandes natives, gère les erreurs et publie les résultats.
   `rustix` et `signal-hook`. Les versions résolues sont dans `Cargo.lock`.
 - Édition Rust 2024, version minimale déclarée 1.85. `ignore` reste verrouillé
   à 0.4.23 pour éviter une incompatibilité constatée avec une version ultérieure.
-- Modules à noms explicites dans `src/`, adaptateurs natifs dans `src/build/`.
+- Modules à noms explicites dans `src/`, planification dans `src/planner.rs`, adaptateurs natifs dans `src/backends/`.
   `maintscripts.rs` gère les fichiers de maintenance, `metadata.rs` les interfaces
   de données, `sources_debian.rs` l’acquisition et l’adaptation des sources Debian.
 
@@ -251,8 +250,11 @@ Les signatures de tags ne sont pas vérifiées.
 - [x] **Git DKMS** : paquet `Architecture: all`, `dh-sequence-dkms`, dépendance
   DKMS, configuration et version du module, sources et fichiers déclarés.
   Aucun module compilé ou installé sur l’hôte ; une sortie par recette.
-- [x] **Auto** : détecter Makefile, Cargo, CMake, Meson ou Autoconf sans ambiguïté.
+- [x] **Auto** : sur `buildsystem = "auto"` explicite, détecter Makefile, Cargo,
+  CMake, Meson ou Autoconf sans ambiguïté.
   Les entrées Autoconf et leur Makefile généré constituent un seul système.
+- [x] **Git sans buildsystem** : installation directe des fichiers et dossiers
+  déclarés, sans phases automatiques de construction.
 - [x] **Sources Debian** : sources nommées via les index signés de leur suite,
   `.dsc` local ou HTTPS, SHA256 et taille de tous les composants avant extraction
   sans privilèges. Empreinte exigée pour un descripteur HTTPS direct.
@@ -261,6 +263,29 @@ Les signatures de tags ne sont pas vérifiées.
   binaire et contrôler toutes les sorties avant de filtrer celles à publier.
 - [x] **Dépôts** : fabriquer un paquet de configuration sans fonction Bash de
   recette, avec clé vérifiée, deb822, préférences et métadonnées de découverte.
+- [x] **Binary** : acquérir un fichier local ou HTTPS, vérifier son empreinte,
+  extraire les archives avec libarchive dans le chroot et utiliser les mappings
+  `files` et `folders`. `sourcedir = "auto"` sélectionne l'unique dossier
+  englobant avant d'appliquer les mappings. Les variantes de source et
+  d'empreinte sont sélectionnées par architecture.
+- [x] **AppImage** : extraire les images de type 2 sous l'utilisateur de build,
+  installer leur contenu, un lanceur Rust compilé dans la cible, et les
+  métadonnées de bureau disponibles.
+- [x] **Deb** : vérifier le nom, la version et l'architecture du `.deb` amont,
+  conserver son contenu, les scripts et les métadonnées, avec reconditionnement
+  par `dpkg-deb` et `fakeroot`, fusion des champs en Rust et ajout du suffixe `+makedebpkgREVISION`.
+  Les deux `.deb` officiels de Heroic 2.22.4 (amd64 et arm64) ont été vérifiés
+  et reconditionnés avec ces outils. Les scripts de maintenance, les sommes
+  MD5 et les relations de dépendance amont des deux paquets ont été conservés.
+  Le test de résolution live de Heroic couvre les deux architectures.
+- [x] **Releases GitHub des artefacts** : partager le sélecteur `release = "latest"`
+  des recettes Git avec `binary`, `deb` et `appimage`. Résoudre l'artefact par
+  type et architecture, avec motif `filename` facultatif, SHA256 et cache commun.
+  Lire la version Debian réelle des `.deb` et dériver les autres versions du tag.
+- [x] **Meta** : générer des paquets de dépendances `Architecture: all`.
+- [ ] Rejouer les quatre types d'empaquetage direct dans une session Debian 13
+  complète avec le moteur, après validation des règles générées et du
+  reconditionnement natif avec `dpkg-deb`.
 
 Les archives de paquet source ne sont pas produites. Les niveaux de compatibilité
 debhelper autres que 13 restent à définir.
@@ -471,6 +496,15 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
 
 ### État automatisé actuel
 
+- Le 19 décembre, **177 tests réussis, 20 ignorés, aucun échec** sur le
+  workspace avec Rust 1.95. Formatage et Clippy strict validés. Les tests
+  spécifiques aux artefacts ont aussi été exécutés avec les outils natifs,
+  dont le reconditionnement avec conservation des propriétaires non-root.
+  L'installation du moteur et du plugin dans un préfixe temporaire, la
+  découverte dans le répertoire privé et la validation d'un Pacscript sont
+  vérifiées. La matrice Rust 1.85 et les builds complets en chroot après les
+  refactorisations restent à rejouer.
+
 - Le 18 décembre, validation des alias d'architecture PAC et des empreintes
   SHA512 : 24 tests unitaires et 11 tests d'intégration PAC réussis, deux tests
   natifs ignorés, Clippy strict avec Pacstall et compilation sans Pacstall
@@ -487,7 +521,7 @@ et [priorités APT](https://manpages.debian.org/trixie/apt/apt_preferences.5.en.
   Couverture ajoutée : héritage global/par sortie, variantes PAC, refus de
   l’ancien champ, doublons et valeurs non prises en charge, paquets `all`,
   génération unique du champ et préservation des métadonnées Debian amont.
-- Matrice complète actuelle, Rust 1.95 : **125 tests réussis,
+- Matrice complète précédente, Rust 1.95 : **125 tests réussis,
   12 ignorés sans Pacstall ; 154 réussis, 14 ignorés avec Pacstall ; aucun échec**.
   Le suffixe commun `makedebpkg`, les références des sorties PAC, les versions
   des sources Debian et les métadonnées des candidats sont vérifiés.
@@ -698,24 +732,17 @@ Références du format : [Pacscript 101](https://wiki.rhinolinux.org/dev/pacstal
 Le wiki définit le format attendu ; la liste suivante décrit le contrat Debian
 retenu et ses exclusions. L’ancien moteur Bash n’est appelé
 ni pour les métadonnées ni pour les constructions. Les capacités ci-dessous
-sont disponibles uniquement dans une compilation avec le composant `pacstall`.
+sont disponibles via le plugin externe `makedebpkg-pacscript`.
 
-- [x] Séparer le composant Pacstall du noyau Debian : feature `pacstall`,
-  `default = []`, modules et champ interne PAC sous compilation conditionnelle.
-  Sans cette feature, aucun parseur Bash ni dépendance Tree-sitter n’est compilé.
-  Refuser les fichiers et prérequis PAC avant acquisition et afficher l’état
-  du composant dans l’aide. Aucun réglage à l’exécution ne peut l’activer.
-- [x] Déclarer explicitement la feature dans les trois phases Cargo de la
-  recette Rust dédiée `recipes/packages/makedebpkg/makedebpkg.debscript`.
-  La recette Debstall fournit le client Bash seul. La recette du moteur suit
-  la branche de développement, avec version générée depuis le commit résolu.
-  Publier le code local avant une construction depuis GitHub.
-  Matrice et preuves natives regroupées dans la section de validation.
-  Clippy strict dans les deux configurations. Le graphe du noyau ne contient
-  ni Tree-sitter ni son compilateur C ; `make check-all` vérifie les deux modes.
+- [x] Séparer la traduction Pacscript du moteur Debian dans un exécutable
+  installable séparément. Le moteur ne dépend plus de Tree-sitter.
+- [x] Définir un protocole JSON versionné pour les traducteurs externes, avec
+  découverte par extension dans `/usr/lib/makedebpkg/plugins/`, traduction des métadonnées, résolution de la cible
+  et préparation de la source et du packaging Debian.
+- [x] Distribuer le moteur et le traducteur Pacscript dans deux paquets Debian.
+
 - [x] Analyser la syntaxe Bash avec `tree-sitter` et `tree-sitter-bash`, intégrés
-  au binaire Rust. Leur compilation demande un compilateur C ; aucun interpréteur
-  Python ni lecteur shell externe n’est ajouté au moteur.
+  au binaire Rust du traducteur. Leur compilation demande un compilateur C.
 - [x] Lire littéraux, tableaux et interpolations de variables déjà connues sans
   exécuter la recette sur l’hôte. Refuser commandes et métadonnées dynamiques
   au niveau global. Conserver intégralement fonctions auxiliaires et heredocs.

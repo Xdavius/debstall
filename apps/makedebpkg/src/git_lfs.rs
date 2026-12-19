@@ -53,7 +53,7 @@ fn pointers(repository: &Path) -> Result<Vec<Pointer>, String> {
             .find_map(|line| line.strip_prefix("size "))
             .and_then(|size| size.parse::<u64>().ok());
         let (Some(oid), Some(size)) = (oid, size) else {
-            return Err(t!("pacscript.lfs_pointer").into_owned());
+            return Err(t!("translator.lfs_pointer").into_owned());
         };
         pointers.push(Pointer {
             path: relative.into(),
@@ -108,7 +108,7 @@ fn hydrate_objects(
     for pointer in pointers {
         let downloaded = object(repository, &pointer.oid);
         if !verified(&downloaded, pointer) || !verified(&repository.join(&pointer.path), pointer) {
-            return Err(t!("pacscript.lfs_integrity", path = pointer.path.display()).into_owned());
+            return Err(t!("translator.lfs_integrity", path = pointer.path.display()).into_owned());
         }
         let destination = cache.join(&pointer.oid);
         if destination.exists() {
@@ -125,7 +125,11 @@ pub(crate) fn hydrate(
     directory: &str,
     uid: &str,
 ) -> Result<(), String> {
-    for input in crate::pacscript_git::prepared_inputs(source)? {
+    let source_root = source
+        .join("src")
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    for input in crate::translator::prepared_git_inputs(source)? {
         let base = source.join("src").join(&input.directory);
         let repositories = std::iter::once((base.clone(), input.commit)).chain(
             input
@@ -134,6 +138,17 @@ pub(crate) fn hydrate(
                 .map(|module| (base.join(module.directory), module.commit)),
         );
         for (repository, commit) in repositories {
+            let repository = repository
+                .canonicalize()
+                .map_err(|error| error.to_string())?;
+            if !repository.starts_with(&source_root)
+                || !repository
+                    .join(".git")
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+            {
+                return Err(t!("translator.source_path").into_owned());
+            }
             let pointers = pointers(&repository)?;
             if pointers.is_empty() {
                 continue;
@@ -154,26 +169,38 @@ pub(crate) fn hydrate(
                     &format!("{uid}:65534"),
                     &target,
                 ]))?;
-                let fetch = if missing {
-                    format!(
-                        "git -c core.hooksPath=/dev/null -c lfs.url={} -c lfs.fetchinclude= -c lfs.fetchexclude= lfs fetch origin {}\n",
-                        crate::pacscript::quote(&endpoint),
-                        crate::pacscript::quote(&commit)
-                    )
-                } else {
-                    String::new()
+                let git = || {
+                    let mut command =
+                        crate::engine::unprivileged(root, uid, directory, &target, "git");
+                    command
+                        .env("GIT_CONFIG_NOSYSTEM", "1")
+                        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                        .env("GIT_TERMINAL_PROMPT", "0")
+                        .args(["-c", "core.hooksPath=/dev/null"]);
+                    command
                 };
-                let script = format!(
-                    "set -eu\ncd -- {}\nexport GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0\ngit -c core.hooksPath=/dev/null lfs install --local --skip-smudge --skip-repo\n{fetch}git -c core.hooksPath=/dev/null lfs checkout\n",
-                    crate::pacscript::quote(&target),
-                );
-                crate::engine::checked(&mut crate::engine::unprivileged(
-                    root,
-                    uid,
-                    directory,
-                    &script,
-                    &[],
-                ))
+                crate::engine::checked(git().args([
+                    "lfs",
+                    "install",
+                    "--local",
+                    "--skip-smudge",
+                    "--skip-repo",
+                ]))?;
+                if missing {
+                    crate::engine::checked(git().args([
+                        "-c",
+                        &format!("lfs.url={endpoint}"),
+                        "-c",
+                        "lfs.fetchinclude=",
+                        "-c",
+                        "lfs.fetchexclude=",
+                        "lfs",
+                        "fetch",
+                        "origin",
+                        &commit,
+                    ]))?;
+                }
+                crate::engine::checked(git().args(["lfs", "checkout"]))
             })?;
         }
     }
@@ -184,7 +211,7 @@ fn endpoint(repository: &Path) -> Result<String, String> {
     let config = repository.join(".lfsconfig");
     let args: Vec<std::ffi::OsString> = if config.exists() {
         if !fs::symlink_metadata(config).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
-            return Err(t!("pacscript.lfs_endpoint").into_owned());
+            return Err(t!("translator.lfs_endpoint").into_owned());
         }
         vec![
             "config".into(),
@@ -213,7 +240,7 @@ fn endpoint(repository: &Path) -> Result<String, String> {
                     .to_owned(),
             ),
             Some(1) => None,
-            _ => return Err(t!("pacscript.lfs_endpoint").into_owned()),
+            _ => return Err(t!("translator.lfs_endpoint").into_owned()),
         }
     };
     let url = match configured {
@@ -236,7 +263,7 @@ fn endpoint(repository: &Path) -> Result<String, String> {
         || url.len() <= 8
         || url.chars().any(|c| c.is_control() || c.is_whitespace())
     {
-        return Err(t!("pacscript.lfs_endpoint").into_owned());
+        return Err(t!("translator.lfs_endpoint").into_owned());
     }
     Ok(url)
 }

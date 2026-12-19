@@ -648,7 +648,10 @@ pub(crate) fn model(program: Program) -> Result<Recipe, String> {
     map.insert("backup".into(), serde_json::json!([]));
     // Validate the common model with the effective architecture of each output.
     let mut recipe: Recipe = serde_json::from_value(map.into()).map_err(|e| e.to_string())?;
-    recipe.pacscript = Some(program);
+    recipe.translation = Some(crate::pacscript_sources::translation(
+        &program,
+        &output_names,
+    )?);
     recipe.validate()?;
     Ok(recipe)
 }
@@ -657,16 +660,6 @@ pub(crate) fn model(program: Program) -> Result<Recipe, String> {
 pub struct SourceChecksums {
     pub sha256: Option<String>,
     pub sha512: Option<String>,
-}
-
-impl SourceChecksums {
-    pub(crate) fn pinned(&self) -> impl Iterator<Item = &str> {
-        self.sha256
-            .iter()
-            .chain(&self.sha512)
-            .map(String::as_str)
-            .filter(|sum| *sum != "SKIP")
-    }
 }
 
 pub(crate) fn source_entries(
@@ -895,7 +888,12 @@ mod tests {
         let source = "pkgname=demo\npkgver=1\nsource=()\nsha256sums=()\npackage() {\ncat <<'END' > \"$pkgdir/file\"\n} ${unknown} $(touch forbidden)\nEND\n}\n";
         let recipe = translate(Path::new("demo.pacscript"), source).unwrap();
         assert_eq!(recipe.binary_names(), ["demo"]);
-        assert!(recipe.pacscript.unwrap().functions["package"].contains("$(touch forbidden)"));
+        assert!(
+            serde_json::from_value::<Program>(recipe.translation.unwrap().state)
+                .unwrap()
+                .functions["package"]
+                .contains("$(touch forbidden)")
+        );
     }
     #[test]
     fn host_code_and_dynamic_metadata_are_rejected() {
@@ -919,34 +917,31 @@ mod tests {
 
     #[test]
     fn architecture_aliases_and_mixed_checksums_follow_the_target() {
-        use crate::{build::Plan, config::Config};
+        use crate::config::Config;
         use std::fs;
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("probe.pacscript");
         let sha256 = "a".repeat(64);
         let sha512 = "b".repeat(128);
         fs::write(&path, format!("pkgname=probe\npkgver=1\narch=(x86_64 amd64 aarch64 i686 armv7h)\nsource=(https://example.org/base.tar)\nsha256sums=({sha256})\nsource_x86_64=(https://example.org/amd64.tar)\nsha512sums_x86_64=({sha512})\nsource_aarch64=(https://example.org/arm64.tar)\nsha512sums_aarch64=(SKIP)\npackage() {{ :; }}\n")).unwrap();
-        let recipe = Recipe::load(&path).unwrap();
+        let recipe = translate(&path, &fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(recipe.arch, ["amd64", "arm64", "i386", "armhf"]);
         let config = Config {
             suite: Some("trixie".into()),
             architectures: vec!["amd64".into(), "arm64".into()],
             ..Config::default()
         };
-        let plan = Plan::prepare(std::slice::from_ref(&path), &config).unwrap();
-        for (environment, jobs) in &plan.groups {
-            let sources = jobs[0]
-                .recipe
-                .pacscript
-                .as_ref()
-                .unwrap()
-                .sources(Some(&environment.architecture), Some("trixie"))
-                .unwrap();
+        for architecture in &config.architectures {
+            let recipe =
+                crate::pacscript_context::resolve(&recipe, "trixie", architecture).unwrap();
+            let program: Program =
+                serde_json::from_value(recipe.translation.unwrap().state).unwrap();
+            let sources = program.sources(Some(architecture), Some("trixie")).unwrap();
             assert_eq!(sources.len(), 2);
             assert_eq!(sources[0].1.sha256.as_deref(), Some(sha256.as_str()));
             assert_eq!(sources[0].1.sha512.as_deref(), Some("SKIP"));
             assert_eq!(sources[1].1.sha256.as_deref(), Some("SKIP"));
-            if environment.architecture == "amd64" {
+            if architecture == "amd64" {
                 assert_eq!(sources[1].0, "https://example.org/amd64.tar");
                 assert_eq!(sources[1].1.sha512.as_deref(), Some(sha512.as_str()));
             } else {
@@ -962,7 +957,7 @@ mod tests {
             let invalid = format!(
                 "pkgname=probe\npkgver=1\nsource=(https://example.org/base.tar)\n{sums}\npackage() {{ :; }}\n"
             );
-            assert!(Recipe::parse(&path, &invalid).is_err());
+            assert!(translate(&path, &invalid).is_err());
         }
     }
 }

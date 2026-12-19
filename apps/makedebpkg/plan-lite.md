@@ -10,9 +10,12 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT
 
 - **Rust et Debian natif.** Rust 2024, compatible 1.85 au minimum. Réutiliser APT,
   dpkg, debhelper, mmdebstrap et les outils natifs. Limiter les dépendances du
-  moteur et des paquets. Le backend reste indépendant de Python.
+  moteur et des paquets. Les traitements internes sont en Rust, y compris
+  les artefacts et le filtre multiarchitecture. Les scripts de recette restent
+  exécutés dans leur environnement isolé.
 - **Debscript en priorité.** Garder un modèle déclaratif commun. Le traducteur
-  Pacscript cible Debian et reste une feature Cargo optionnelle `pacstall`.
+  Pacscript cible Debian via le plugin externe `makedebpkg-pacscript`. Le moteur découvre les traducteurs par extension dans
+  `/usr/lib/makedebpkg/plugins/` et utilise un protocole JSON versionné.
   Lire les métadonnées statiquement, exécuter les phases uniquement dans le chroot.
 - **Versions cohérentes.** Produire `VERSION-makedebpkgREVISION` ou
   `VERSION_DEBIAN+makedebpkgREVISION` pour une source Debian reconstruite.
@@ -38,6 +41,13 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT
 
 ### Priorité 1 — Stabilisation
 
+- [x] Distribuer la traduction Pacscript dans un plugin séparé, installé dans
+  `/usr/lib/makedebpkg/plugins/`, avec découverte par extension et protocole
+  JSON versionné ouvert aux traducteurs externes.
+- [x] Remplacer les traitements internes Bash/Perl des artefacts par Rust.
+  Les commandes Debian restent natives, les lanceurs AppImage et le filtre
+  multiarchitecture sont compilés en Rust dans la cible.
+
 - [x] Simplifier les sorties Debscript : `pkgname` identifie la recette,
   `packages` sélectionne les binaires principaux et `package.optional` les
   binaires facultatifs. Sans `packages`, utiliser `pkgname` pour les recettes
@@ -59,9 +69,11 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT
   une référence `extramakedepends` sans suffixe. Les sélecteurs explicites
   gardent leur sélection exacte et les références `extradepends` sélectionnent
   les sorties principales par défaut.
-- [ ] Rejouer la matrice complète avec Rust 1.85, avec et sans Pacstall.
-- [ ] Vérifier la construction et l’installation autonomes de makedebpkg depuis
-  sa branche Git, son Makefile et ses points d’entrée locaux.
+- [ ] Rejouer la matrice complète avec Rust 1.85, avec et sans le plugin
+  Pacscript installé. La matrice sous Rust 1.95 est validée.
+- [ ] Construire les paquets Debian de makedebpkg et du plugin Pacscript depuis
+  leur branche Git publiée. Les installations locales via le Makefile et la
+  découverte des plugins dans un préfixe temporaire sont validées.
 - [ ] Rejouer les petits builds natifs sur Debian 13 après les changements de
   versions, de normalisation des architectures et d’empreintes PAC. Contrôler les
   archives, la coinstallation, les dépendances, les échecs et les interruptions.
@@ -73,34 +85,41 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT
 
 ### Priorité 2 — Étendre les sources et les types de paquets
 
-Les types existants sont `dkms` et `repository`. Une recette sans `type` utilise
-le parcours standard.
+Les types existants sont `dkms`, `repository`, `binary`, `appimage`, `deb` et
+`meta`. Une recette sans `type` utilise le parcours standard.
 
-- [ ] Accepter les archives sources et binaires HTTPS (TAR, ZIP, etc.) ainsi que
-  les fichiers locaux. Réutiliser l’acquisition et l’extraction vérifiées du
-  moteur commun. Prévoir les URL et empreintes adaptées à chaque architecture.
+- [x] Accepter les archives binaires HTTPS (TAR, ZIP, etc.) et les fichiers
+  locaux, avec acquisition et extraction vérifiées. Prévoir les URL et
+  empreintes adaptées à chaque architecture (`source_variants`).
+- [ ] Étendre l'acquisition des archives aux sources à compiler.
 - [ ] Permettre de compiler une archive source avec les systèmes de construction
   existants (Makefile, CMake, Meson, Autoconf, Cargo).
-- [ ] Étendre `type` aux modes d’empaquetage suivants.
+- [x] Étendre `type` aux modes d’empaquetage suivants.
   - `binary` — distribuer un binaire ou une archive précompilée, comme Ventoy.
+    `sourcedir = "auto"` sélectionne l'unique dossier englobant avant
+    d'appliquer `files` et `folders`.
   - `appimage` — extraire une AppImage et installer l’application, son lanceur,
     ses icônes et ses fichiers desktop/AppStream, comme GOverlay.
   - `deb` — reconditionner un `.deb` amont en conservant les métadonnées et
     scripts de maintenance nécessaires, avec version et architecture vérifiées
-    (RustDesk, par exemple).
+    ([Heroic](../../../recipes/packages/heroic-games-launcher/heroic-games-launcher.debscript), en amd64 et
+    arm64, comme cas de référence). Suivre les releases GitHub `latest` avec
+    sélection par architecture, empreinte SHA256 publiée et version lue du `.deb`.
   - `meta` — empaqueter un ensemble de dépendances, selon les besoins réels.
-- [ ] Ajouter `buildsystem = "none"` pour installer directement les fichiers
-  déclarés (scripts, polices, thèmes, firmwares). Utiliser `files` et `local_files`
-  et les étendre aux sources acquises par archive si nécessaire.
+- [x] Partager `from = "git"` et `release = "latest"` entre les sources Git
+  et les types `binary`, `deb`, `appimage`. Sélectionner les artefacts de
+  release GitHub par type et architecture, avec motif `filename` facultatif.
+- [x] En l’absence de `buildsystem` sur une recette Git, installer directement
+  les fichiers déclarés (scripts, polices, thèmes, firmwares). Utiliser `files`,
+  `folders` et `local_files`. Conserver `auto` comme choix explicite.
 
 ### Priorité 3 — Détection automatique
 
 - [ ] Ajouter `type = "auto"` et définir les règles de détection des modes
   particuliers, notamment DKMS via `dkms.conf`. Un type explicite est prioritaire.
   Préciser le comportement si la détection est ambiguë et si `type` est absent.
-- [ ] Garder `buildsystem = "auto"` comme défaut lorsque le champ est absent.
-  Étendre la détection existante aux sources extraites, avec un choix explicite
-  en cas d’ambiguïté. Réserver `none` à l’empaquetage direct de fichiers.
+- [ ] Étendre la détection explicite `buildsystem = "auto"` aux archives sources
+  extraites, avec un choix explicite en cas d’ambiguïté.
 
 ### Priorité 4 — Systemd et Debhelper
 

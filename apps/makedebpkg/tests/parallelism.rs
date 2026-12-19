@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use makedebpkg::{
-    build::Plan,
     config::Config,
+    planner::Plan,
     sources::{GitRemote, GitSource},
 };
 use std::{
@@ -73,8 +73,7 @@ fn native_builds_apply_each_recipe_limit_and_pac_ncpu_matches_nproc() {
         fs::write(&path, format!("pkgname='{name}'\npkgver='1'\nsource='https://example.invalid/parallelism.git'\nfrom='git'\nsha256='skip'\nbuildsystem='makefile'\narch=['all']\n{limit}")).unwrap();
         paths.push(path);
     }
-    #[cfg(feature = "pacstall")]
-    {
+    if makedebpkg::translator::executable("pacscript").is_some() {
         let path = root.path().join("tasks-pac.pacscript");
         fs::write(&path, "pkgname=tasks-pac\npkgver=1\narch=(all)\nbuild() { test \"$NCPU\" = \"$(nproc)\"; printf '%s\\n' \"$DEB_BUILD_OPTIONS\" \"$CARGO_BUILD_JOBS\" \"$NCPU\" > tasks; }\npackage() { install -Dm644 tasks \"$pkgdir/usr/share/parallelism-probe/tasks\"; }\n").unwrap();
         paths.push(path);

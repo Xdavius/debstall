@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use makedebpkg::{build::Environment, chroot::Session};
+use makedebpkg::{chroot::Session, planner::Environment};
 
 fn environment(backports: bool) -> Environment {
     Environment {

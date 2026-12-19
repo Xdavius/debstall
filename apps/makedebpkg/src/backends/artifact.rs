@@ -1,0 +1,711 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Direct packaging of prebuilt artifacts and dependency-only packages.
+
+use crate::{
+    debscript::Recipe,
+    packaging::GeneratedPackaging,
+    sources::{InputRecord, PreparedGit, PreparedRecipe},
+};
+use rust_i18n::t;
+use std::{
+    fs,
+    path::{Component, Path},
+};
+
+pub(crate) fn filename(source: &str) -> Result<&str, String> {
+    let name = source
+        .split('?')
+        .next()
+        .unwrap_or(source)
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    if source.chars().any(|c| c.is_control() || c.is_whitespace())
+        || name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(t!("artifact.source").into_owned());
+    }
+    Ok(name)
+}
+
+pub(crate) fn archive(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        ".tar", ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".txz", ".zip",
+        ".7z",
+    ]
+    .iter()
+    .any(|ext| name.ends_with(ext))
+}
+
+pub(crate) fn latest_repository(recipe: &Recipe) -> Option<&str> {
+    if !matches!(recipe.kind.as_deref(), Some("deb" | "appimage" | "binary"))
+        || !matches!(recipe.from.as_deref(), None | Some("git"))
+        || !matches!(recipe.release.as_deref(), None | Some("latest"))
+    {
+        return None;
+    }
+    if let Some(repository) = crate::releases::latest_repository(&recipe.source) {
+        Some(repository)
+    } else if recipe.release.as_deref() == Some("latest") {
+        crate::releases::github_repository(&recipe.source)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn validate(recipe: &Recipe) -> Result<(), String> {
+    let kind = recipe.kind.as_deref().unwrap();
+    let latest = latest_repository(recipe).is_some();
+    if latest
+        && (!recipe.source_variants.is_empty()
+            || (kind == "deb" && recipe.pkgver.is_none() && recipe.epoch.is_some()))
+    {
+        return Err(t!("artifact.latest_fields").into_owned());
+    }
+    if !latest && (recipe.from.is_some() || recipe.pkgver.is_none()) {
+        return Err(t!("artifact.metadata").into_owned());
+    }
+    if let Some(name) = &recipe.filename {
+        if name.is_empty()
+            || name
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        {
+            return Err(t!("artifact.filename").into_owned());
+        }
+    }
+    if !recipe.patches.is_empty()
+        || recipe
+            .package
+            .values()
+            .any(|p| p.sourcedir.is_some() || !p.install_files.is_empty())
+    {
+        return Err(t!("artifact.fields").into_owned());
+    }
+    if recipe.sourcedir.is_some() && kind != "binary" {
+        return Err(t!("artifact.sourcedir").into_owned());
+    }
+    if kind == "meta" {
+        if recipe.source != "meta"
+            || !recipe.arch.iter().all(|arch| arch == "all")
+            || !recipe.files.is_empty()
+            || !recipe.folders.is_empty()
+            || recipe
+                .package
+                .values()
+                .any(|p| !p.files.is_empty() || !p.folders.is_empty())
+        {
+            return Err(t!("artifact.meta").into_owned());
+        }
+        return Ok(());
+    }
+    let name = filename(&recipe.source)?;
+    if recipe.sourcedir.is_some() && !latest && !archive(name) {
+        return Err(t!("artifact.sourcedir").into_owned());
+    }
+    if recipe.source.starts_with("https://") {
+        if !latest && recipe.sha256.is_none() {
+            return Err(t!("artifact.checksum").into_owned());
+        }
+    } else if recipe.source.contains("://")
+        || Path::new(&recipe.source)
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(t!("artifact.source").into_owned());
+    }
+    if matches!(kind, "deb" | "appimage") && recipe.binary_names().len() != 1 {
+        return Err(t!("backend.single").into_owned());
+    }
+    if !latest
+        && (kind == "deb" && !name.to_ascii_lowercase().ends_with(".deb")
+            || kind == "appimage" && !name.to_ascii_lowercase().ends_with(".appimage"))
+    {
+        return Err(t!("artifact.source").into_owned());
+    }
+    if kind == "deb"
+        && (!recipe.files.is_empty()
+            || !recipe.folders.is_empty()
+            || !recipe.local_files.is_empty()
+            || !recipe.backup.is_empty()
+            || recipe.scripts.entries().iter().any(|(_, v)| v.is_some())
+            || !recipe.package.is_empty()
+            || recipe.coinstallable.is_some()
+            || recipe.systemd.is_some())
+    {
+        return Err(t!("artifact.deb_fields").into_owned());
+    }
+    if kind == "appimage" && recipe.arch.iter().any(|arch| arch == "all") {
+        return Err(t!("artifact.metadata").into_owned());
+    }
+    if kind == "binary"
+        && (archive(name) || recipe.binary_names().len() > 1)
+        && recipe.files.is_empty()
+        && recipe.folders.is_empty()
+        && recipe
+            .package
+            .values()
+            .all(|p| p.files.is_empty() && p.folders.is_empty())
+    {
+        return Err(t!("artifact.mapping").into_owned());
+    }
+    Ok(())
+}
+
+pub(crate) fn prepare(
+    recipe: &Recipe,
+    suite: &str,
+    destination: &Path,
+    inputs: &[InputRecord],
+) -> Result<GeneratedPackaging, String> {
+    let directory = destination.join("source");
+    fs::create_dir(&directory).map_err(|e| e.to_string())?;
+    let prepared = PreparedRecipe {
+        root: destination.to_path_buf(),
+        recipe: recipe.clone(),
+        source: PreparedGit {
+            directory,
+            commit: String::new(),
+            reference: String::new(),
+            refreshed: false,
+        },
+        inputs: inputs.to_vec(),
+    };
+    crate::packaging::generate(&prepared, suite)
+}
+
+/// Acquire a pinned input without extracting any untrusted archive as root.
+pub(crate) fn acquire(
+    root: &Path,
+    directory: &str,
+    recipe: &Recipe,
+    inputs: &[InputRecord],
+    dest: &Path,
+    policy: &crate::cache::CachePolicy,
+) -> Result<(), String> {
+    let bundle = root.join(directory.trim_start_matches('/'));
+    if recipe.source.starts_with("https://") {
+        let expected = recipe
+            .sha256
+            .as_deref()
+            .expect("validated checksum")
+            .to_ascii_lowercase();
+        let cache = root
+            .join("sources-cache")
+            .join(format!("artifact-{expected}"));
+        fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+        let cached = cache.join("source");
+        if policy.force_refresh
+            || !cached.is_file()
+            || crate::sources::verify_file_sha256(&cached, &expected).is_err()
+        {
+            let temporary = tempfile::NamedTempFile::new_in(&cache).map_err(|e| e.to_string())?;
+            let target = format!(
+                "/{}",
+                temporary
+                    .path()
+                    .strip_prefix(root)
+                    .map_err(|e| e.to_string())?
+                    .display()
+            );
+            crate::sources_debian::download(root, &recipe.source, &target)?;
+            crate::sources::verify_file_sha256(temporary.path(), &expected)?;
+            temporary.persist(&cached).map_err(|e| e.to_string())?;
+        }
+        fs::copy(&cached, dest).map_err(|e| e.to_string())?;
+        crate::sources::verify_file_sha256(dest, &expected)?;
+    } else {
+        let input = inputs
+            .iter()
+            .find(|input| input.field == "source" && input.declared == recipe.source)
+            .ok_or_else(|| t!("packaging.input").into_owned())?;
+        fs::copy(bundle.join(&input.snapshot), dest).map_err(|e| e.to_string())?;
+        crate::sources::verify_file_sha256(dest, &input.sha256)?;
+        if let Some(expected) = &recipe.sha256 {
+            crate::sources::verify_file_sha256(dest, expected)?;
+        }
+    }
+    Ok(())
+}
+
+/// A floating release is versioned by the actual Debian package metadata.
+pub(crate) fn resolve_deb_version(
+    root: &Path,
+    path: &Path,
+    recipe: &Recipe,
+    architecture: &str,
+) -> Result<String, String> {
+    let target_path =
+        Path::new("/").join(path.strip_prefix(root).map_err(|error| error.to_string())?);
+    let output = crate::process::output(
+        crate::engine::target(root, "/usr/bin/dpkg-deb")
+            .arg("--field")
+            .arg(target_path)
+            .args(["Package", "Version", "Architecture"])
+            .stdout(std::process::Stdio::piped()),
+    )?;
+    if !output.status.success() {
+        return Err(t!("artifact.deb_metadata").into_owned());
+    }
+    let text = std::str::from_utf8(&output.stdout).map_err(|error| error.to_string())?;
+    deb_version(text, recipe, architecture)
+}
+
+fn deb_version(text: &str, recipe: &Recipe, architecture: &str) -> Result<String, String> {
+    let fields = crate::sources_debian::fields(text)?;
+    let expected_architecture = if recipe.arch.iter().any(|arch| arch == "all") {
+        "all"
+    } else {
+        architecture
+    };
+    let version = fields
+        .get("Version")
+        .filter(|version| crate::dependencies::valid_version(version));
+    if fields.get("Package") != recipe.binary_names().first()
+        || fields.get("Architecture").map(String::as_str) != Some(expected_architecture)
+        || version.is_none()
+    {
+        return Err(t!("artifact.deb_metadata").into_owned());
+    }
+    Ok(version.expect("checked version").clone())
+}
+
+pub(crate) fn rules(recipe: &Recipe, backend: &str, timestamp: u64) -> String {
+    use crate::packaging::make_quote;
+    let mut rules = format!(
+        "#!/usr/bin/make -f\nexport SOURCE_DATE_EPOCH = {timestamp}\n%:\n\tdh $@\noverride_dh_auto_configure:\noverride_dh_auto_clean:\noverride_dh_auto_build:\noverride_dh_auto_test:\noverride_dh_auto_install:\n"
+    );
+    if matches!(backend, "binary" | "appimage") {
+        for name in recipe.binary_names() {
+            rules.push_str(&format!(
+                "\tinstall -d -- {}\n\tcp -a --no-preserve=ownership -- {} {}/\n",
+                make_quote(&format!("debian/{name}")),
+                make_quote(&format!(".makedebpkg-stage/{name}/.")),
+                make_quote(&format!("debian/{name}")),
+            ));
+        }
+        rules.push_str("\noverride_dh_strip:\noverride_dh_dwz:\n");
+    }
+    rules
+}
+
+pub(crate) fn execute(
+    root: &Path,
+    uid: &str,
+    directory: &str,
+    recipe: &Recipe,
+    packaging: &GeneratedPackaging,
+    architecture: &str,
+) -> Result<(), String> {
+    crate::target_worker::execute(
+        root,
+        uid,
+        directory,
+        crate::target_worker::Task::Artifact {
+            recipe: Box::new(recipe.clone()),
+            packaging: packaging.clone(),
+            architecture: architecture.into(),
+        },
+    )
+}
+
+pub(crate) fn stage(
+    source: &Path,
+    recipe: &Recipe,
+    packaging: &GeneratedPackaging,
+    architecture: &str,
+) -> Result<(), String> {
+    match recipe.kind.as_deref() {
+        Some("binary" | "appimage") => super::artifact_stage::stage(source, recipe, architecture),
+        Some("deb") => super::repack::repack(source, recipe, packaging, architecture),
+        _ => Err(t!("artifact.fields").into_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn recipe(text: &str) -> Recipe {
+        Recipe::parse(Path::new("probe.debscript"), text).unwrap()
+    }
+
+    fn run(command: &mut Command) {
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn direct_types_and_target_sources() {
+        let recipe = recipe(&format!(
+            "pkgname='probe'\ntype='binary'\npkgver='1.0'\narch=['amd64','arm64']\nsource='https://example.invalid/probe-x64'\nsha256='{}'\n[source_variants.arm64]\nsource='https://example.invalid/probe-arm64'\nsha256='{}'\n",
+            "a".repeat(64),
+            "b".repeat(64)
+        ));
+        let arm = recipe.for_target("trixie", "arm64").unwrap();
+        assert_eq!(arm.source, "https://example.invalid/probe-arm64");
+        assert_eq!(arm.sha256, Some("b".repeat(64)));
+        assert!(arm.source_variants.is_empty());
+        assert_eq!(
+            recipe.for_target("trixie", "amd64").unwrap().source,
+            recipe.source
+        );
+        assert_eq!(recipe.primary_packages(), &["probe".to_owned()]);
+        assert_eq!(recipe.generated_version("1.0"), "1.0-makedebpkg1");
+        for invalid in [
+            "pkgname='probe'\ntype='binary'\npkgver='1'\nsource='http://example.invalid/probe'",
+            "pkgname='probe'\ntype='binary'\npkgver='1'\nsource='https://example.invalid/probe'",
+            "pkgname='probe'\ntype='binary'\npkgver='1'\nsource='file.zip'",
+            "pkgname='probe'\ntype='appimage'\npkgver='1'\narch=['all']\nsource='file.AppImage'",
+            "pkgname='probe'\ntype='meta'\npkgver='1'\nsource='file'",
+        ] {
+            assert!(
+                Recipe::parse(Path::new("probe.debscript"), invalid).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn latest_deb_uses_the_package_version_instead_of_the_release_tag() {
+        let recipe = recipe(
+            "pkgname='heroic-games-launcher'\npackages=['heroic']\ntype='deb'\nsource='https://github.com/owner/project/releases/latest'\narch=['amd64','arm64']",
+        );
+        assert!(recipe.pkgver.is_none());
+        assert_eq!(
+            deb_version(
+                "Package: heroic\nVersion: 2:2.22.4-3\nArchitecture: amd64\n",
+                &recipe,
+                "amd64"
+            )
+            .unwrap(),
+            "2:2.22.4-3"
+        );
+        assert!(
+            deb_version(
+                "Package: other\nVersion: 1\nArchitecture: amd64\n",
+                &recipe,
+                "amd64"
+            )
+            .is_err()
+        );
+        assert!(
+            deb_version(
+                "Package: heroic\nVersion: 1\nArchitecture: arm64\n",
+                &recipe,
+                "amd64"
+            )
+            .is_err()
+        );
+        assert!(Recipe::parse(Path::new("probe.debscript"), "pkgname='probe'\ntype='deb'\npkgver='1'\nsource='https://github.com/owner/project/releases/latest'").is_ok());
+    }
+
+    #[test]
+    fn latest_artifacts_share_git_release_selector() {
+        for kind in ["binary", "appimage", "deb"] {
+            let text = format!(
+                "pkgname='probe'\ntype='{kind}'\nsource='https://github.com/owner/project.git'\nfrom='git'\nrelease='latest'\nfilename='probe-*'\nsha256='skip'"
+            );
+            let recipe = recipe(&text);
+            assert_eq!(latest_repository(&recipe), Some("owner/project"));
+            assert!(recipe.pkgver.is_none());
+            assert!(
+                Recipe::parse(
+                    Path::new("probe.debscript"),
+                    &format!("{text}\nbranch='main'")
+                )
+                .is_err()
+            );
+            assert!(
+                Recipe::parse(
+                    Path::new("probe.debscript"),
+                    &text.replace("release='latest'", "release='v1'")
+                )
+                .is_err()
+            );
+            assert!(
+                Recipe::parse(
+                    Path::new("probe.debscript"),
+                    &text.replace("filename='probe-*'", "filename='../probe'")
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn raw_binary_and_meta_generate_native_packaging() {
+        let temp = tempfile::tempdir().unwrap();
+        let binary = temp.path().join("binary");
+        fs::create_dir(&binary).unwrap();
+        let raw = recipe(
+            "pkgname='probe'\ntype='binary'\npkgver='1.2'\nsource='probe-bin'\narch=['all']\nfiles=['probe-bin:/usr/bin/probe']",
+        );
+        let pkg = prepare(&raw, "trixie", &binary, &[]).unwrap();
+        fs::write(
+            pkg.directory.join("artifact.input"),
+            "#!/bin/sh\necho probe\n",
+        )
+        .unwrap();
+        super::super::artifact_stage::stage(&binary.join("source"), &raw, "amd64").unwrap();
+        run(Command::new("make")
+            .current_dir(binary.join("source"))
+            .args(["-f", "debian/rules", "override_dh_auto_install"]));
+        let installed = pkg.directory.join("probe/usr/bin/probe");
+        assert_eq!(
+            fs::read_to_string(&installed).unwrap(),
+            "#!/bin/sh\necho probe\n"
+        );
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(installed).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+
+        let meta = temp.path().join("meta");
+        fs::create_dir(&meta).unwrap();
+        let recipe = recipe(
+            "pkgname='probe-meta'\ntype='meta'\npkgver='1'\ndepends=['probe','other | fallback']",
+        );
+        let pkg = prepare(&recipe, "trixie", &meta, &[]).unwrap();
+        assert_eq!(pkg.architecture, "all");
+        assert_eq!(pkg.version, "1-makedebpkg1");
+        let control = fs::read_to_string(pkg.directory.join("control")).unwrap();
+        assert!(control.contains("Depends: ${misc:Depends}, probe, other | fallback"));
+        let rules = fs::read_to_string(pkg.directory.join("rules")).unwrap();
+        assert!(!rules.contains("\tdh_auto_build"));
+    }
+
+    #[test]
+    fn sourcedir_is_available_for_binary_archives() {
+        let latest = "pkgname='probe'\ntype='binary'\nsource='https://github.com/owner/project.git'\nfrom='git'\nrelease='latest'\nsourcedir='auto'\nfiles=['bin/probe:/usr/bin/probe']";
+        assert_eq!(recipe(latest).sourcedir.as_deref(), Some("auto"));
+        let invalid = [
+            "pkgname='probe'\ntype='binary'\npkgver='1'\nsource='probe-bin'\nsourcedir='auto'",
+            "pkgname='probe'\ntype='binary'\npkgver='1'\nsource='probe.zip'\nsourcedir='../outside'\nfiles=['bin/probe:/usr/bin/probe']",
+            "pkgname='probe'\ntype='appimage'\npkgver='1'\nsource='probe.AppImage'\nsourcedir='auto'",
+            "pkgname='probe'\ntype='meta'\npkgver='1'\nsourcedir='auto'",
+        ];
+        for text in invalid {
+            assert!(
+                Recipe::parse(Path::new("probe.debscript"), text).is_err(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires bsdtar"]
+    fn archive_sourcedir_keeps_file_mappings_stable_across_versions() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        for (version, enclosing, sourcedir) in [
+            ("1.2", "tool-1.2", "auto"),
+            ("1.3", "tool-1.3", "auto"),
+            ("1.4", ".", "auto"),
+            ("1.5", "tool-1.5", "tool-1.5"),
+        ] {
+            let bundle = temp.path().join(version);
+            let input = bundle.join("input");
+            let tree = input.join(enclosing);
+            fs::create_dir_all(tree.join("bin")).unwrap();
+            fs::create_dir_all(tree.join("share/icons")).unwrap();
+            fs::write(tree.join("bin/tool"), "#!/bin/sh\nexit 0\n").unwrap();
+            fs::set_permissions(tree.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
+            fs::write(tree.join("share/icons/icon.png"), "icon").unwrap();
+            let recipe = recipe(&format!(
+                "pkgname='probe'\ntype='binary'\npkgver='{version}'\nsource='tool.tar.gz'\narch=['all']\nsourcedir='{sourcedir}'\nfiles=['bin/tool:/usr/bin/tool']\nfolders=['share/icons:/usr/share/icons']"
+            ));
+            let pkg = prepare(&recipe, "trixie", &bundle, &[]).unwrap();
+            run(Command::new("bsdtar")
+                .arg("-czf")
+                .arg(pkg.directory.join("artifact.input"))
+                .arg("-C")
+                .arg(&input)
+                .arg(enclosing));
+            super::super::artifact_stage::stage(&bundle.join("source"), &recipe, "amd64").unwrap();
+            run(Command::new("make")
+                .current_dir(bundle.join("source"))
+                .args(["-f", "debian/rules", "override_dh_auto_install"]));
+            assert!(pkg.directory.join("probe/usr/bin/tool").is_file());
+            assert_eq!(
+                fs::metadata(pkg.directory.join("probe/usr/bin/tool"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o755
+            );
+            assert!(
+                pkg.directory
+                    .join("probe/usr/share/icons/icon.png")
+                    .is_file()
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires bsdtar and rustc"]
+    fn archive_and_appimage_install_payload_and_desktop_entries() {
+        use std::os::unix::fs::FileExt;
+        let temp = tempfile::tempdir().unwrap();
+        let archive = temp.path().join("archive");
+        fs::create_dir(&archive).unwrap();
+        let input = temp.path().join("input");
+        fs::create_dir(&input).unwrap();
+        fs::write(input.join("message"), "archive data\n").unwrap();
+        let recipe = recipe(
+            "pkgname='probe-archive'\ntype='binary'\npkgver='1'\nsource='probe.tar.gz'\narch=['all']\nfiles=['message:/usr/share/probe/message']",
+        );
+        let pkg = prepare(&recipe, "trixie", &archive, &[]).unwrap();
+        run(Command::new("bsdtar")
+            .args(["-czf"])
+            .arg(pkg.directory.join("artifact.input"))
+            .arg("-C")
+            .arg(&input)
+            .arg("message"));
+        super::super::artifact_stage::stage(&archive.join("source"), &recipe, "amd64").unwrap();
+        run(Command::new("make")
+            .current_dir(archive.join("source"))
+            .args(["-f", "debian/rules", "override_dh_auto_install"]));
+        assert_eq!(
+            fs::read_to_string(pkg.directory.join("probe-archive/usr/share/probe/message"))
+                .unwrap(),
+            "archive data\n"
+        );
+
+        let appimage = temp.path().join("image");
+        fs::create_dir(&appimage).unwrap();
+        let recipe = Recipe::parse(Path::new("image.debscript"), "pkgname='probe-image'\ntype='appimage'\npkgver='1'\nsource='probe.AppImage'\narch=['any']").unwrap();
+        let pkg = prepare(&recipe, "trixie", &appimage, &[]).unwrap();
+        let runtime = temp.path().join("runtime.rs");
+        fs::write(&runtime, r#"use std::{fs, os::unix::fs::PermissionsExt};
+fn main() {
+    fs::create_dir_all("squashfs-root/usr/share/metainfo").unwrap();
+    fs::copy(std::env::current_exe().unwrap(), "squashfs-root/AppRun").unwrap();
+    fs::set_permissions("squashfs-root/AppRun", fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write("squashfs-root/probe.desktop", "[Desktop Entry]\nExec=probe %F\nTryExec=probe\nIcon=probe\n").unwrap();
+    fs::write("squashfs-root/probe.png", "").unwrap();
+    fs::write("squashfs-root/usr/share/metainfo/probe.metainfo.xml", "").unwrap();
+}
+"#).unwrap();
+        let artifact = pkg.directory.join("artifact.input");
+        run(Command::new("rustc").arg(&runtime).arg("-o").arg(&artifact));
+        fs::OpenOptions::new()
+            .write(true)
+            .open(artifact)
+            .unwrap()
+            .write_at(b"AI\x02", 8)
+            .unwrap();
+        let architecture = match std::env::consts::ARCH {
+            "x86_64" => "amd64",
+            "x86" => "i386",
+            "aarch64" => "arm64",
+            "arm" => "armhf",
+            "riscv64" => "riscv64",
+            "s390x" => "s390x",
+            _ => "any",
+        };
+        super::super::artifact_stage::stage(&appimage.join("source"), &recipe, architecture)
+            .unwrap();
+        run(Command::new("make")
+            .current_dir(appimage.join("source"))
+            .args(["-f", "debian/rules", "override_dh_auto_install"]));
+        let output = pkg.directory.join("probe-image");
+        assert!(output.join("opt/probe-image/AppRun").is_file());
+        assert_eq!(
+            &fs::read(output.join("usr/bin/probe-image")).unwrap()[..4],
+            b"\x7fELF"
+        );
+        assert!(output.join("usr/share/pixmaps/probe.png").is_file());
+        assert!(
+            output
+                .join("usr/share/metainfo/probe.metainfo.xml")
+                .is_file()
+        );
+        let desktop =
+            fs::read_to_string(output.join("usr/share/applications/probe.desktop")).unwrap();
+        assert!(desktop.contains("Exec=/usr/bin/probe-image %F"));
+        assert!(desktop.contains("TryExec=/usr/bin/probe-image"));
+    }
+
+    #[test]
+    #[ignore = "requires native dpkg-deb and fakeroot"]
+    fn repack_preserves_upstream_control_scripts_and_payload() {
+        let temp = tempfile::tempdir().unwrap();
+        let upstream = temp.path().join("upstream");
+        fs::create_dir_all(upstream.join("DEBIAN")).unwrap();
+        fs::create_dir_all(upstream.join("usr/share/probe")).unwrap();
+        fs::write(upstream.join("DEBIAN/control"), "Package: probe\nVersion: 1.2-3\nArchitecture: all\nMaintainer: Upstream <upstream@example.org>\nDepends: libc6 (>= 2), old-dependency\nDescription: upstream description\n Extra line\nX-Probe: keep\n").unwrap();
+        let script = upstream.join("DEBIAN/postinst");
+        fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(upstream.join("usr/share/probe/file"), "original data\n").unwrap();
+        let input = temp.path().join("upstream.deb");
+        let state = temp.path().join("upstream.ownership");
+        run(Command::new("fakeroot")
+            .arg("-s")
+            .arg(&state)
+            .args(["--", "chown", "1234:2345"])
+            .arg(upstream.join("usr/share/probe/file")));
+        run(Command::new("fakeroot")
+            .arg("-i")
+            .arg(&state)
+            .args(["--", "dpkg-deb", "--build"])
+            .arg(&upstream)
+            .arg(&input));
+
+        let bundle = temp.path().join("bundle");
+        fs::create_dir(&bundle).unwrap();
+        let recipe = recipe(
+            "pkgname='probe'\ntype='deb'\npkgver='1.2-3'\nsource='upstream.deb'\narch=['all']\ndepends=['new-dependency']",
+        );
+        let pkg = prepare(&recipe, "trixie", &bundle, &[]).unwrap();
+        fs::copy(input, pkg.directory.join("artifact.input")).unwrap();
+        super::super::repack::repack(&bundle.join("source"), &recipe, &pkg, "amd64").unwrap();
+        let output = bundle.join("probe_1.2-3+makedebpkg1_all.deb");
+        let contents = Command::new("dpkg-deb")
+            .arg("--contents")
+            .arg(&output)
+            .output()
+            .unwrap();
+        assert!(contents.status.success());
+        let contents = String::from_utf8_lossy(&contents.stdout);
+        assert!(
+            contents
+                .lines()
+                .any(|line| line.contains("1234/2345") && line.ends_with("./usr/share/probe/file")),
+            "{contents}"
+        );
+        let extracted = temp.path().join("extracted");
+        run(Command::new("dpkg-deb")
+            .arg("--raw-extract")
+            .arg(output)
+            .arg(&extracted));
+        let control = fs::read_to_string(extracted.join("DEBIAN/control")).unwrap();
+        assert!(control.contains("Version: 1.2-3+makedebpkg1"));
+        assert!(control.contains("Depends: libc6 (>= 2), old-dependency, new-dependency"));
+        assert!(control.contains("Description: upstream description\n Extra line"));
+        assert!(control.contains("X-Probe: keep"));
+        assert_eq!(
+            fs::read_to_string(extracted.join("DEBIAN/postinst")).unwrap(),
+            "#!/bin/sh\nexit 0\n"
+        );
+        assert_eq!(
+            fs::read_to_string(extracted.join("usr/share/probe/file")).unwrap(),
+            "original data\n"
+        );
+    }
+}

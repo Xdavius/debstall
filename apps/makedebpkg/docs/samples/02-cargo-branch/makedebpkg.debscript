@@ -1,6 +1,6 @@
 pkgname = "makedebpkg"
 pkgrel = "1"
-pkgdesc = "Rust Debian package builder with the optional Pacstall component enabled"
+pkgdesc = "Rust Debian package builder"
 url = "https://github.com/Xdavius/debstall"
 license = ["GPL-3.0-or-later"]
 maintainer = ["Xdavius <Xdavius@users.noreply.github.com>"]
@@ -15,6 +15,6 @@ makedepends = ["gcc"]
 depends = ["arch-test", "ca-certificates", "curl", "debian-archive-keyring", "git", "mmdebstrap", "uidmap", "util-linux"]
 
 [overrides]
-build = ["--no-default-features", "--features", "pacstall"]
-test = ["--no-default-features", "--features", "pacstall"]
-install = ["--no-default-features", "--features", "pacstall"]
+build = ["--no-default-features"]
+test = ["--no-default-features"]
+install = ["--no-default-features"]

@@ -1,19 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Emit a native-tool payload filter into generated packaging only.
-//!
-//! Debian source packaging never calls this module. The orchestrator supplies
-//! the native architecture from outside the target chroot. Debhelper runs the
-//! filter without privileges after installing files and before fixing modes,
-//! stripping objects, calculating dependencies or building binary archives.
+//! Generate the native Rust co-installability filter for debhelper.
 
 use crate::debscript::Recipe;
 use rust_i18n::t;
 use std::{fmt::Write, fs, path::Path};
-
-fn quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
 
 pub(crate) fn install(recipe: &Recipe, debian: &Path, rules: &mut String) -> Result<(), String> {
     let names: Vec<_> = recipe
@@ -24,153 +15,24 @@ pub(crate) fn install(recipe: &Recipe, debian: &Path, rules: &mut String) -> Res
     if names.is_empty() {
         return Ok(());
     }
-    let mut script = String::from(
-        r#"#!/bin/sh
-set -eu
-
-keep() {
-    case "$1" in
-        usr/lib/"$multiarch"/*|lib/"$multiarch"/*|usr/include/"$multiarch"/*|\
-        usr/include/finclude/"$multiarch"/*|usr/lib/gcc/"$gnu_type"/*/*|\
-        usr/share/gdb/auto-load/usr/lib/"$multiarch"/*) return 0;;
-    esac
-    if [ -n "$rust_target" ]; then
-        case "$1" in usr/lib/rustlib/"$rust_target"/lib/*) return 0;; esac
-    fi
-    case "$architecture:$package:$1" in
-"#,
-    );
+    let mut source = String::from(include_str!("multiarch_filter.rs"));
+    source.push_str("\nconst PACKAGES: &[Package] = &[\n");
     for name in &names {
-        for (architecture, path) in recipe.coinstallable_files(name) {
-            writeln!(
-                script,
-                "        {}) return 0;;",
-                architecture.map_or_else(
-                    || format!("*:{}", quote(&format!("{name}:{path}"))),
-                    |architecture| quote(&format!("{architecture}:{name}:{path}"))
-                )
-            )
-            .unwrap();
-        }
-    }
-    script.push_str(
-        r#"    esac
-    return 1
-}
-
-if [ "${1:-}" = --files ]; then
-    package=$2; architecture=$3; multiarch=$4; gnu_type=$5; rust_target=$6
-    shift 6
-    for file do
-        relative=${file#"debian/$package/"}
-        if ! keep "$relative"; then
-            rm -f -- "$file"
-            printf '  - %s/%s\n' "$package" "$relative"
-        fi
-    done
-    exit 0
-fi
-
-architecture=$(dpkg --print-architecture)
-native=${MAKEDEBPKG_NATIVE_ARCH:-$architecture}
-multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
-gnu_type=$(dpkg-architecture -qDEB_HOST_GNU_TYPE)
-case "$architecture:$multiarch:$gnu_type:$native" in
-    *[!a-z0-9_:-]*|:*|*::*|*:) exit 1;;
-esac
-rust_target=
-case "$architecture" in
-    amd64) rust_target=x86_64-unknown-linux-gnu;;
-    i386) rust_target=i686-unknown-linux-gnu;;
-    arm64) rust_target=aarch64-unknown-linux-gnu;;
-    armhf) rust_target=armv7-unknown-linux-gnueabihf;;
-    armel) rust_target=arm-unknown-linux-gnueabi;;
-    ppc64el) rust_target=powerpc64le-unknown-linux-gnu;;
-    ppc64) rust_target=powerpc64-unknown-linux-gnu;;
-    s390x) rust_target=s390x-unknown-linux-gnu;;
-    riscv64) rust_target=riscv64gc-unknown-linux-gnu;;
-    loong64) rust_target=loongarch64-unknown-linux-gnu;;
-esac
-
-# Validate exact extra files even for native builds. Never traverse a symlink
-# ancestor or mistake a directory declaration for a recursive exception.
-check_file() {
-    stage=$1; relative=$2
-    parent=${relative%/*}
-    if [ "$parent" != "$relative" ]; then
-        while :; do
-            [ ! -L "$stage/$parent" ] || return 1
-            case "$parent" in */*) parent=${parent%/*};; *) break;; esac
-        done
-    fi
-    [ -f "$stage/$relative" ] || [ -L "$stage/$relative" ]
-}
-
-[ ! -L debian ]
-"#,
-    );
-    // Validate every declaration before pruning any output.
-    for name in &names {
-        let stage = format!("debian/{name}");
         writeln!(
-            script,
-            "[ -d {} ] && [ ! -L {} ]",
-            quote(&stage),
-            quote(&stage)
+            source,
+            "    Package {{ name: {name:?}, message: {:?}, exceptions: &[",
+            t!("multiarch.filtering", package = name)
         )
         .unwrap();
         for (architecture, path) in recipe.coinstallable_files(name) {
-            writeln!(
-                script,
-                "{}check_file {} {} || {{ printf '%s\\n' {} >&2; exit 1; }}",
-                architecture.map_or_else(String::new, |architecture| format!(
-                    "[ \"$architecture\" != {} ] || ",
-                    quote(architecture)
-                )),
-                quote(&stage),
-                quote(path),
-                quote(&t!(
-                    "multiarch.missing",
-                    package = name.as_str(),
-                    path = path
-                ))
-            )
-            .unwrap();
+            writeln!(source, "        Exception {{ architecture: {architecture:?}, path: {path:?}, message: {:?} }},",
+                t!("multiarch.missing", package = name, path = path)).unwrap();
         }
+        source.push_str("    ] },\n");
     }
-    script.push_str("[ \"$native\" != \"$architecture\" ] || exit 0\n");
-    for name in &names {
-        let stage = quote(&format!("debian/{name}"));
-        writeln!(
-            script,
-            "printf '%s\\n' {}",
-            quote(&t!("multiarch.filtering", package = name.as_str()))
-        )
-        .unwrap();
-        writeln!(script, "find {stage} -depth ! -type d -exec /bin/sh debian/coinstallable-filter.sh --files {} \"$architecture\" \"$multiarch\" \"$gnu_type\" \"$rust_target\" {{}} +", quote(name)).unwrap();
-        writeln!(
-            script,
-            "find {stage} -mindepth 1 -depth -type d -empty -delete"
-        )
-        .unwrap();
-        // Generated conffiles entries must not name files removed by the policy.
-        let conffiles = quote(&format!("debian/{name}.conffiles"));
-        writeln!(
-            script,
-            r#"if [ -f {conffiles} ]; then
-    [ ! -L {conffiles} ]
-    while IFS= read -r file; do
-        if [ -e {stage}"$file" ] || [ -L {stage}"$file" ]; then
-            printf '%s\n' "$file"
-        fi
-    done < {conffiles} > {conffiles}.filtered
-    mv -- {conffiles}.filtered {conffiles}
-fi"#
-        )
-        .unwrap();
-    }
-    fs::write(debian.join("coinstallable-filter.sh"), script).map_err(|error| error.to_string())?;
-    rules.push_str("\nexecute_before_dh_fixperms:\n\t/bin/sh debian/coinstallable-filter.sh\n");
+    source.push_str("];\n");
+    fs::write(debian.join("coinstallable-filter.rs"), source).map_err(|error| error.to_string())?;
+    rules.push_str("\nexecute_before_dh_fixperms:\n\trustc --edition=2021 --crate-name coinstallable_filter -C opt-level=1 -o debian/coinstallable-filter debian/coinstallable-filter.rs\n\tdebian/coinstallable-filter\n");
     Ok(())
 }
 
@@ -192,6 +54,21 @@ mod tests {
         let mut rules = String::new();
         install(&recipe, &debian, &mut rules).unwrap();
         assert!(rules.contains("execute_before_dh_fixperms:\n"));
+        assert!(
+            Command::new("rustc")
+                .current_dir(root.path())
+                .args([
+                    "--edition=2021",
+                    "--crate-name",
+                    "coinstallable_filter",
+                    "-o",
+                    "debian/coinstallable-filter",
+                    "debian/coinstallable-filter.rs"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
         let bin = root.path().join("bin");
         fs::create_dir(&bin).unwrap();
         for (name, script) in [
@@ -215,8 +92,7 @@ mod tests {
     }
 
     fn run(root: &Path, native: &str) -> Output {
-        Command::new("/bin/sh")
-            .arg("debian/coinstallable-filter.sh")
+        Command::new(root.join("debian/coinstallable-filter"))
             .current_dir(root)
             .env_clear()
             .env(

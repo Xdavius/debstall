@@ -2,38 +2,20 @@
 
 //! PAC Git selectors and preparation through the common native Git cache.
 
+use crate::translator::{
+    GIT_MANIFEST as MANIFEST, PreparedGitInput as PreparedInput, PreparedSubmodule as Submodule,
+};
 use crate::{
     cache::{Cache, CachePolicy},
     pacscript::{Program, values},
     sources::{GitReference, GitRemote, GitSource},
 };
 use rust_i18n::t;
-use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
-
-const MANIFEST: &str = ".makedebpkg-git.json";
 
 pub(crate) struct GitInput {
     pub source: GitSource,
     pub directory: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PreparedInput {
-    pub index: usize,
-    pub directory: String,
-    pub commit: String,
-    pub sha256: String,
-    #[serde(default)]
-    pub submodules: Vec<Submodule>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Submodule {
-    pub directory: String,
-    pub commit: String,
 }
 
 pub(crate) fn parse(rename: Option<&str>, location: &str) -> Result<Option<GitInput>, String> {
@@ -415,8 +397,7 @@ pub(crate) fn first_commit(root: &Path) -> Result<Option<String>, String> {
 }
 
 pub(crate) fn prepared_inputs(root: &Path) -> Result<Vec<PreparedInput>, String> {
-    serde_json::from_slice(&fs::read(root.join(MANIFEST)).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())
+    crate::translator::prepared_git_inputs(root)
 }
 
 #[cfg(test)]

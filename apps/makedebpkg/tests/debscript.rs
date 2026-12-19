@@ -208,7 +208,7 @@ fn maintainer_scripts_are_optional_local_paths_with_per_package_overrides() {
 
 #[test]
 fn git_phases_are_optional_declarative_lists_and_descriptions_support_paragraphs() {
-    let recipe = parse(&format!("{BASE}pkgdesc = '''Short description\nLong description\n\nAnother paragraph'''\n[overrides]\nprepare = ['state=ready', 'printf ready']\nconfigure = ['--enable-feature']\nbuild = ['FEATURE=a b']\ninstall = ['EXTRA=value']\n[package.example]\npkgdesc = 'Package description'\n")).unwrap();
+    let recipe = parse(&format!("{BASE}buildsystem = 'auto'\npkgdesc = '''Short description\nLong description\n\nAnother paragraph'''\n[overrides]\nprepare = ['state=ready', 'printf ready']\nconfigure = ['--enable-feature']\nbuild = ['FEATURE=a b']\ninstall = ['EXTRA=value']\n[package.example]\npkgdesc = 'Package description'\n")).unwrap();
     assert_eq!(recipe.overrides.prepare, ["state=ready", "printf ready"]);
     assert_eq!(recipe.overrides.configure, ["--enable-feature"]);
     assert_eq!(recipe.overrides.build, ["FEATURE=a b"]);
@@ -220,7 +220,7 @@ fn git_phases_are_optional_declarative_lists_and_descriptions_support_paragraphs
     assert!(parse(BASE).unwrap().overrides.prepare.is_empty());
     assert!(parse(BASE).unwrap().overrides.test.is_empty());
     let recipe = parse(&format!(
-        "{BASE}[overrides]\ntest = ['--features', 'tools']"
+        "{BASE}buildsystem = 'auto'\n[overrides]\ntest = ['--features', 'tools']"
     ))
     .unwrap();
     assert_eq!(recipe.overrides.test, ["--features", "tools"]);

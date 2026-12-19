@@ -575,7 +575,7 @@ fn native_makefile_build_produces_inspectable_split_debs() {
         true,
     );
     let generated = generate_makefile(&prepared, "trixie").unwrap();
-    let artifacts = makedebpkg::build::debian::build(&prepared, &generated, 1).unwrap();
+    let artifacts = makedebpkg::backends::debian::build(&prepared, &generated, 1).unwrap();
     assert_eq!(artifacts.packages.len(), 2);
     let extracted = directory.path().join("installed");
     for package in &artifacts.packages {
@@ -685,7 +685,7 @@ fn unsupported_compat_levels_and_zero_build_jobs_fail_before_execution() {
     assert!(!prepared.source.directory.join("debian").exists());
     prepared.recipe.makedepends.clear();
     let generated = generate_makefile(&prepared, "trixie").unwrap();
-    assert!(makedebpkg::build::debian::build(&prepared, &generated, 0).is_err());
+    assert!(makedebpkg::backends::debian::build(&prepared, &generated, 0).is_err());
 }
 
 #[test]
@@ -823,6 +823,38 @@ fn automatic_detection_refuses_competing_manifests() {
         std::fs::read_to_string(generated.directory.join("control"))
             .unwrap()
             .contains(", cmake")
+    );
+}
+
+#[test]
+fn omitted_buildsystem_only_installs_declared_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut recipe = prepared(
+        temp.path(),
+        "pkgname = 'hello'\nfiles = ['example.conf:/usr/share/hello/example.conf']",
+        false,
+    );
+    recipe.recipe.buildsystem = None;
+    let generated = makedebpkg::packaging::generate(&recipe, "trixie").unwrap();
+    let rules = std::fs::read_to_string(generated.directory.join("rules")).unwrap();
+    assert!(!rules.contains("\tdh_auto_build"));
+    assert!(!rules.contains("\tdh_auto_install"));
+    assert!(
+        std::process::Command::new("make")
+            .current_dir(&recipe.source.directory)
+            .args(["-f", "debian/rules", "override_dh_auto_install"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(
+        std::fs::read_to_string(
+            generated
+                .directory
+                .join("hello/usr/share/hello/example.conf")
+        )
+        .unwrap(),
+        "enabled=yes\n"
     );
 }
 

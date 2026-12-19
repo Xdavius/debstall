@@ -10,27 +10,27 @@ use std::path::{Path, PathBuf};
 use crate::config::{self, Config};
 use crate::debscript::Recipe;
 
-pub mod cargo;
-pub mod debian;
-pub mod dkms;
-#[cfg(feature = "pacstall")]
-pub(crate) mod pacscript;
-pub(crate) mod standard;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecipeFormat {
     Debscript,
-    Pacscript,
+    Translated(String),
 }
 
 impl RecipeFormat {
     pub fn from_path(path: &Path) -> Result<Self, String> {
         match path.extension().and_then(|extension| extension.to_str()) {
             Some("debscript") => Ok(Self::Debscript),
-            #[cfg(feature = "pacstall")]
-            Some("pacscript") => Ok(Self::Pacscript),
-            #[cfg(not(feature = "pacstall"))]
-            Some("pacscript") => Err(t!("pacscript.disabled").into_owned()),
+            Some(format) if crate::translator::valid_format(format) => {
+                if crate::translator::executable(format).is_some() {
+                    Ok(Self::Translated(format.into()))
+                } else {
+                    Err(format!(
+                        "{}: {}",
+                        path.display(),
+                        crate::translator::missing(format)
+                    ))
+                }
+            }
             _ => Err(t!("engine.dependency_format", path = path.display()).into_owned()),
         }
     }
@@ -40,10 +40,10 @@ impl RecipeFormat {
 pub(crate) fn dependency_reference(value: &str) -> Result<(&str, Option<&str>), String> {
     let (path, selector) = match value.rsplit_once(':') {
         Some((path, selector))
-            if matches!(
-                Path::new(path).extension().and_then(|ext| ext.to_str()),
-                Some("debscript" | "pacscript")
-            ) =>
+            if Path::new(path)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(crate::translator::valid_format) =>
         {
             let valid = if let Some(name) = selector.strip_prefix("package=") {
                 crate::dependencies::package_name(name)
@@ -83,7 +83,7 @@ pub(crate) fn resolve_dependency_selection(
     if recipe.binary_names().iter().any(|binary| binary == name)
         || (selector.starts_with("package=")
             && crate::dependencies::package_name(name)
-            && (recipe.automatic_packages() || recipe.is_pacscript()))
+            && (recipe.automatic_packages() || recipe.is_translated()))
     {
         return Ok(DependencySelection::Package(name.into()));
     }
@@ -164,17 +164,12 @@ impl Plan {
                 let recipe = recipe.for_target(&suite, architecture)?;
                 crate::sources::inspect_local_inputs(&canonical, &recipe)
                     .map_err(|message| format!("{}: {message}", path.display()))?;
-                #[cfg(feature = "pacstall")]
-                if let Some(program) = &recipe.pacscript {
-                    for metadata in program.package_maps().values() {
-                        let allowed = crate::pacscript::values(metadata, "arch");
+                if let Some(translation) = &recipe.translation {
+                    for allowed in translation.architectures.values() {
                         if !allowed.is_empty()
-                            && !allowed.iter().any(|a| {
-                                a == "all"
-                                    || a == "any"
-                                    || crate::pacscript_context::debian_architecture(a)
-                                        == architecture
-                            })
+                            && !allowed
+                                .iter()
+                                .any(|a| a == "all" || a == "any" || a == architecture)
                         {
                             return Err(t!(
                                 "plan.arch_conflict",

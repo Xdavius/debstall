@@ -7,9 +7,11 @@ makedebpkg --suite trixie --arch amd64 --output-dir ./packages recipe1.debscript
 makedebpkg --suite trixie --arch amd64 --print0 recipe1.debscript
 ```
 
-Direct invocation supports Git Makefile, CMake, Meson, Autoconf and Cargo recipes, Git DKMS source
-packages, native Debian source packages and declarative repository packages.
-`buildsystem = "auto"` selects one supported system only when unambiguous.
+Direct invocation supports Git Makefile, CMake, Meson, Autoconf and Cargo recipes,
+Git DKMS source packages, native Debian source packages, repository packages,
+prebuilt binaries, AppImages, repackaged `.deb` files and metapackages.
+Omitting `buildsystem` on a Git recipe selects direct file installation.
+An explicit `buildsystem = "auto"` selects one supported system only when unambiguous.
 It requires native `git`, `curl` for downloads, `mmdebstrap`, `arch-test`, `unshare`, `chroot`, Debian archive
 keys and working user namespaces with subordinate UID/GID mappings.
 The control worker runs with the host filesystem root and invokes the
@@ -21,7 +23,18 @@ native kernel or binfmt support.
 
 Git sources, checksums, patches and generated packaging are prepared before
 the bootstrap, without executing Makefiles. Debian source packages are acquired
-and unpacked inside the session. Each compatible group gets one
+and unpacked inside the session. Prebuilt artifacts are acquired and verified
+in the session, then unpacked by the isolated build user. Repackaged `.deb`
+files use the target's `dpkg-deb` with fakeroot to preserve upstream ownership
+and maintainer scripts. Rust edits the control fields between extraction and
+rebuilding; Rust also stages binary and AppImage payloads as the isolated
+build user. AppImage launchers and the co-installability filter are compiled
+from Rust within the target. GitHub `release = "latest"` selects a published stable
+release for `binary`, `deb` and `appimage` recipes, using matching asset types,
+architectures and optional filename patterns. The SHA256 is resolved before
+download, and the actual Debian version is read in the target environment for
+upstream `.deb` packages.
+Each compatible group gets one
 fresh chroot per invocation. APT installs build dependencies inside it;
 `dpkg-buildpackage` runs as a separate unprivileged user in a separate PID
 namespace for each recipe. Its remaining processes terminate with that namespace.
@@ -280,7 +293,7 @@ Handling installed packages with legacy version suffixes remains client work.
 
 ## Pacscript translation
 
-This section applies when compiled with `--features pacstall`.
+This section applies when the `makedebpkg-pacscript` translator is installed. See [the translator interface](TRANSLATORS.md).
 
 The Rust reader follows [Pacscript 101](https://wiki.rhinolinux.org/dev/pacstall-101),
 including its [variables](https://wiki.rhinolinux.org/dev/pacstall-101/Variables)

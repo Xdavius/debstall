@@ -29,21 +29,9 @@ pub fn inspect_local_inputs(
         .map_err(|error| format!("{}: {error}", recipe_path.display()))?;
     let directory = canonical.parent().expect("canonical recipe has a parent");
     let mut inputs = Vec::new();
-    #[cfg(feature = "pacstall")]
-    if let Some(program) = &recipe.pacscript {
-        for (name, value) in program.globals() {
-            if name == "source" || name.starts_with("source_") {
-                let sources = match value {
-                    crate::pacscript::Value::Scalar(s) => vec![s.clone()],
-                    crate::pacscript::Value::Array(a) => a.clone(),
-                };
-                for source in sources {
-                    let (_, location) = crate::pacscript_sources::source_parts(&source)?;
-                    if !location.contains("://") {
-                        inputs.push(check_file(directory, "pacscript.source", location)?);
-                    }
-                }
-            }
+    if let Some(translation) = &recipe.translation {
+        for location in &translation.local_sources {
+            inputs.push(check_file(directory, "translator.source", location)?);
         }
     }
     for (field, values) in [
@@ -55,13 +43,13 @@ pub fn inspect_local_inputs(
             let (file, selector) = if field == "patches" {
                 (value.as_str(), None)
             } else {
-                crate::build::dependency_reference(value)?
+                crate::planner::dependency_reference(value)?
             };
             let input = check_file(directory, field, file)?;
             if let Some(selector) = selector {
                 let text = std::fs::read_to_string(&input.path).map_err(|e| e.to_string())?;
                 let prerequisite = Recipe::parse(&input.path, &text).map_err(|e| e.to_string())?;
-                crate::build::resolve_dependency_selection(&prerequisite, Some(selector))?;
+                crate::planner::resolve_dependency_selection(&prerequisite, Some(selector))?;
             }
             inputs.push(input);
         }
@@ -104,7 +92,8 @@ pub fn inspect_local_inputs(
             }
         }
     }
-    if recipe.from.as_deref() != Some("git")
+    if !recipe.artifact_type()
+        && recipe.from.as_deref() != Some("git")
         && recipe.source.ends_with(".dsc")
         && !recipe.source.starts_with("https://")
         && !recipe.source.starts_with("http://")
@@ -125,6 +114,22 @@ pub fn inspect_local_inputs(
                         t!("source.snapshot", path = relative.display()).into_owned()
                     })?,
                 )?);
+            }
+        }
+    }
+    if recipe.artifact_type() && recipe.kind.as_deref() != Some("meta") {
+        let sources = std::iter::once(&recipe.source).chain(
+            recipe
+                .source_variants
+                .values()
+                .map(|variant| &variant.source),
+        );
+        for source in sources.filter(|source| !source.starts_with("https://")) {
+            if !inputs
+                .iter()
+                .any(|input| input.field == "source" && input.declared == *source)
+            {
+                inputs.push(check_file(directory, "source", source)?);
             }
         }
     }
@@ -256,7 +261,7 @@ pub struct PreparedGit {
 
 impl GitSource {
     pub fn from_recipe(recipe: &Recipe) -> Result<Self, String> {
-        if recipe.from.as_deref() != Some("git") {
+        if recipe.from.as_deref() != Some("git") || recipe.artifact_type() {
             return Err(t!("git.recipe").into_owned());
         }
         let reference = if let Some(release) = &recipe.release {
@@ -524,7 +529,7 @@ fn resolve_commit(repository: &Path, reference: &str) -> Result<String, String> 
     Ok(commit)
 }
 
-pub(crate) fn git_command(directory: Option<&Path>) -> std::process::Command {
+pub fn git_command(directory: Option<&Path>) -> std::process::Command {
     let mut command = std::process::Command::new("git");
     // Do not inherit Git configuration overrides, executable filters, hooks,
     // alternate object stores or certificate-verification bypasses.
@@ -576,7 +581,7 @@ pub(crate) fn git_command(directory: Option<&Path>) -> std::process::Command {
     command
 }
 
-pub(crate) fn run_git(
+pub fn run_git(
     directory: Option<&Path>,
     arguments: &[std::ffi::OsString],
 ) -> Result<Vec<u8>, String> {
@@ -913,6 +918,6 @@ pub(crate) fn snapshot_input(
     ))
 }
 
-pub(crate) fn is_commit(value: &str) -> bool {
+pub fn is_commit(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|c| c.is_ascii_hexdigit())
 }

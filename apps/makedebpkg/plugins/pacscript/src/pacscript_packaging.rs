@@ -2,12 +2,20 @@
 
 //! Emit target-only Bash phases into the common Debian packaging.
 
+use crate::packaging::{TranslatedBinaryMetadata, TranslatedPackaging};
+use crate::pacscript::{Program, Value};
 use crate::{
     debscript::Recipe,
     pacscript::{quote, values},
 };
-use std::path::Path;
+use rust_i18n::t;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+    path::Path,
+};
 
+#[cfg(test)]
 pub(crate) fn prepare(
     path: &Path,
     recipe: &Recipe,
@@ -24,16 +32,39 @@ pub(crate) fn prepare(
     String,
 > {
     let inputs = crate::sources::snapshot_recipe(path, recipe, destination)?;
-    let source = destination.join("source");
-    std::fs::create_dir_all(source.join("src")).map_err(|e| e.to_string())?;
-    crate::pacscript_git::prepare(
-        recipe.pacscript.as_ref().unwrap(),
-        architecture,
+    let packaging = prepare_snapshot(
+        recipe,
+        destination,
         suite,
-        &source,
+        architecture,
         cache,
         policy,
+        inputs.clone(),
     )?;
+    Ok((packaging, inputs))
+}
+
+pub(crate) fn prepare_snapshot(
+    recipe: &Recipe,
+    destination: &Path,
+    suite: &str,
+    architecture: &str,
+    cache: &crate::cache::Cache,
+    policy: &crate::cache::CachePolicy,
+    inputs: Vec<crate::sources::InputRecord>,
+) -> Result<crate::packaging::GeneratedPackaging, String> {
+    let program: Program = serde_json::from_value(
+        recipe
+            .translation
+            .as_ref()
+            .ok_or("Missing translation")?
+            .state
+            .clone(),
+    )
+    .map_err(|error| error.to_string())?;
+    let source = destination.join("source");
+    std::fs::create_dir_all(source.join("src")).map_err(|e| e.to_string())?;
+    crate::pacscript_git::prepare(&program, architecture, suite, &source, cache, policy)?;
     let prepared = crate::sources::PreparedRecipe {
         root: destination.into(),
         source: crate::sources::PreparedGit {
@@ -43,18 +74,109 @@ pub(crate) fn prepare(
             refreshed: false,
         },
         recipe: recipe.clone(),
-        inputs: inputs.clone(),
+        inputs,
     };
-    Ok((crate::packaging::generate(&prepared, suite)?, inputs))
+    generate(&prepared, suite, &program)
+}
+
+fn generate(
+    prepared: &crate::sources::PreparedRecipe,
+    suite: &str,
+    program: &Program,
+) -> Result<crate::packaging::GeneratedPackaging, String> {
+    let recipe = &prepared.recipe;
+    let names = recipe.binary_names();
+    let mut extra = TranslatedPackaging::default();
+    let mut conflicts = BTreeSet::new();
+    for metadata in std::iter::once(program.globals()).chain(program.package_maps().values()) {
+        for field in ["makeconflicts", "checkconflicts"] {
+            for value in values(metadata, field) {
+                conflicts.insert(crate::dependencies::Relation::parse(field, &value)?.to_string());
+            }
+        }
+    }
+    extra.build_conflicts = conflicts.into_iter().collect();
+    for name in &names {
+        let metadata = program.metadata(name);
+        let priority = match metadata.get("priority") {
+            Some(Value::Scalar(priority)) => {
+                if !["required", "important", "standard", "optional", "extra"]
+                    .contains(&priority.as_str())
+                {
+                    return Err(t!("pacscript.priority").into_owned());
+                }
+                Some(priority.clone())
+            }
+            _ => None,
+        };
+        let mut relations = BTreeMap::new();
+        for field in [
+            "Provides",
+            "Conflicts",
+            "Breaks",
+            "Replaces",
+            "Recommends",
+            "Suggests",
+            "Enhances",
+        ] {
+            let field_name = field.to_lowercase();
+            let values = crate::pacscript::relations(metadata, &field_name)
+                .iter()
+                .map(|value| {
+                    crate::pacscript::output_relation(&field_name, value, &names, recipe.epoch)
+                        .map(|relation| relation.to_string())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            relations.insert(field.to_owned(), values);
+        }
+        extra.binary.insert(
+            name.clone(),
+            TranslatedBinaryMetadata {
+                homepage: crate::pacscript::scalar(metadata, "url"),
+                custom_fields: crate::pacscript_context::custom_fields(metadata)?,
+                priority,
+                relations,
+            },
+        );
+    }
+    extra.private_libdirs = crate::pacscript::relations(program.globals(), "private_libdirs");
+    for directory in &extra.private_libdirs {
+        if Path::new(directory)
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
+        {
+            return Err(t!("pacscript.private_libdirs").into_owned());
+        }
+    }
+    extra.change = "Build translated pacscript recipe.".into();
+    for input in crate::pacscript_git::prepared_inputs(&prepared.source.directory)? {
+        write!(
+            extra.change,
+            "\n  * Git source {}: {}.",
+            input.directory, input.commit
+        )
+        .unwrap();
+        for module in input.submodules {
+            write!(
+                extra.change,
+                "\n  * Git submodule {}/{}: {}.",
+                input.directory, module.directory, module.commit
+            )
+            .unwrap();
+        }
+    }
+    crate::packaging::generate_translated(prepared, suite, &extra, |debian| {
+        rules(prepared, suite, debian, program)
+    })
 }
 
 pub(crate) fn rules(
     prepared: &crate::sources::PreparedRecipe,
     suite: &str,
     debian: &Path,
+    program: &Program,
 ) -> Result<String, String> {
     let recipe = &prepared.recipe;
-    let program = recipe.pacscript.as_ref().unwrap();
     let mut runner = String::from("#!/bin/bash\nset -eE -o pipefail\n");
     runner.push_str(include_str!("pacscript-helpers.bash"));
     runner.push_str(&program.declarations());

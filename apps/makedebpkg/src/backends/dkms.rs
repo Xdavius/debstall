@@ -2,7 +2,6 @@
 
 //! DKMS source packaging and module metadata.
 //!
-//! Migration reference: `apps/makedebpkg/lib/dkms.sh`.
 
 use crate::{packaging::make_quote, sources::PreparedRecipe};
 use rust_i18n::t;

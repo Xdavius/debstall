@@ -1,9 +1,10 @@
 # makedebpkg documentation
 
 `makedebpkg` builds local Debscript recipes into Debian packages. Pacscript
-translation is available when the optional `pacstall` component is compiled in.
+translation is available through the separately installed `makedebpkg-pacscript` plugin.
 
 - [CLI reference](CLI.md) — commands, modes and options.
+- [Recipe translator protocol](TRANSLATORS.md) — external plugin interface.
 - [Debscript reference](DEBSCRIPT.md) — supported fields and defaults.
 - [Build engine guide](ENGINE.md) — source acquisition, buildsystems, packaging,
   native Debian tools, chroots, caches and Pacscript translation.

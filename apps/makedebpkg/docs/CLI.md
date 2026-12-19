@@ -17,8 +17,8 @@ makedebpkg --help
 makedebpkg --version
 ```
 
-The default mode builds the supplied local `.debscript` recipes (or `.pacscript`
-recipes when the optional Pacstall component is enabled).
+The default mode builds the supplied local `.debscript` recipes and recipe
+formats supported by installed translators.
 
 | Option                                    | Purpose                                                                           |
 | ----------------------------------------- | --------------------------------------------------------------------------------- |

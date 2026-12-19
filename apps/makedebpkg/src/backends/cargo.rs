@@ -2,7 +2,6 @@
 
 //! Cargo dependency acquisition, offline builds, tests and binary installation.
 //!
-//! Migration reference: `apps/makedebpkg/lib/cargo.sh`.
 
 use crate::{
     packaging::{make_arguments, make_quote},

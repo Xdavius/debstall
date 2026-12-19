@@ -9,7 +9,7 @@ use std::process::Command;
 
 use rust_i18n::t;
 
-use crate::build::{Environment, Plan};
+use crate::planner::{Environment, Plan};
 
 #[derive(Debug)]
 pub struct Session {

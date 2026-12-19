@@ -14,7 +14,15 @@ pub(crate) fn detect(prepared: &PreparedRecipe) -> Result<&'static str, String> 
     if recipe.kind.as_deref() == Some("dkms") {
         return Ok("dkms");
     }
-    match recipe.buildsystem.as_deref().unwrap_or("auto") {
+    match recipe.kind.as_deref() {
+        Some("binary") => return Ok("binary"),
+        Some("appimage") => return Ok("appimage"),
+        Some("deb") => return Ok("deb"),
+        Some("meta") => return Ok("meta"),
+        _ => {}
+    }
+    match recipe.buildsystem.as_deref().unwrap_or("none") {
+        "none" => return Ok("none"),
         "cargo" => return Ok("cargo"),
         "makefile" => return Ok("makefile"),
         "cmake" => return Ok("cmake"),
@@ -154,18 +162,12 @@ pub(crate) fn rules(
     if backend == "autoconf" {
         rules.push_str("\noverride_dh_autoreconf:\n");
         if !autoreconf.is_empty() {
-            let mut script = String::from("#!/bin/sh\nset -eu\n");
-            for directory in autoreconf {
-                writeln!(
-                    script,
-                    "autoreconf --force --install {}",
-                    crate::chroot::shell_quote(Path::new(&directory))?
-                )
-                .unwrap();
-            }
-            std::fs::write(debian.join("recipe-autoreconf.sh"), script)
-                .map_err(|e| e.to_string())?;
-            rules.push_str("\tdh_autoreconf /bin/sh -- debian/recipe-autoreconf.sh\n");
+            writeln!(
+                rules,
+                "\tdh_autoreconf autoreconf -- --force --install {}",
+                make_arguments(&autoreconf)
+            )
+            .unwrap();
         }
     }
     for phase in ["clean", "build", "test"] {

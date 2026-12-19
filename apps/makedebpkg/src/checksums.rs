@@ -12,7 +12,7 @@ pub fn git_source_sha256(repository: &Path, revision: &str) -> Result<String, St
     git_source_digest::<sha2::Sha256>(repository, revision)
 }
 
-pub(crate) fn git_source_sha512(repository: &Path, revision: &str) -> Result<String, String> {
+pub fn git_source_sha512(repository: &Path, revision: &str) -> Result<String, String> {
     git_source_digest::<sha2::Sha512>(repository, revision)
 }
 
@@ -132,8 +132,7 @@ pub fn verify_file_sha256(path: &Path, expected: &str) -> Result<(), String> {
     verify_file_digest::<sha2::Sha256>(path, expected, "source.sha_mismatch")
 }
 
-#[cfg(feature = "pacstall")]
-pub(crate) fn verify_file_sha512(path: &Path, expected: &str) -> Result<(), String> {
+pub fn verify_file_sha512(path: &Path, expected: &str) -> Result<(), String> {
     verify_file_digest::<sha2::Sha512>(path, expected, "source.sha512_mismatch")
 }
 

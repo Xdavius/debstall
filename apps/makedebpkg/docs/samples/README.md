@@ -32,7 +32,7 @@ Open [01-git-head/example-tool.debscript](01-git-head/example-tool.debscript).
 ## 2. Track a development branch with Cargo
 
 The engine builds itself from a named branch, with a specific Cargo source directory
-and the optional Pacstall feature enabled in all three phases. The branch floats,
+with the core package selected. The branch floats,
 so the recipe omits a fixed version and expected digest. This sample focuses on
 Cargo packaging. The catalog recipe uses the Makefile to install both the
 executable and the complete documentation.
