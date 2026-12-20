@@ -78,7 +78,9 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT
   versions, de normalisation des architectures et d’empreintes PAC. Contrôler les
   archives, la coinstallation, les dépendances, les échecs et les interruptions.
 - [ ] Valider la construction native des recettes de référence encore à vérifier,
-  dont MangoHud en Debscript amd64/i386, selon les besoins de validation.
+  dont MangoHud et libstrangle en Debscript amd64/i386, selon les besoins de
+  validation. La compilation et le test dlsym de libstrangle ont réussi sur
+  l’hôte en 32 et 64 bits ; les paquets Debian restent à construire en chroot.
 - [ ] Auditer les métadonnées de licence des autres familles de paquets.
 - [ ] Détecter les dépendances de build masquées par le chroot partagé, en
   conservant le partage de la session.
@@ -90,7 +92,25 @@ Les types existants sont `dkms`, `repository`, `binary`, `appimage`, `deb` et
 
 - [x] Accepter les archives binaires HTTPS (TAR, ZIP, etc.) et les fichiers
   locaux, avec acquisition et extraction vérifiées. Prévoir les URL et
-  empreintes adaptées à chaque architecture (`source_variants`).
+  empreintes adaptées à chaque architecture (`source.ARCH`, `sha256.ARCH`, `sourcedir.ARCH`).
+- [x] Déclarer `arch = ["all"]` dans `[package.NOM]` pour les sorties
+  indépendantes de l’architecture d’une recette Git générée ou binaire.
+- [x] Prendre en charge plusieurs archives binaires vérifiées dans une même
+  recette, via `[sources.NOM]` et les champs `source.ARCH`, `sha256.ARCH`
+  et `sourcedir.ARCH`. Les correspondances de fichiers utilisent le nom de
+  l’archive comme préfixe.
+- [x] Déclarer les répertoires de bibliothèques privées par `dh_libdir`,
+  transmis en arguments `-l` à `dpkg-shlibdeps` via `dh_shlibdeps`.
+- [x] Déclarer les sources binaires et leurs variantes dans `[package.NOM]` et
+  gérer l’héritage des checksums distants `sha256 = "remote:<URL>"`.
+- [x] Résoudre `pkgver = "latest"` via Repology pour les artefacts directs,
+  avec un cache de métadonnées, `${pkgver}` et `${version}`.
+- [x] Migrer `rust-bin` en `rust-latest-bin`, en conservant ses six paquets,
+  leurs dépendances exactes, la libstd native coinstallable, `rust-src` en
+  architecture `all` et les licences. Les archives actuelles et leur préparation
+  sont vérifiées sur amd64 et i386.
+- [ ] Valider la construction complète de `rust-latest-bin` et l’installation
+  de ses six paquets sous Debian 13 amd64 et i386.
 - [ ] Étendre l'acquisition des archives aux sources à compiler.
 - [ ] Permettre de compiler une archive source avec les systèmes de construction
   existants (Makefile, CMake, Meson, Autoconf, Cargo).
@@ -118,10 +138,10 @@ Les types existants sont `dkms`, `repository`, `binary`, `appimage`, `deb` et
     `sourcedir = "auto"` sélectionne l'unique dossier englobant avant
     d'appliquer `files` et `folders`.
   - `appimage` — extraire une AppImage et installer l’application, son lanceur,
-    ses icônes et ses fichiers desktop/AppStream, comme GOverlay.
+    ses icônes et ses fichiers desktop/AppStream.
   - `deb` — reconditionner un `.deb` amont en conservant les métadonnées et
     scripts de maintenance nécessaires, avec version et architecture vérifiées
-    ([Heroic](../../../recipes/packages/heroic-games-launcher/heroic-games-launcher.debscript), en amd64 et
+    ([Heroic](../../../recipes/packages/heroic-games-launcher-latest-deb/heroic-games-launcher-latest-deb.debscript), en amd64 et
     arm64, comme cas de référence). Suivre les releases GitHub `latest` avec
     sélection par architecture, empreinte SHA256 publiée et version lue du `.deb`.
   - `meta` — empaqueter un ensemble de dépendances, selon les besoins réels.
@@ -171,6 +191,16 @@ Les types existants sont `dkms`, `repository`, `binary`, `appimage`, `deb` et
 
 ### Évolutions selon les besoins
 
+- [ ] Étudier le renommage des paquets amont reconditionnés avec `type = "deb"`
+  selon `packages`, par exemple `heroic` vers `heroic-games-launcher`. Conserver
+  la vérification de l’identité de l’artefact et définir les adaptations du champ
+  `Package`, des relations Debian et des scripts de maintenance nécessaires à
+  une installation et une migration correctes avec APT.
+- [ ] Étudier la résolution implicite de `pkgver = "latest"` via Repology pour
+  les artefacts directs lorsque `pkgver` est absent et `repology` est renseigné.
+  Vérifier la déduction de la version des paquets et des URL, la gestion des
+  checksums distants et la priorité des versions explicites, notamment pour
+  `rust-latest-bin`.
 - [ ] Résoudre les versions exactes des sources Debian via les index `Sources` et
   Debian Snapshot, puis exploiter ces métadonnées dans la CI et le futur catalogue
   Rust. Voir la [note de conception](plan-debian-source-versions.md).

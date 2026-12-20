@@ -118,16 +118,13 @@ pub fn inspect_local_inputs(
         }
     }
     if recipe.artifact_type() && recipe.kind.as_deref() != Some("meta") {
-        let sources = std::iter::once(&recipe.source).chain(
-            recipe
-                .source_variants
-                .values()
-                .map(|variant| &variant.source),
-        );
-        for source in sources.filter(|source| !source.starts_with("https://")) {
+        for (source, _) in recipe
+            .source_inputs()
+            .filter(|(source, _)| !source.starts_with("https://"))
+        {
             if !inputs
                 .iter()
-                .any(|input| input.field == "source" && input.declared == *source)
+                .any(|input| input.field == "source" && input.declared == source)
             {
                 inputs.push(check_file(directory, "source", source)?);
             }

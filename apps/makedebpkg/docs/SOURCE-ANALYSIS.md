@@ -28,9 +28,10 @@ as placeholders for the maintainer to complete.
 
 ### Example of a future AppImage template
 
-The existing [GOverlay Pacscript](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/goverlay-bin/goverlay-bin.pacscript)
-uses a release asset. Its URL, name, architecture and checksum give a starting
-point for a future declarative recipe.
+The GOverlay 2.0 AppImage is a release asset. Its URL, name, architecture and
+checksum give a starting point for a declarative AppImage recipe. The active
+[GOverlay catalog recipe](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/goverlay-latest-deb/goverlay-latest-deb.debscript)
+now follows the upstream Debian release assets.
 
 [AppImage template](samples/future/appimage.debscript.in).
 

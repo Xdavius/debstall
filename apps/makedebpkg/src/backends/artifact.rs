@@ -58,6 +58,135 @@ pub(crate) fn latest_repository(recipe: &Recipe) -> Option<&str> {
     }
 }
 
+fn validate_location(source: &str, checksum: Option<&str>, latest: bool) -> Result<(), String> {
+    if source.starts_with("https://") {
+        if !latest && checksum.is_none() {
+            return Err(t!("artifact.checksum").into_owned());
+        }
+    } else if source.contains("://")
+        || Path::new(source)
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(t!("artifact.source").into_owned());
+    }
+    Ok(())
+}
+
+fn validate_templates(
+    recipe: &Recipe,
+    source: &str,
+    checksum: Option<&str>,
+    sourcedir: Option<&str>,
+) -> Result<(), String> {
+    let version = match recipe.pkgver.as_deref() {
+        Some("latest") => "1",
+        Some(version) => version,
+        None => "",
+    };
+    if source.starts_with("https://") {
+        crate::artifact_metadata::version_template(source, version)?;
+        if recipe.pkgver.as_deref() == Some("latest")
+            && !checksum.is_some_and(|value| value.starts_with("remote:"))
+        {
+            return Err(t!("artifact.latest_checksum").into_owned());
+        }
+    }
+    if let Some(directory) = sourcedir {
+        crate::artifact_metadata::version_template(directory, version)?;
+    }
+    if let Some(value) = checksum {
+        crate::artifact_metadata::remote_url(source, value, version)?;
+    }
+    Ok(())
+}
+
+fn validate_named_archive(
+    recipe: &Recipe,
+    source: &str,
+    checksum: Option<&str>,
+    sourcedir: Option<&str>,
+) -> Result<(), String> {
+    validate_location(source, checksum, false)?;
+    validate_templates(recipe, source, checksum, sourcedir)?;
+    if !archive(filename(source)?) {
+        return Err(t!("artifact.named_sources").into_owned());
+    }
+    if checksum.is_some_and(|digest| {
+        !digest.starts_with("remote:")
+            && (digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()))
+    }) {
+        return Err(t!("recipe.sha_value").into_owned());
+    }
+    if sourcedir.is_some_and(|directory| {
+        directory.is_empty()
+            || directory.chars().any(char::is_control)
+            || Path::new(directory)
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+    }) {
+        return Err(t!("artifact.sourcedir").into_owned());
+    }
+    Ok(())
+}
+
+fn validate_named_sources(recipe: &Recipe) -> Result<(), String> {
+    for (name, source) in &recipe.sources {
+        if !crate::config::valid_optional_group(name) && !crate::dependencies::package_name(name) {
+            return Err(t!("artifact.source_name", name = name).into_owned());
+        }
+        validate_named_archive(
+            recipe,
+            &source.source,
+            source.sha256.as_deref(),
+            source.sourcedir.as_deref(),
+        )?;
+        for (architecture, variant) in &source.variants {
+            if matches!(architecture.as_str(), "any" | "all")
+                || !crate::config::valid_target(architecture)
+                || (!recipe.arch.is_empty()
+                    && !recipe
+                        .arch
+                        .iter()
+                        .any(|arch| arch == "any" || arch == architecture))
+            {
+                return Err(t!("artifact.variant").into_owned());
+            }
+            validate_named_archive(
+                recipe,
+                &variant.source,
+                variant.sha256.as_deref(),
+                variant.sourcedir.as_deref().or(source.sourcedir.as_deref()),
+            )?;
+        }
+    }
+    let mut mappings = recipe
+        .files
+        .iter()
+        .chain(&recipe.folders)
+        .chain(
+            recipe
+                .package
+                .values()
+                .flat_map(|package| package.files.iter().chain(&package.folders)),
+        )
+        .peekable();
+    if mappings.peek().is_none() {
+        return Err(t!("artifact.mapping").into_owned());
+    }
+    for mapping in mappings {
+        let origin = mapping
+            .split_once(':')
+            .map(|(origin, _)| origin)
+            .unwrap_or("");
+        let name = origin.split('/').next().unwrap_or("");
+        if !recipe.sources.contains_key(name) {
+            return Err(t!("artifact.named_mapping", mapping = mapping).into_owned());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(recipe: &Recipe) -> Result<(), String> {
     let kind = recipe.kind.as_deref().unwrap();
     let latest = latest_repository(recipe).is_some();
@@ -104,20 +233,24 @@ pub(crate) fn validate(recipe: &Recipe) -> Result<(), String> {
         }
         return Ok(());
     }
+    if !recipe.sources.is_empty() {
+        return validate_named_sources(recipe);
+    }
     let name = filename(&recipe.source)?;
     if recipe.sourcedir.is_some() && !latest && !archive(name) {
         return Err(t!("artifact.sourcedir").into_owned());
     }
-    if recipe.source.starts_with("https://") {
-        if !latest && recipe.sha256.is_none() {
-            return Err(t!("artifact.checksum").into_owned());
+    validate_location(&recipe.source, recipe.sha256.as_deref(), latest)?;
+    if !latest {
+        validate_templates(
+            recipe,
+            &recipe.source,
+            recipe.sha256.as_deref(),
+            recipe.sourcedir.as_deref(),
+        )?;
+        if recipe.pkgver.as_deref() == Some("latest") && !recipe.source.starts_with("https://") {
+            return Err(t!("artifact.latest_checksum").into_owned());
         }
-    } else if recipe.source.contains("://")
-        || Path::new(&recipe.source)
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
-    {
-        return Err(t!("artifact.source").into_owned());
     }
     if matches!(kind, "deb" | "appimage") && recipe.binary_names().len() != 1 {
         return Err(t!("backend.single").into_owned());
@@ -189,12 +322,44 @@ pub(crate) fn acquire(
     policy: &crate::cache::CachePolicy,
 ) -> Result<(), String> {
     let bundle = root.join(directory.trim_start_matches('/'));
-    if recipe.source.starts_with("https://") {
-        let expected = recipe
-            .sha256
-            .as_deref()
-            .expect("validated checksum")
-            .to_ascii_lowercase();
+    if recipe.sources.is_empty() {
+        acquire_source(
+            root,
+            &bundle,
+            &recipe.source,
+            recipe.sha256.as_deref(),
+            inputs,
+            dest,
+            policy,
+        )
+    } else {
+        fs::create_dir(dest).map_err(|error| error.to_string())?;
+        for (name, source) in &recipe.sources {
+            acquire_source(
+                root,
+                &bundle,
+                &source.source,
+                source.sha256.as_deref(),
+                inputs,
+                &dest.join(name),
+                policy,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+fn acquire_source(
+    root: &Path,
+    bundle: &Path,
+    source: &str,
+    checksum: Option<&str>,
+    inputs: &[InputRecord],
+    dest: &Path,
+    policy: &crate::cache::CachePolicy,
+) -> Result<(), String> {
+    if source.starts_with("https://") {
+        let expected = checksum.expect("validated checksum").to_ascii_lowercase();
         let cache = root
             .join("sources-cache")
             .join(format!("artifact-{expected}"));
@@ -213,7 +378,7 @@ pub(crate) fn acquire(
                     .map_err(|e| e.to_string())?
                     .display()
             );
-            crate::sources_debian::download(root, &recipe.source, &target)?;
+            crate::sources_debian::download(root, source, &target)?;
             crate::sources::verify_file_sha256(temporary.path(), &expected)?;
             temporary.persist(&cached).map_err(|e| e.to_string())?;
         }
@@ -222,11 +387,11 @@ pub(crate) fn acquire(
     } else {
         let input = inputs
             .iter()
-            .find(|input| input.field == "source" && input.declared == recipe.source)
+            .find(|input| input.field == "source" && input.declared == source)
             .ok_or_else(|| t!("packaging.input").into_owned())?;
         fs::copy(bundle.join(&input.snapshot), dest).map_err(|e| e.to_string())?;
         crate::sources::verify_file_sha256(dest, &input.sha256)?;
-        if let Some(expected) = &recipe.sha256 {
+        if let Some(expected) = checksum {
             crate::sources::verify_file_sha256(dest, expected)?;
         }
     }
@@ -378,6 +543,36 @@ mod tests {
     }
 
     #[test]
+    fn architecture_source_fields_select_shared_and_specific_values() {
+        let content = r#"
+pkgname = "probe"
+type = "binary"
+pkgver = "1"
+arch = ["amd64", "arm64", "i386"]
+files = ["tool:/usr/bin/probe"]
+source.all = "https://example.invalid/shared.tar.xz"
+source.amd64 = "https://example.invalid/amd64.tar.xz"
+sha256.all = "remote:${source}.sha256"
+sha256.amd64 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+sourcedir.all = "auto"
+sourcedir.amd64 = "payload"
+"#;
+        let parsed = recipe(content);
+        let amd64 = parsed.for_target("trixie", "amd64").unwrap();
+        assert_eq!(amd64.source, "https://example.invalid/amd64.tar.xz");
+        assert_eq!(amd64.sha256, Some("a".repeat(64)));
+        assert_eq!(amd64.sourcedir.as_deref(), Some("payload"));
+        for architecture in ["arm64", "i386"] {
+            let shared = parsed.for_target("trixie", architecture).unwrap();
+            assert_eq!(shared.source, "https://example.invalid/shared.tar.xz");
+            assert_eq!(shared.sha256.as_deref(), Some("remote:${source}.sha256"));
+            assert_eq!(shared.sourcedir.as_deref(), Some("auto"));
+        }
+        let incomplete = content.replace("source.all =", "source.arm64 =");
+        assert!(Recipe::parse(Path::new("probe.debscript"), &incomplete).is_err());
+    }
+
+    #[test]
     fn latest_deb_uses_the_package_version_instead_of_the_release_tag() {
         let recipe = recipe(
             "pkgname='heroic-games-launcher'\npackages=['heroic']\ntype='deb'\nsource='https://github.com/owner/project/releases/latest'\narch=['amd64','arm64']",
@@ -441,6 +636,213 @@ mod tests {
                 )
                 .is_err()
             );
+        }
+    }
+
+    #[test]
+    fn named_archive_declarations_reject_ambiguous_and_unverified_sources() {
+        let content = "pkgname='probe'\ntype='binary'\npkgver='1'\narch=['amd64','i386']\nfiles=['tool/bin/probe:/usr/bin/probe']\n[sources.tool]\nsource='https://example.invalid/tool.tar.xz'\nsha256='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n[sources.tool.variants.i386]\nsource='https://example.invalid/tool-i386.tar.xz'\nsha256='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'";
+        let recipe = recipe(content);
+        assert_eq!(
+            recipe.for_target("trixie", "i386").unwrap().sources["tool"].source,
+            "https://example.invalid/tool-i386.tar.xz"
+        );
+        for invalid in [
+            content.replace("tool/bin/probe:", "unknown/bin/probe:"),
+            content.replace(
+                "[sources.tool.variants.i386]",
+                "[sources.tool.variants.arm64]",
+            ),
+            content.replace("type='binary'", "type='deb'"),
+            content.replace("pkgver='1'", "pkgver='1'\nsource='tool.tar.xz'"),
+            content.replace(
+                "sha256='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
+                "sha256='skip'",
+            ),
+            content.replace(
+                "sha256='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'",
+                "",
+            ),
+        ] {
+            assert!(
+                Recipe::parse(Path::new("probe.debscript"), &invalid).is_err(),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires bsdtar and make; uses only local fixture archives"]
+    fn named_archives_use_verified_inputs_and_target_specific_roots() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let recipe_dir = root.join("recipe");
+        fs::create_dir(&recipe_dir).unwrap();
+        for (archive, path, contents) in [
+            ("tool-amd64.tar", "tool-1/bin/tool", "amd64 tool"),
+            (
+                "tool-i386.tar",
+                "tool-1-i386/component/bin/tool",
+                "i386 tool",
+            ),
+            ("data.tar", "data-1/docs/message", "common data"),
+        ] {
+            let tree = root.join(format!("tree-{archive}"));
+            let file = tree.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, contents).unwrap();
+            run(Command::new("bsdtar")
+                .args(["-cf"])
+                .arg(recipe_dir.join(archive))
+                .arg("-C")
+                .arg(&tree)
+                .arg(path.split('/').next().unwrap()));
+        }
+        let digest = |file: &str| crate::output::digest(&recipe_dir.join(file)).unwrap();
+        let content = format!(
+            r#"
+pkgname = "probe"
+type = "binary"
+pkgver = "1"
+arch = ["amd64", "i386"]
+packages = ["probe", "probe-data"]
+dh_libdir = ["debian/probe/usr/lib/private dir", "debian/probe/usr/lib/other"]
+[sources.tool]
+source = "tool-amd64.tar"
+sha256 = "{}"
+[sources.tool.variants.i386]
+source = "tool-i386.tar"
+sha256 = "{}"
+sourcedir = "tool-1-i386/component"
+[sources.data]
+source = "data.tar"
+sha256 = "{}"
+[package.probe]
+files = ["tool/bin/tool:/usr/bin/probe"]
+[package.probe-data]
+arch = ["all"]
+folders = ["data/docs:/usr/share/probe"]
+"#,
+            digest("tool-amd64.tar"),
+            digest("tool-i386.tar"),
+            digest("data.tar")
+        );
+        let path = recipe_dir.join("probe.debscript");
+        fs::write(&path, &content).unwrap();
+        let parsed = Recipe::load(&path).unwrap();
+        for (architecture, payload) in [("amd64", "amd64 tool"), ("i386", "i386 tool")] {
+            let resolved = parsed.for_target("trixie", architecture).unwrap();
+            assert!(
+                resolved
+                    .sources
+                    .values()
+                    .all(|source| source.variants.is_empty())
+            );
+            let bundle = root.join(architecture);
+            fs::create_dir(&bundle).unwrap();
+            let inputs = crate::sources::snapshot_recipe(&path, &resolved, &bundle).unwrap();
+            assert_eq!(inputs.len(), 2);
+            let packaging = prepare(&resolved, "trixie", &bundle, &inputs).unwrap();
+            acquire(
+                root,
+                architecture,
+                &resolved,
+                &inputs,
+                &packaging.directory.join("artifact.input"),
+                &crate::cache::CachePolicy::default(),
+            )
+            .unwrap();
+            let source = bundle.join("source");
+            super::super::artifact_stage::stage(&source, &resolved, architecture).unwrap();
+            run(Command::new("make").current_dir(&source).args([
+                "-f",
+                "debian/rules",
+                "override_dh_auto_install",
+            ]));
+            assert_eq!(
+                fs::read_to_string(packaging.directory.join("probe/usr/bin/probe")).unwrap(),
+                payload
+            );
+            assert_eq!(
+                fs::read_to_string(
+                    packaging
+                        .directory
+                        .join("probe-data/usr/share/probe/message")
+                )
+                .unwrap(),
+                "common data"
+            );
+            // Exercise the generated Makefile with a stand-in for debhelper.
+            let bin = bundle.join("bin");
+            fs::create_dir(&bin).unwrap();
+            let hook = bin.join("dh_shlibdeps");
+            fs::write(&hook, "#!/bin/sh\nprintf '%s\\n' \"$@\" > shlibdeps-args\n").unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            let mut paths = vec![bin];
+            paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+            run(Command::new("make")
+                .current_dir(&source)
+                .env("PATH", std::env::join_paths(paths).unwrap())
+                .args(["-f", "debian/rules", "override_dh_shlibdeps"]));
+            let args = fs::read_to_string(source.join("shlibdeps-args")).unwrap();
+            assert_eq!(
+                args.lines().collect::<Vec<_>>(),
+                vec![
+                    "--".to_owned(),
+                    format!("-l{}/debian/probe/usr/lib/private dir", source.display()),
+                    format!("-l{}/debian/probe/usr/lib/other", source.display()),
+                ]
+            );
+        }
+        fs::write(recipe_dir.join("tool-i386.tar"), "tampered").unwrap();
+        assert!(Recipe::load(&path).is_err());
+        for invalid in [
+            content.replace("tool/bin/tool:", "unknown/bin/tool:"),
+            content.replace(
+                "[sources.tool.variants.i386]",
+                "[sources.tool.variants.arm64]",
+            ),
+            content.replace("type = \"binary\"", "type = \"deb\""),
+            content.replace("private dir", "../private dir"),
+            content
+                .replace(
+                    "source = \"tool-amd64.tar\"",
+                    "source = \"https://example.invalid/tool.tar\"",
+                )
+                .replace(&format!("sha256 = \"{}\"\n", digest("tool-amd64.tar")), ""),
+        ] {
+            assert!(Recipe::parse(&path, &invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn split_binary_artifact_can_include_architecture_independent_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let content = "pkgname='probe'\ntype='binary'\npkgver='1.2'\nsource='probe-bin'\narch=['amd64','i386']\npackages=['probe','probe-data']\ndh_libdir=['debian/probe/usr/lib']\n[package.probe]\nfiles=['probe-bin:/usr/bin/probe']\n[package.probe-data]\narch=['all']\nfiles=['probe-bin:/usr/share/probe/data']";
+        let recipe = recipe(content);
+        let packaging = prepare(&recipe, "trixie", temp.path(), &[]).unwrap();
+        let control = fs::read_to_string(packaging.directory.join("control")).unwrap();
+        assert_eq!(packaging.architecture, "any");
+        assert_eq!(packaging.binary_architectures["probe"], "any");
+        assert_eq!(packaging.binary_architectures["probe-data"], "all");
+        assert!(control.contains(
+            "Package: probe\nArchitecture: any\nDepends: ${misc:Depends}, ${shlibs:Depends}"
+        ));
+        assert!(
+            control.contains("Package: probe-data\nArchitecture: all\nDepends: ${misc:Depends}\n")
+        );
+        let rules = fs::read_to_string(packaging.directory.join("rules")).unwrap();
+        assert!(rules.contains("dh_shlibdeps -- -l\"$$(pwd)\"/'debian/probe/usr/lib'"));
+        let candidate = crate::metadata::candidate(Path::new("probe.debscript"), &recipe);
+        assert_eq!(candidate.split('|').nth(11), Some("probe;probe-data~all"));
+
+        for invalid in [
+            content.replace("arch=['all']", "arch=['amd64']"),
+            content.replace("arch=['all']", "arch=['all','i386']"),
+            content.replace("arch=['all']", "arch=['all']\ncoinstallable=true"),
+        ] {
+            assert!(Recipe::parse(Path::new("probe.debscript"), &invalid).is_err());
         }
     }
 

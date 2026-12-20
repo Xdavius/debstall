@@ -64,8 +64,8 @@ Per-output metadata can include `pkgdesc`, `gives`, `url`, `priority`,
 `arch`, `license`, `backup`, `repology`, runtime relationships,
 `autodepends`, and `coinstallable`. Regenerate the split `.SRCINFO` after
 changing those declarations. To see overrides and exact sibling dependencies
-in use, read the Rust recipe.
-[rust-bin.pacscript](https://github.com/Xdavius/debstall-recipes/blob/main/packages/rust-bin/rust-bin.pacscript)
+in use, read the historical Rust Pacscript before its Debscript migration.
+[rust-bin.pacscript](https://github.com/Xdavius/debstall-recipes/blob/5dcd207032e3ff483a186ae931bd51405b604e0d/packages/rust-bin/rust-bin.pacscript)
 
 ## Debian maintainer hooks
 

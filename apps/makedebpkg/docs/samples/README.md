@@ -56,7 +56,7 @@ A pinned tag uses the canonical Git SHA256 digest. The recipe supplies Backports
 
 Open [04-fixed-tag/xboxctl.debscript](04-fixed-tag/xboxctl.debscript).
 
-[Upstream catalog recipe](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/xboxctl/xboxctl.debscript).
+[Upstream catalog recipe](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/xboxctl-latest/xboxctl-latest.debscript).
 
 ## 5. Fixed release with Meson and multiarch
 
@@ -64,7 +64,7 @@ This recipe builds amd64 and i386 with coinstallable libraries. Per-architecture
 
 Open [05-meson-multiarch/mangohud.debscript](05-meson-multiarch/mangohud.debscript).
 
-[Upstream catalog recipe](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/mangohud/mangohud.debscript).
+[Upstream catalog recipe](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/mangohud-latest/mangohud-latest.debscript).
 
 ## 6. Pin an exact commit
 
@@ -106,7 +106,7 @@ DKMS packages contain the module sources. The recipe declares which files form t
 
 Open [10-dkms/it87-dkms.debscript](10-dkms/it87-dkms.debscript).
 
-[Upstream catalog recipe](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/it87-dkms/it87-dkms.debscript).
+[Upstream catalog recipe](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/it87-dkms-git/it87-dkms-git.debscript).
 
 ## 11. DKMS with additional firmware and modprobe configuration
 

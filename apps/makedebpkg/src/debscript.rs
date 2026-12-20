@@ -4,7 +4,7 @@
 
 use rust_i18n::t;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -73,6 +73,8 @@ impl CoinstallableFiles {
 #[serde(default, deny_unknown_fields)]
 pub struct Package {
     pub pkgdesc: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub arch: Vec<String>,
     pub coinstallable: Option<bool>,
     pub coinstallable_files: CoinstallableFiles,
     pub sourcedir: Option<String>,
@@ -128,6 +130,18 @@ pub struct Systemd {
 pub struct ArtifactSource {
     pub source: String,
     pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sourcedir: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedArtifactSource {
+    pub source: String,
+    pub sha256: Option<String>,
+    pub sourcedir: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, ArtifactSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -141,9 +155,12 @@ pub struct Recipe {
     pub optional_packages: Vec<String>,
     #[serde(default)]
     pub optional_groups: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
     pub source: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub source_variants: BTreeMap<String, ArtifactSource>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, NamedArtifactSource>,
     pub pkgver: Option<String>,
     pub epoch: Option<u64>,
     pub pkgrel: Option<String>,
@@ -194,6 +211,8 @@ pub struct Recipe {
     pub nproc_limit: Option<crate::parallelism::NprocLimit>,
     #[serde(default)]
     pub makedepends: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dh_libdir: Vec<String>,
     #[serde(default)]
     pub depends: Vec<String>,
     #[serde(default)]
@@ -229,6 +248,24 @@ impl Recipe {
             self.kind.as_deref(),
             Some("binary" | "appimage" | "deb" | "meta")
         )
+    }
+
+    pub(crate) fn source_inputs(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        std::iter::once((self.source.as_str(), self.sha256.as_deref()))
+            .filter(|(source, _)| !source.is_empty())
+            .chain(
+                self.source_variants
+                    .values()
+                    .map(|variant| (variant.source.as_str(), variant.sha256.as_deref())),
+            )
+            .chain(self.sources.values().flat_map(|source| {
+                std::iter::once((source.source.as_str(), source.sha256.as_deref())).chain(
+                    source
+                        .variants
+                        .values()
+                        .map(|variant| (variant.source.as_str(), variant.sha256.as_deref())),
+                )
+            }))
     }
 
     pub fn automatic_packages(&self) -> bool {
@@ -308,19 +345,39 @@ impl Recipe {
         if let Some(variant) = recipe.source_variants.remove(_architecture) {
             recipe.source = variant.source;
             recipe.sha256 = variant.sha256;
+            if variant.sourcedir.is_some() {
+                recipe.sourcedir = variant.sourcedir;
+            }
         }
         recipe.source_variants.clear();
+        for source in recipe.sources.values_mut() {
+            if let Some(variant) = source.variants.remove(_architecture) {
+                source.source = variant.source;
+                source.sha256 = variant.sha256;
+                if variant.sourcedir.is_some() {
+                    source.sourcedir = variant.sourcedir;
+                }
+            }
+            source.variants.clear();
+        }
         Ok(recipe)
     }
-    pub(crate) fn binary_architecture<'a>(&self, _name: &str, fallback: &'a str) -> &'a str {
+    pub(crate) fn binary_architecture<'a>(&self, name: &str, fallback: &'a str) -> &'a str {
         if let Some(translation) = &self.translation {
-            if let Some(architectures) = translation.architectures.get(_name) {
+            if let Some(architectures) = translation.architectures.get(name) {
                 return if architectures.iter().any(|arch| arch == "all") {
                     "all"
                 } else {
                     "any"
                 };
             }
+        }
+        if self
+            .package
+            .get(name)
+            .is_some_and(|package| package.arch == ["all"])
+        {
+            return "all";
         }
         fallback
     }
@@ -384,25 +441,12 @@ impl Recipe {
                 path: path.into(),
                 message,
             })?;
-        if let (Some(expected), Some(source)) = (
-            recipe.sha256.as_deref(),
-            inputs
-                .iter()
-                .find(|input| input.field == "source" && input.declared == recipe.source),
-        ) {
-            crate::sources::verify_file_sha256(&source.path, expected).map_err(|message| {
-                RecipeError {
-                    path: path.into(),
-                    message,
-                }
-            })?;
-        }
-        for variant in recipe.source_variants.values() {
+        for (source, checksum) in recipe.source_inputs() {
             if let (Some(expected), Some(input)) = (
-                variant.sha256.as_deref(),
+                checksum,
                 inputs
                     .iter()
-                    .find(|input| input.field == "source" && input.declared == variant.source),
+                    .find(|input| input.field == "source" && input.declared == source),
             ) {
                 crate::sources::verify_file_sha256(&input.path, expected).map_err(|message| {
                     RecipeError {
@@ -494,6 +538,8 @@ impl Recipe {
                 .entry("arch")
                 .or_insert_with(|| toml::Value::Array(vec![toml::Value::String("all".into())]));
         }
+        normalize_architecture_sources(&mut table).map_err(&error)?;
+        normalize_package_sources(&mut table).map_err(&error)?;
         let recipe: Self =
             toml::Value::Table(table)
                 .try_into()
@@ -588,8 +634,18 @@ impl Recipe {
                 return Err(t!("recipe.coinstallable").into_owned());
             }
         }
-        if self.source.is_empty() {
+        if self.source.is_empty() && self.sources.is_empty() {
             return Err(t!("recipe.empty_source").into());
+        }
+        if !self.sources.is_empty()
+            && (self.kind.as_deref() != Some("binary")
+                || !self.source.is_empty()
+                || self.sha256.is_some()
+                || !self.source_variants.is_empty()
+                || self.sourcedir.is_some()
+                || self.from.is_some())
+        {
+            return Err(t!("artifact.named_sources").into_owned());
         }
         let artifact = self.artifact_type();
         let git = self.from.as_deref() == Some("git") && !artifact;
@@ -616,7 +672,25 @@ impl Recipe {
                 candidate.source_variants.clear();
                 candidate.source = variant.source.clone();
                 candidate.sha256 = variant.sha256.clone();
+                if variant.sourcedir.is_some() {
+                    candidate.sourcedir = variant.sourcedir.clone();
+                }
                 candidate.validate()?;
+            }
+        }
+        if !self.dh_libdir.is_empty()
+            && !(self.kind.as_deref() == Some("binary") || (git && self.kind.is_none()))
+        {
+            return Err(t!("recipe.dh_libdir").into_owned());
+        }
+        for directory in &self.dh_libdir {
+            relative_path("dh_libdir", directory)?;
+            if !Path::new(directory)
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+                || directory.contains(':')
+            {
+                return Err(t!("recipe.dh_libdir").into_owned());
             }
         }
         let direct_files =
@@ -714,6 +788,13 @@ impl Recipe {
                 return Err(t!("recipe.sha_skip").into_owned());
             }
             Some("skip") => {}
+            Some(value) if value.starts_with("remote:") && artifact && !latest_artifact => {
+                crate::artifact_metadata::remote_url(
+                    &self.source,
+                    value,
+                    self.pkgver.as_deref().unwrap_or("1"),
+                )?;
+            }
             Some(value) if value.len() == 64 && value.bytes().all(|c| c.is_ascii_hexdigit()) => {}
             Some(_) => return Err(t!("recipe.sha_value").into_owned()),
             None if git && !floating_git => return Err(t!("recipe.sha_required").into_owned()),
@@ -874,6 +955,15 @@ impl Recipe {
             if !package_name(name) || (!self.automatic_packages() && !names.contains(name)) {
                 return Err(t!("recipe.unlisted_package", name = name).into_owned());
             }
+            if !package.arch.is_empty()
+                && (package.arch != ["all"]
+                    || !(self.kind.as_deref() == Some("binary")
+                        || (git
+                            && self.kind.is_none()
+                            && self.buildsystem.as_deref() != Some("cargo"))))
+            {
+                return Err(t!("recipe.package_arch", name = name).into_owned());
+            }
             for (script, value) in package.scripts.entries() {
                 if let Some(value) = value {
                     relative_path(&format!("package.{name}.scripts.{script}"), value)?;
@@ -934,7 +1024,14 @@ impl Recipe {
         }) {
             return Err(t!("recipe.revision").into());
         }
-        if self
+        if self.pkgver.as_deref() == Some("latest") {
+            if !matches!(self.kind.as_deref(), Some("binary" | "deb" | "appimage"))
+                || latest_artifact
+            {
+                return Err(t!("artifact.repology_project").into_owned());
+            }
+            crate::artifact_metadata::repology_project(self)?;
+        } else if self
             .pkgver
             .as_deref()
             .is_some_and(|s| !crate::dependencies::valid_version(s))
@@ -980,6 +1077,11 @@ impl Recipe {
                 single_line(field, value)?;
             }
         }
+        let template_version = match self.pkgver.as_deref() {
+            Some("latest") => "1",
+            Some(version) => version,
+            None => "",
+        };
         for (field, values) in [
             ("depends", &self.depends),
             ("makedepends", &self.makedepends),
@@ -992,12 +1094,16 @@ impl Recipe {
             ("enhances", &self.enhances),
         ] {
             for value in values {
-                crate::dependencies::Relation::parse(field, value)?;
+                let value =
+                    crate::artifact_metadata::relation_template(self, value, template_version)?;
+                crate::dependencies::Relation::parse(field, &value)?;
             }
         }
         for (name, package) in &self.package {
             for value in &package.depends {
-                crate::dependencies::Relation::parse(&format!("package.{name}.depends"), value)?;
+                let value =
+                    crate::artifact_metadata::relation_template(self, value, template_version)?;
+                crate::dependencies::Relation::parse(&format!("package.{name}.depends"), &value)?;
             }
         }
         for value in [&self.url, &self.dkms_name].into_iter().flatten() {
@@ -1018,6 +1124,217 @@ impl Recipe {
         }
         Ok(())
     }
+}
+
+fn normalize_architecture_sources(table: &mut toml::Table) -> Result<(), String> {
+    let architectures: Vec<String> = table
+        .get("arch")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    normalize_source_fields(table, "source_variants", &architectures)?;
+    for (field, variants) in [("package", "source_variants"), ("sources", "variants")] {
+        if let Some(entries) = table.get_mut(field).and_then(toml::Value::as_table_mut) {
+            for (_, entry) in entries.iter_mut() {
+                if let Some(entry) = entry.as_table_mut() {
+                    normalize_source_fields(entry, variants, &architectures)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// Keep the internal artifact model shared with legacy recipes and translated inputs.
+fn normalize_source_fields(
+    table: &mut toml::Table,
+    variants_field: &str,
+    architectures: &[String],
+) -> Result<(), String> {
+    let fields = ["source", "sha256", "sourcedir"];
+    if !fields
+        .iter()
+        .any(|field| table.get(*field).is_some_and(toml::Value::is_table))
+    {
+        return Ok(());
+    }
+    if table.contains_key(variants_field) || !table.contains_key("source") {
+        return Err(t!("artifact.architecture_fields").into_owned());
+    }
+    let unrestricted = architectures.is_empty() || architectures.iter().any(|arch| arch == "any");
+    let mut targets = BTreeSet::new();
+    for field in fields {
+        if let Some(map) = table.get(field).and_then(toml::Value::as_table) {
+            if map.is_empty() || map.values().any(|value| !value.is_str()) {
+                return Err(t!("artifact.architecture_fields").into_owned());
+            }
+            for architecture in map.keys().filter(|arch| arch.as_str() != "all") {
+                if architecture == "any"
+                    || !crate::config::valid_target(architecture)
+                    || (!unrestricted && !architectures.contains(architecture))
+                {
+                    return Err(t!("artifact.variant").into_owned());
+                }
+                targets.insert(architecture.clone());
+            }
+            if !map.contains_key("all")
+                && (unrestricted || architectures.iter().any(|arch| !map.contains_key(arch)))
+            {
+                return Err(t!("artifact.architecture_missing", field = field).into_owned());
+            }
+        }
+    }
+    let select = |architecture: &str| -> toml::Table {
+        fields
+            .iter()
+            .filter_map(|field| {
+                let value = table.get(*field)?;
+                let selected = match value.as_table() {
+                    Some(map) => map.get(architecture).or_else(|| map.get("all"))?,
+                    None => value,
+                };
+                Some(((*field).to_owned(), selected.clone()))
+            })
+            .collect()
+    };
+    let has_common_defaults = fields.iter().all(|field| {
+        table
+            .get(*field)
+            .and_then(toml::Value::as_table)
+            .is_none_or(|map| map.contains_key("all"))
+    });
+    let default_arch = if has_common_defaults {
+        "all"
+    } else {
+        architectures.first().map_or("all", String::as_str)
+    };
+    let defaults = select(default_arch);
+    targets.remove(default_arch);
+    let variants: toml::Table = targets
+        .into_iter()
+        .map(|architecture| {
+            let values = select(&architecture);
+            (architecture, toml::Value::Table(values))
+        })
+        .collect();
+    for field in fields {
+        table.remove(field);
+    }
+    table.extend(defaults);
+    if !variants.is_empty() {
+        table.insert(variants_field.into(), toml::Value::Table(variants));
+    }
+    Ok(())
+}
+
+fn normalize_package_sources(table: &mut toml::Table) -> Result<(), String> {
+    let mut package_sources = toml::Table::new();
+    if let Some(packages) = table.get_mut("package").and_then(toml::Value::as_table_mut) {
+        for (name, value) in packages {
+            let Some(package) = value.as_table_mut() else {
+                continue;
+            };
+            let Some(source) = package.remove("source") else {
+                continue;
+            };
+            let mut archive = toml::Table::new();
+            archive.insert("source".into(), source);
+            for field in ["sha256", "sourcedir"] {
+                if let Some(value) = package.remove(field) {
+                    archive.insert(field.into(), value);
+                }
+            }
+            if let Some(variants) = package.remove("source_variants") {
+                archive.insert("variants".into(), variants);
+            }
+            for field in ["files", "folders"] {
+                if let Some(mappings) = package.get_mut(field).and_then(toml::Value::as_array_mut) {
+                    for value in mappings {
+                        if let Some(mapping) = value.as_str() {
+                            let qualified = if let Some(shared) = mapping.strip_prefix('@') {
+                                shared.to_owned()
+                            } else {
+                                format!("{name}/{mapping}")
+                            };
+                            *value = toml::Value::String(qualified);
+                        }
+                    }
+                }
+            }
+            package_sources.insert(name.clone(), toml::Value::Table(archive));
+        }
+    }
+    let default = table
+        .get("sha256")
+        .and_then(toml::Value::as_str)
+        .filter(|value| value.starts_with("remote:"))
+        .map(str::to_owned);
+    if package_sources.is_empty() && !table.contains_key("sources") {
+        if let Some(checksum) = default {
+            if let Some(variants) = table
+                .get_mut("source_variants")
+                .and_then(toml::Value::as_table_mut)
+            {
+                for variant in variants
+                    .iter_mut()
+                    .filter_map(|(_, value)| value.as_table_mut())
+                {
+                    variant
+                        .entry("sha256")
+                        .or_insert_with(|| toml::Value::String(checksum.clone()));
+                }
+            }
+        }
+        return Ok(());
+    }
+    if default.is_some() {
+        table.remove("sha256");
+    }
+    let sources = table
+        .entry("sources")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
+        .as_table_mut()
+        .ok_or_else(|| t!("artifact.named_sources").into_owned())?;
+    for (name, source) in package_sources {
+        if sources.insert(name.clone(), source).is_some() {
+            return Err(t!("artifact.duplicate_source", name = name).into_owned());
+        }
+    }
+    for (_, value) in sources.iter_mut() {
+        let Some(source) = value.as_table_mut() else {
+            continue;
+        };
+        if let Some(default) = &default {
+            source
+                .entry("sha256")
+                .or_insert_with(|| toml::Value::String(default.clone()));
+        }
+        let inherited = source
+            .get("sha256")
+            .and_then(toml::Value::as_str)
+            .filter(|value| value.starts_with("remote:"))
+            .map(str::to_owned)
+            .or_else(|| default.clone());
+        if let Some(checksum) = inherited {
+            if let Some(variants) = source
+                .get_mut("variants")
+                .and_then(toml::Value::as_table_mut)
+            {
+                for variant in variants
+                    .iter_mut()
+                    .filter_map(|(_, value)| value.as_table_mut())
+                {
+                    variant
+                        .entry("sha256")
+                        .or_insert_with(|| toml::Value::String(checksum.clone()));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_description(field: &str, description: &str) -> Result<(), String> {

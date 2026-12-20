@@ -7,7 +7,7 @@ See [the samples](samples/README.md) for complete examples and source analysis c
 
 ## Required fields and source modes
 
-Every recipe declares `pkgname`; all types except `meta` also declare `source`. `pkgname` is the single name
+Every recipe declares `pkgname`; recipes other than `meta` declare `source` or, for binary archives, `sources`. `pkgname` is the single name
 of the recipe and the generated source package. `packages` lists the main
 binary outputs when explicitly selected. `package.optional` lists additional
 binary outputs that can be selected individually. For generated Git, DKMS
@@ -61,26 +61,69 @@ A repository configuration recipe declares `source = "repository"`,
 its package is architecture independent. See the [repository section](ENGINE.md#repository-recipes-and-metadata)
 for keys, preferences, exact suites and variants.
 
+## Recipe naming conventions
+
+Use a recipe name that makes its acquisition method and update policy visible
+in the catalogue. The following suffixes are recommended. A fixed source
+version or a named Debian source can use the plain project name.
+
+| Recipe suffix | Source and update policy |
+| --- | --- |
+| `-latest` | Compile the latest published stable Git release (`from = "git"`, `release = "latest"`). |
+| `-git` | Follow Git HEAD or a named development branch. |
+| `-bin` | Package a precompiled binary or archive at a fixed version. |
+| `-deb` | Repackage an upstream Debian binary at a fixed version. |
+| `-appimage` | Package an AppImage at a fixed version. |
+| `-latest-bin` | Follow the latest published stable binary or archive release. |
+| `-latest-deb` | Follow the latest published stable `.deb` release. |
+| `-latest-appimage` | Follow the latest published stable AppImage release. |
+| `-dkms` | Package a DKMS module at a fixed source version. |
+| `-dkms-git` | Follow Git HEAD or a named branch for a DKMS module. |
+| `-repo` | Install an APT repository configuration. |
+
+Use the recipe name for `pkgname`, the catalogue directory and the Debscript
+filename. When a suffix is added to the recipe name, declare the actual Debian
+binary package in `packages` to retain its established name for APT and package
+dependencies.
+
+```toml
+pkgname = "mangohud-latest"
+packages = ["mangohud"]
+source = "https://github.com/flightlessmango/MangoHud.git"
+from = "git"
+release = "latest"
+buildsystem = "meson"
+```
+
+A recipe following a moving Git reference normally omits `pkgver` and `sha256`
+so the engine can resolve the upstream version and record the acquired commit
+and digest. For a floating release artifact, the engine verifies the published
+SHA256 of the selected asset. These naming conventions describe the recipe;
+source selection and packaging are controlled by the declared fields.
+
 ## Prebuilt artifacts and metapackages
 
 The `binary`, `deb` and `appimage` types take an HTTPS URL or a file relative
 to the recipe as `source`. Specify `pkgver` and the supported Debian
-architectures. HTTPS artifacts require a SHA256 checksum of the file itself.
+architectures. A direct artifact can use `pkgver = "latest"` with Repology. HTTPS
+artifacts require a fixed or published remote SHA256 checksum.
 Local files are snapshotted and any declared checksum is verified. For a
-different artifact on another supported architecture, use `source_variants`.
+different artifact on another supported architecture, use `source.ARCH` with
+Debian architecture names. `sha256.ARCH` and `sourcedir.ARCH` follow the same
+format. A scalar value is shared by all architectures. Within a map, `.all`
+provides a common fallback; otherwise declare a value for every supported
+architecture. The previous `source_variants` tables remain readable.
 
 ```toml
 pkgname = "example-tool"
 type = "binary"
 pkgver = "1.2"
 arch = ["amd64", "arm64"]
-source = "https://example.org/tool-amd64.tar.gz"
-sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+source.amd64 = "https://example.org/tool-amd64.tar.gz"
+source.arm64 = "https://example.org/tool-arm64.tar.gz"
+sha256.amd64 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+sha256.arm64 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 files = ["tool:/usr/bin/example-tool"]
-
-[source_variants.arm64]
-source = "https://example.org/tool-arm64.tar.gz"
-sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 ```
 
 - `binary` extracts archives using libarchive or stages an individual file.
@@ -131,7 +174,7 @@ digest when available. The downloaded files are always checked against a
 SHA256 value. The version comes from the release tag for binary and AppImage
 packages, or from the downloaded package's control metadata for `.deb` files.
 An explicit `pkgver` takes precedence (and is checked for an upstream `.deb`).
-Use `source_variants` with fixed artifact URLs. Release metadata respects the
+Use architecture-specific `source.ARCH` with fixed artifact URLs. Release metadata respects the
 cache TTL and `--refresh`; all architectures in a single invocation use the
 same release. Validation and planning remain offline.
 
@@ -144,6 +187,115 @@ source = "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher.git"
 from = "git"
 release = "latest"
 ```
+
+## Multiple binary archives
+
+For `type = "binary"`, use named `[sources.NAME]` tables to assemble multiple
+fixed-version archives. Each archive is verified separately and extracted into
+its own directory inside the build environment. The name prefixes `files` and
+`folders` mappings so that identically named entries in different archives
+remain independent. Local files are snapshotted and verified as usual; remote
+archives require their own SHA256.
+
+Each named source has its own `source`, `sha256` and optional `sourcedir`.
+The default `sourcedir = "auto"` selects the unique enclosing directory. Use
+`source.ARCH`, `sha256.ARCH` and `sourcedir.ARCH` inside `[sources.NAME]`
+to select the archive for a target architecture. The recipe has one
+version for all archives and output packages.
+
+```toml
+pkgname = "example-bin"
+type = "binary"
+pkgver = "1.2"
+arch = ["amd64", "i386"]
+packages = ["example", "example-data"]
+
+[sources.tool]
+source.amd64 = "https://example.org/tool-amd64.tar.xz"
+source.i386 = "https://example.org/tool-i386.tar.xz"
+sha256.amd64 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+sha256.i386 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+sourcedir.all = "auto"
+sourcedir.i386 = "tool-1.2-i386/payload"
+
+[sources.data]
+source = "https://example.org/data.tar.xz"
+sha256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+[package.example]
+files = ["tool/bin/example:/usr/bin/example"]
+
+[package.example-data]
+arch = ["all"]
+folders = ["data/share:/usr/share/example"]
+```
+
+Named sources replace the single-source declaration, including the recipe-level
+`source`, `sha256` and `sourcedir` fields. These archives use
+explicit versions and checksums; floating GitHub assets retain the single-source
+format.
+
+## Sources grouped by binary package
+
+For `type = "binary"`, an individual `[package.NAME]` may declare its own
+`source`, `sha256` and `sourcedir`, each optionally keyed by architecture. The
+archive belongs to that output, so its `files` and `folders` use paths relative
+to the selected archive root. The root is automatically selected when the
+archive has one enclosing directory. Use `@NAME/path` for an explicit mapping
+from another package's archive or a named `[sources.NAME]` archive. Common
+archives can still be declared in `[sources.NAME]`.
+
+```toml
+pkgname = "example-latest-bin"
+type = "binary"
+packages = ["example", "example-data"]
+pkgver = "latest"
+repology = ["project: example"]
+arch = ["amd64", "i386"]
+sha256 = "remote:${source}.sha256"
+
+[package.example]
+source.amd64 = "https://example.org/example-${pkgver}-amd64.tar.xz"
+source.i386 = "https://example.org/example-${pkgver}-i386.tar.xz"
+depends = ["example-data=${version}"]
+folders = ["bin:/usr/bin"]
+
+[package.example-data]
+source = "https://example.org/example-data-${pkgver}.tar.xz"
+arch = ["all"]
+folders = ["share:/usr/share"]
+```
+
+A recipe-level `sha256 = "remote:..."` is the default for named sources and
+package sources. A remote checksum declared on an individual source is also
+inherited by its architecture variants when the variant has no explicit
+checksum. Each variant may provide a fixed digest or a different remote URL.
+A fixed digest is specific to its source.
+
+## Remote checksums and Repology version resolution
+
+For a direct HTTPS artifact, `sha256` can be a fixed digest or
+`remote:<HTTPS URL>`. In remote references, `${source}` expands to the resolved
+artifact URL and `${pkgver}` to the upstream version. A standalone `.sha256`
+file or a checksum list in GNU `sha256sum` format can be used. The resolver
+requires one matching entry for the artifact filename, or a single bare digest
+when the file contains only that digest. The engine verifies the downloaded
+artifact against the retrieved SHA256. A malformed response, missing or
+ambiguous entry, or failed download aborts the build.
+
+Direct `binary`, `deb` and `appimage` recipes may declare `pkgver = "latest"`
+with one `repology = ["project: NAME"]` entry. The engine queries Repology for a
+unique valid `newest` version and uses remote checksums for HTTPS artifacts.
+`${pkgver}` can appear in artifact URLs and archive source directory paths.
+Dependencies can use `${pkgver}` for the upstream version and `${version}`
+for the generated Debian package version including the packaging revision.
+For a followed `.deb`, Repology selects the release URL and the downloaded
+package's control metadata provides its full Debian version.
+Metadata resolution takes place during construction, before artifact acquisition;
+validation and planning remain offline. The metadata respects the normal cache
+TTL and `--refresh`, and is resolved consistently across the target groups in
+one invocation. GitHub latest release recipes retain their existing resolution
+mechanism.
 
 ## Versions, descriptions and defaults
 
@@ -258,6 +410,46 @@ Git phase arguments.
 
 The native helpers follow [dh_auto_configure](https://manpages.debian.org/trixie/debhelper/dh_auto_configure.1.en.html)
 and [dh_autoreconf](https://manpages.debian.org/trixie/dh-autoreconf/dh_autoreconf.1.en.html).
+
+## Private shared libraries
+
+`dh_libdir` is an optional setting for generated Git and binary artifact
+recipes. Use it when the standard Debian `dh_shlibdeps` lookup needs additional
+search directories, for example to locate libraries in private directories or
+other binary package staging trees. Paths are literal and relative to the
+root of the generated build directory. They are forwarded as individual `-l`
+arguments to `dpkg-shlibdeps` through `dh_shlibdeps`, using absolute paths
+inside the chroot at execution time.
+
+```toml
+dh_libdir = ["debian/example/usr/lib/private", "debian/example-data/usr/lib/example"]
+```
+
+The standard shared-library dependency calculation continues to run, including
+its normal checks for dependency information. Native Debian source packages
+retain their upstream rules. See [dh_shlibdeps](https://manpages.debian.org/trixie/debhelper/dh_shlibdeps.1.en.html).
+
+## Architecture-independent binary outputs
+
+In a generated Git or `type = "binary"` recipe, `[package.NAME]` may declare
+`arch = ["all"]` for architecture-independent data. The recipe's global `arch`
+still determines which target architectures can be built. Outputs without a
+package-specific `arch` inherit the recipe's architecture policy. For example,
+a recipe can produce a native executable and common data in the same build.
+
+```toml
+pkgname = "example"
+packages = ["example", "example-data"]
+arch = ["amd64", "i386"]
+
+[package.example-data]
+arch = ["all"]
+```
+
+This override is supported for generated Git packages except Cargo and for
+binary artifacts. Native Debian sources and repackaged Debian binaries retain
+the upstream architecture declarations. An independent binary output cannot be
+coinstallable across architectures.
 
 ## Several binaries from one source directory
 

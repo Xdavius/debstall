@@ -119,6 +119,7 @@ pub fn run_with_sources(
     let cache = crate::cache::Cache::new(cache_root.clone());
     let policy = config.cache_policy()?;
     let mut latest_releases = BTreeMap::new();
+    let mut artifact_metadata = crate::artifact_metadata::Resolver::default();
     let mut sessions = Vec::new();
     let mut outputs = Vec::new();
     for (group_index, (environment, jobs)) in plan.groups.iter().enumerate() {
@@ -268,6 +269,7 @@ pub fn run_with_sources(
                         recipe.validate()?;
                     }
                 }
+                artifact_metadata.resolve(&mut recipe, &cache, &policy)?;
                 let packaging = if recipe.kind.as_deref() == Some("repository") {
                     Some(crate::repository::prepare_with_inputs(
                         &job.path,
@@ -597,6 +599,11 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                 &build_recipe,
                 &work.architecture,
             )?);
+            let version = build_recipe
+                .pkgver
+                .clone()
+                .expect("resolved Debian version");
+            crate::artifact_metadata::expand_relations(&mut build_recipe, &version)?;
             build_recipe.validate()?;
             let packaging = crate::backends::artifact::prepare(
                 &build_recipe,

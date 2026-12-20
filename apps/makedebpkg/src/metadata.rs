@@ -84,6 +84,7 @@ pub fn shell(recipe: &Recipe) -> String {
         ("build", &recipe.overrides.build),
         ("install", &recipe.overrides.install),
         ("makedepends", &recipe.makedepends),
+        ("dh_libdir", &recipe.dh_libdir),
         ("depends", &recipe.depends),
         ("license", &recipe.license),
         ("maintainer", &recipe.maintainer),
@@ -144,14 +145,18 @@ pub fn candidate(path: &Path, recipe: &Recipe) -> String {
         .filter(|architectures| !architectures.is_empty())
         .unwrap_or(&recipe.arch)
         .join(",");
-    let upstream = recipe.pkgver.as_deref().or_else(|| {
-        recipe
-            .tag
-            .as_deref()
-            .or(recipe.release.as_deref())
-            .map(|value| value.trim_start_matches('v'))
-            .filter(|version| crate::dependencies::valid_version(version))
-    });
+    let upstream = recipe
+        .pkgver
+        .as_deref()
+        .filter(|version| crate::dependencies::valid_version(version))
+        .or_else(|| {
+            recipe
+                .tag
+                .as_deref()
+                .or(recipe.release.as_deref())
+                .map(|value| value.trim_start_matches('v'))
+                .filter(|version| crate::dependencies::valid_version(version))
+        });
     let version = upstream
         .map(|version| recipe.generated_version(version))
         .unwrap_or_default();
@@ -179,13 +184,27 @@ pub fn candidate(path: &Path, recipe: &Recipe) -> String {
                 .join(",")
         })
         .unwrap_or_else(|| recipe.target.as_deref().unwrap_or("all").to_string());
+    let outputs = names
+        .iter()
+        .map(|name| {
+            if recipe
+                .package
+                .get(name)
+                .is_some_and(|package| package.arch == ["all"])
+            {
+                format!("{name}~all")
+            } else {
+                name.clone()
+            }
+        })
+        .collect::<Vec<_>>();
     format!(
         "{base}|{kind}|{source}|{}|{}|{architecture}|{version}|{description}|{}|true|{}|{}|{}|{}|{}",
         recipe.from.as_deref().unwrap_or(""),
         target,
         path.file_name().unwrap_or_default().to_string_lossy(),
         recipe.debian_backports,
-        names.join(";"),
+        outputs.join(";"),
         recipe.optional_names().join(";"),
         recipe.automatic_packages(),
         optional_group_entries(recipe).join(";")

@@ -212,9 +212,10 @@ fn generate_inner(
         "meson" => &["meson", "ninja-build", "pkgconf"][..],
         "autoconf" => &["autoconf", "automake", "libtool", "dh-autoreconf"][..],
         "binary"
-            if crate::backends::artifact::archive(crate::backends::artifact::filename(
-                &recipe.source,
-            )?) =>
+            if !recipe.sources.is_empty()
+                || crate::backends::artifact::archive(crate::backends::artifact::filename(
+                    &recipe.source,
+                )?) =>
         {
             &["libarchive-tools"][..]
         }
@@ -240,14 +241,17 @@ fn generate_inner(
     {
         build_depends.push("rustc".into());
     }
-    let independent = recipe.arch.iter().any(|a| a == "all");
-    let independent = if translated.is_some() {
-        names
-            .iter()
-            .all(|n| recipe.binary_architecture(n, "any") == "all")
+    let default_architecture = if translated.is_none() && recipe.arch.iter().any(|a| a == "all") {
+        "all"
     } else {
-        independent
+        "any"
     };
+    let independent = names
+        .iter()
+        .all(|name| recipe.binary_architecture(name, default_architecture) == "all");
+    if backend == "cargo" && independent {
+        return Err(t!("recipe.cargo_arch").into_owned());
+    }
     let architecture = if matches!(backend, "dkms" | "meta") || independent {
         "all"
     } else {
@@ -378,6 +382,16 @@ fn generate_inner(
     std::fs::write(debian.join("source/format"), "3.0 (quilt)\n").map_err(|e| e.to_string())?;
     let change = if let Some(extra) = translated {
         extra.change.clone()
+    } else if !recipe.sources.is_empty() {
+        let sources = recipe
+            .sources
+            .values()
+            .map(|source| source.source.as_str())
+            .collect::<Vec<_>>();
+        format!(
+            "Package verified archives from a debscript recipe.\n    {}",
+            sources.join("\n    ")
+        )
     } else if recipe.artifact_type() {
         format!("Package {} from a debscript recipe.", recipe.source)
     } else {
@@ -464,7 +478,14 @@ fn generate_inner(
             }
         }
         if !recipe.is_translated() {
-            rules.push_str("\tdh_shlibdeps\n");
+            rules.push_str("\tdh_shlibdeps");
+            if !recipe.dh_libdir.is_empty() {
+                rules.push_str(" --");
+                for directory in &recipe.dh_libdir {
+                    write!(rules, " -l\"$$(pwd)\"/{}", make_quote(directory)).unwrap();
+                }
+            }
+            rules.push('\n');
         }
     }
     if backend == "appimage" {
@@ -484,7 +505,17 @@ fn generate_inner(
         }
         std::fs::copy(license, debian.join("copyright")).map_err(|e| e.to_string())?;
     } else {
-        std::fs::write(debian.join("copyright"), format!("Source: {}\nLicense identifiers declared by the recipe: {}\nRefer to upstream source files for copyright and full license text.\n", recipe.source, recipe.license.join(", "))).map_err(|e| e.to_string())?;
+        let source = if recipe.sources.is_empty() {
+            recipe.source.clone()
+        } else {
+            recipe
+                .sources
+                .values()
+                .map(|source| source.source.as_str())
+                .collect::<Vec<_>>()
+                .join("\n ")
+        };
+        std::fs::write(debian.join("copyright"), format!("Source: {source}\nLicense identifiers declared by the recipe: {}\nRefer to upstream source files for copyright and full license text.\n", recipe.license.join(", "))).map_err(|e| e.to_string())?;
     }
     rustix::fs::renameat_with(
         rustix::fs::CWD,
@@ -494,10 +525,20 @@ fn generate_inner(
         rustix::fs::RenameFlags::NOREPLACE,
     )
     .map_err(|e| e.to_string())?;
-    let binary_architectures = if translated.is_some() {
+    let binary_architectures = if translated.is_some()
+        || recipe
+            .package
+            .values()
+            .any(|package| !package.arch.is_empty())
+    {
         names
             .iter()
-            .map(|name| (name.clone(), recipe.binary_architecture(name, "any").into()))
+            .map(|name| {
+                (
+                    name.clone(),
+                    recipe.binary_architecture(name, architecture).into(),
+                )
+            })
             .collect()
     } else {
         Default::default()

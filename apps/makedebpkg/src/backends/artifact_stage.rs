@@ -5,6 +5,7 @@
 use crate::debscript::Recipe;
 use rust_i18n::t;
 use std::{
+    collections::BTreeMap,
     fs,
     io::Read,
     os::unix::fs::PermissionsExt,
@@ -20,19 +21,25 @@ pub(super) fn stage(source: &Path, recipe: &Recipe, architecture: &str) -> Resul
     fs::create_dir(&work).map_err(|error| error.to_string())?;
     fs::create_dir(&stage).map_err(|error| error.to_string())?;
 
-    let artifact = if recipe.kind.as_deref() == Some("appimage") {
+    let mut archives = BTreeMap::new();
+    let artifact = if !recipe.sources.is_empty() {
+        for (name, source) in &recipe.sources {
+            let directory = work.join(name);
+            fs::create_dir(&directory).map_err(|error| error.to_string())?;
+            let root = extract_archive(
+                &input.join(name),
+                &directory,
+                source.sourcedir.as_deref().unwrap_or("auto"),
+            )?;
+            archives.insert(name.as_str(), root);
+        }
+        work
+    } else if recipe.kind.as_deref() == Some("appimage") {
         extract_appimage(&input, &work, architecture)?
     } else {
         let filename = super::artifact::filename(&recipe.source)?;
         if super::artifact::archive(filename) {
-            crate::engine::checked(
-                Command::new("bsdtar")
-                    .args(["--no-same-owner", "-xf"])
-                    .arg(&input)
-                    .arg("-C")
-                    .arg(&work),
-            )?;
-            archive_root(&work, recipe.sourcedir.as_deref().unwrap_or("."))?
+            extract_archive(&input, &work, recipe.sourcedir.as_deref().unwrap_or("."))?
         } else {
             install_file(&input, &work.join(filename), 0o755)?;
             work
@@ -54,6 +61,7 @@ pub(super) fn stage(source: &Path, recipe: &Recipe, architecture: &str) -> Resul
             .iter()
             .chain(package.into_iter().flat_map(|package| &package.folders));
         if recipe.kind.as_deref() == Some("binary")
+            && archives.is_empty()
             && recipe.files.is_empty()
             && recipe.folders.is_empty()
             && recipe
@@ -70,7 +78,7 @@ pub(super) fn stage(source: &Path, recipe: &Recipe, architecture: &str) -> Resul
         }
         for mapping in folders {
             let (origin, target) = mapping.split_once(':').expect("validated mapping");
-            let origin = contained(&artifact, &artifact.join(origin))?;
+            let origin = mapped_origin(&artifact, &archives, origin)?;
             if !origin.is_dir() {
                 return Err(t!("packaging.input").into_owned());
             }
@@ -78,7 +86,7 @@ pub(super) fn stage(source: &Path, recipe: &Recipe, architecture: &str) -> Resul
         }
         for mapping in files {
             let (origin, target) = mapping.split_once(':').expect("validated mapping");
-            let origin = contained(&artifact, &artifact.join(origin))?;
+            let origin = mapped_origin(&artifact, &archives, origin)?;
             let metadata = fs::metadata(&origin).map_err(|error| error.to_string())?;
             if !metadata.is_file() {
                 return Err(t!("packaging.input").into_owned());
@@ -96,6 +104,32 @@ pub(super) fn stage(source: &Path, recipe: &Recipe, architecture: &str) -> Resul
         }
     }
     Ok(())
+}
+
+fn extract_archive(input: &Path, work: &Path, sourcedir: &str) -> Result<PathBuf, String> {
+    crate::engine::checked(
+        Command::new("bsdtar")
+            .args(["--no-same-owner", "-xf"])
+            .arg(input)
+            .arg("-C")
+            .arg(work),
+    )?;
+    archive_root(work, sourcedir)
+}
+
+fn mapped_origin(
+    artifact: &Path,
+    archives: &BTreeMap<&str, PathBuf>,
+    origin: &str,
+) -> Result<PathBuf, String> {
+    if archives.is_empty() {
+        return contained(artifact, &artifact.join(origin));
+    }
+    let (name, relative) = origin.split_once('/').unwrap_or((origin, ""));
+    let root = archives
+        .get(name)
+        .ok_or_else(|| t!("artifact.named_mapping", mapping = origin).into_owned())?;
+    contained(root, &root.join(relative))
 }
 
 fn contained(root: &Path, path: &Path) -> Result<PathBuf, String> {
