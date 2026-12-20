@@ -383,15 +383,8 @@ fn generate_inner(
     let change = if let Some(extra) = translated {
         extra.change.clone()
     } else if !recipe.sources.is_empty() {
-        let sources = recipe
-            .sources
-            .values()
-            .map(|source| source.source.as_str())
-            .collect::<Vec<_>>();
-        format!(
-            "Package verified archives from a debscript recipe.\n    {}",
-            sources.join("\n    ")
-        )
+        // A shared changelog must also be identical for architecture-independent outputs.
+        "Package verified archives from a debscript recipe.".to_owned()
     } else if recipe.artifact_type() {
         format!("Package {} from a debscript recipe.", recipe.source)
     } else {
@@ -515,7 +508,39 @@ fn generate_inner(
                 .collect::<Vec<_>>()
                 .join("\n ")
         };
-        std::fs::write(debian.join("copyright"), format!("Source: {source}\nLicense identifiers declared by the recipe: {}\nRefer to upstream source files for copyright and full license text.\n", recipe.license.join(", "))).map_err(|e| e.to_string())?;
+        let copyright = |source: &str| {
+            format!(
+                "Source: {source}\nLicense identifiers declared by the recipe: {}\nRefer to upstream source files for copyright and full license text.\n",
+                recipe.license.join(", ")
+            )
+        };
+        std::fs::write(debian.join("copyright"), copyright(&source)).map_err(|e| e.to_string())?;
+        if !recipe.sources.is_empty() {
+            for name in names {
+                let package = recipe.package.get(name);
+                let sources: BTreeSet<_> = recipe
+                    .files
+                    .iter()
+                    .chain(&recipe.folders)
+                    .chain(
+                        package
+                            .into_iter()
+                            .flat_map(|p| p.files.iter().chain(&p.folders)),
+                    )
+                    .filter_map(|mapping| mapping.split_once(':'))
+                    .filter_map(|(origin, _)| recipe.sources.get(origin.split('/').next()?))
+                    .map(|source| source.source.as_str())
+                    .collect();
+                if !sources.is_empty() {
+                    let sources = sources.into_iter().collect::<Vec<_>>().join("\n ");
+                    std::fs::write(
+                        debian.join(format!("{name}.copyright")),
+                        copyright(&sources),
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
     }
     rustix::fs::renameat_with(
         rustix::fs::CWD,

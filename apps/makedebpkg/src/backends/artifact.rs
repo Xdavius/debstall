@@ -743,6 +743,16 @@ folders = ["data/docs:/usr/share/probe"]
             let inputs = crate::sources::snapshot_recipe(&path, &resolved, &bundle).unwrap();
             assert_eq!(inputs.len(), 2);
             let packaging = prepare(&resolved, "trixie", &bundle, &inputs).unwrap();
+            let changelog = fs::read_to_string(packaging.directory.join("changelog")).unwrap();
+            assert!(!changelog.contains("tool-amd64.tar"));
+            assert!(!changelog.contains("tool-i386.tar"));
+            let common_copyright =
+                fs::read_to_string(packaging.directory.join("probe-data.copyright")).unwrap();
+            assert!(common_copyright.starts_with("Source: data.tar\n"));
+            assert!(!common_copyright.contains("tool-"));
+            let native_copyright =
+                fs::read_to_string(packaging.directory.join("probe.copyright")).unwrap();
+            assert!(native_copyright.starts_with(&format!("Source: tool-{architecture}.tar\n")));
             acquire(
                 root,
                 architecture,

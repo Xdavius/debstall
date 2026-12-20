@@ -69,18 +69,21 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT
   une référence `extramakedepends` sans suffixe. Les sélecteurs explicites
   gardent leur sélection exacte et les références `extradepends` sélectionnent
   les sorties principales par défaut.
-- [ ] Rejouer la matrice complète avec Rust 1.85, avec et sans le plugin
-  Pacscript installé. La matrice sous Rust 1.95 est validée.
+- [ ] Rejouer les tests sans le plugin Pacscript installé. La compilation du
+  workspace et ses 185 tests avec le plugin sont validés sous Debian 13 / Rust
+  1.85.1 ainsi que sous Rust 1.95.
 - [ ] Construire les paquets Debian de makedebpkg et du plugin Pacscript depuis
   leur branche Git publiée. Les installations locales via le Makefile et la
   découverte des plugins dans un préfixe temporaire sont validées.
 - [ ] Rejouer les petits builds natifs sur Debian 13 après les changements de
   versions, de normalisation des architectures et d’empreintes PAC. Contrôler les
   archives, la coinstallation, les dépendances, les échecs et les interruptions.
-- [ ] Valider la construction native des recettes de référence encore à vérifier,
-  dont MangoHud et libstrangle en Debscript amd64/i386, selon les besoins de
-  validation. La compilation et le test dlsym de libstrangle ont réussi sur
-  l’hôte en 32 et 64 bits ; les paquets Debian restent à construire en chroot.
+- [x] Construire libstrangle 0.1.1 en chroots Debian 13 amd64 et i386, exécuter
+  ses tests dlsym et vérifier sa coinstallation APT et son lanceur amd64 dans
+  un second conteneur Debian 13 propre.
+- [x] Construire MangoHud 0.8.4 en chroots Debian 13 amd64 et i386. Le patch
+  Python a été adapté au format Git ; Meson ne déclare aucun test.
+- [ ] Valider la coinstallation de MangoHud et son fonctionnement graphique.
 - [ ] Auditer les métadonnées de licence des autres familles de paquets.
 - [ ] Détecter les dépendances de build masquées par le chroot partagé, en
   conservant le partage de la session.
@@ -109,8 +112,13 @@ Les types existants sont `dkms`, `repository`, `binary`, `appimage`, `deb` et
   leurs dépendances exactes, la libstd native coinstallable, `rust-src` en
   architecture `all` et les licences. Les archives actuelles et leur préparation
   sont vérifiées sur amd64 et i386.
-- [ ] Valider la construction complète de `rust-latest-bin` et l’installation
-  de ses six paquets sous Debian 13 amd64 et i386.
+- [x] Construire les six paquets Rust 1.100.1 séparément en chroots Debian 13
+  amd64 et i386 avec vérification des empreintes amont.
+- [ ] Revalider la publication Rust multiarchitecture et l’installation des
+  six paquets. La première publication conjointe a détecté deux `rust-src`
+  différents uniquement dans les documents générés. Le changelog commun et
+  les fichiers copyright par paquet ont été corrigés ; le test ciblé des
+  archives nommées passe.
 - [ ] Étendre l'acquisition des archives aux sources à compiler.
 - [ ] Permettre de compiler une archive source avec les systèmes de construction
   existants (Makefile, CMake, Meson, Autoconf, Cargo).
