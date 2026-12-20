@@ -17,7 +17,7 @@ use std::{
     time::SystemTime,
 };
 
-fn digest(value: &str) -> bool {
+pub(crate) fn digest(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
@@ -102,6 +102,11 @@ fn checksum_for(bytes: &[u8], filename: &str) -> Result<String, String> {
     if digest(text.trim()) {
         return Ok(text.trim().to_ascii_lowercase());
     }
+    if text.lines().any(|line| line.starts_with("Filename:"))
+        && text.lines().any(|line| line.starts_with("SHA256:"))
+    {
+        return crate::apt_artifact::checksum_for_index(text, filename).ok_or_else(error);
+    }
     let mut selected = None;
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let (hash, name) = line.split_once(char::is_whitespace).ok_or_else(&error)?;
@@ -122,7 +127,7 @@ fn checksum_for(bytes: &[u8], filename: &str) -> Result<String, String> {
     selected.ok_or_else(error)
 }
 
-fn fetch_https(url: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn fetch_https(url: &str) -> Result<Vec<u8>, String> {
     let output = crate::process::output(Command::new("curl").args([
         "--disable",
         "--fail",
@@ -155,7 +160,7 @@ fn fetch_https(url: &str) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
-fn cached_value(
+pub(crate) fn cached_value(
     cache: &Cache,
     policy: &CachePolicy,
     identity: &str,
@@ -220,7 +225,7 @@ impl Resolver {
         }
         let floating_deb =
             recipe.kind.as_deref() == Some("deb") && recipe.pkgver.as_deref() == Some("latest");
-        if recipe.pkgver.as_deref() == Some("latest") {
+        if recipe.pkgver.as_deref() == Some("latest") && !recipe.deb_version_from_download() {
             let project = repology_project(recipe)?.to_owned();
             let version = if let Some(version) = self.versions.get(&project) {
                 version.clone()
@@ -276,7 +281,7 @@ impl Resolver {
             recipe.validate()?;
         }
         if floating_deb {
-            // Repology locates the release; the Debian control file provides its full version.
+            // The chosen artifact's Debian control file provides its full version.
             recipe.pkgver = None;
         }
         Ok(())
@@ -483,6 +488,54 @@ mod tests {
         expand_relations(&mut recipe, "2.0-1").unwrap();
         assert_eq!(recipe.provides, ["upstream-probe=2.0-1+makedebpkg1"]);
         recipe.validate().unwrap();
+    }
+
+    #[test]
+    fn direct_latest_deb_defers_version_resolution_without_repology() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = Cache::new(temp.path().to_path_buf());
+        let policy = CachePolicy::default();
+        let url = "https://example.invalid/installers/latest?format=deb";
+        let mut recipe = Recipe::parse(
+            Path::new("probe.debscript"),
+            &format!("pkgname='probe'\ntype='deb'\npkgver='latest'\nsource='{url}'\nsha256='skip'"),
+        )
+        .unwrap();
+        Resolver::default()
+            .resolve_with(&mut recipe, &cache, &policy, |_| {
+                panic!("a mutable DEB URL does not need Repology or remote checksum metadata")
+            })
+            .unwrap();
+        assert_eq!(recipe.source, url);
+        assert_eq!(recipe.sha256.as_deref(), Some("skip"));
+        assert!(recipe.pkgver.is_none());
+        let mut binary = Recipe::parse(Path::new("probe.debscript"), "pkgname='probe'\ntype='binary'\npkgver='latest'\nrepology=['project: probe']\nsource='https://example.invalid/probe-${pkgver}'\nsha256='skip'").unwrap();
+        Resolver::default()
+            .resolve_with(&mut binary, &cache, &policy, |_| {
+                Ok(br#"[{"status":"newest","version":"2.0"}]"#.to_vec())
+            })
+            .unwrap();
+        assert_eq!(binary.pkgver.as_deref(), Some("2.0"));
+        assert_eq!(binary.source, "https://example.invalid/probe-2.0");
+        assert_eq!(binary.sha256.as_deref(), Some("skip"));
+    }
+
+    #[test]
+    fn remote_checksum_reads_debian_packages_index() {
+        let hash = "a".repeat(64);
+        let index = format!(
+            "Package: probe\nVersion: 1.0\nArchitecture: amd64\nFilename: pool/main/p/probe/probe_1.0_amd64.deb\nSHA256: {hash}\n"
+        );
+        assert_eq!(
+            checksum_for(index.as_bytes(), "probe_1.0_amd64.deb").unwrap(),
+            hash
+        );
+        assert!(checksum_for(index.as_bytes(), "probe_1.0_arm64.deb").is_err());
+        let fields = format!("Filename: pool/main/p/probe/probe_1.0_amd64.deb\nSHA256: {hash}\n");
+        assert_eq!(
+            checksum_for(fields.as_bytes(), "probe_1.0_amd64.deb").unwrap(),
+            hash
+        );
     }
 
     #[test]

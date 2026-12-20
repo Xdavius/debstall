@@ -58,6 +58,20 @@ pub(super) fn repack(
             .arg(&tree),
     )?;
     let path = tree.join("DEBIAN/control");
+    // Independent-architecture packages may be rebuilt in several target
+    // chroots. Use their upstream control timestamp for identical archives.
+    let timestamp = if architecture == "all" {
+        Some(
+            fs::metadata(&path)
+                .and_then(|metadata| metadata.modified())
+                .map_err(|error| error.to_string())?
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        )
+    } else {
+        None
+    };
     let original = fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let generated =
         fs::read_to_string(source.join("debian/control")).map_err(|error| error.to_string())?;
@@ -74,14 +88,14 @@ pub(super) fn repack(
         .parent()
         .expect("source parent")
         .join(format!("{name}_{version}_{architecture}.deb"));
-    crate::engine::checked(
-        Command::new("fakeroot")
-            .arg("-i")
-            .arg(state.path())
-            .args(["--", "dpkg-deb", "--build"])
-            .arg(&tree)
-            .arg(output),
-    )
+    let mut command = Command::new("fakeroot");
+    command.arg("-i").arg(state.path()).args(["--", "dpkg-deb"]);
+    if let Some(timestamp) = timestamp {
+        command
+            .env("SOURCE_DATE_EPOCH", timestamp.to_string())
+            .arg("--threads-max=1");
+    }
+    crate::engine::checked(command.arg("--build").arg(&tree).arg(output))
 }
 
 /// Keep unmodified fields and continuation lines, including unknown fields.

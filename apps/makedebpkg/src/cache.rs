@@ -225,6 +225,33 @@ impl Cache {
     }
 }
 
+/// Return the recorded SHA256 only when a mutable source is fresh and intact.
+pub(crate) fn mutable_source_digest(
+    directory: &Path,
+    policy: &CachePolicy,
+) -> Result<Option<String>, String> {
+    let state = Cache::new(directory.into());
+    if state.status_at("source", policy, SystemTime::now())? != Status::Fresh {
+        return Ok(None);
+    }
+    Ok(std::fs::read_to_string(directory.join("source.sha256"))
+        .ok()
+        .filter(|hash| crate::sources::verify_file_sha256(&directory.join("source"), hash).is_ok()))
+}
+
+/// Record the checksum of a successfully downloaded source atomically, then its freshness.
+pub(crate) fn record_source_digest(directory: &Path, digest: &str) -> Result<(), String> {
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(directory).map_err(|error| error.to_string())?;
+    temporary
+        .write_all(digest.as_bytes())
+        .map_err(|error| error.to_string())?;
+    temporary
+        .persist(directory.join("source.sha256"))
+        .map_err(|error| error.to_string())?;
+    Cache::new(directory.into()).record_success("source", SystemTime::now())
+}
+
 struct Temporary(PathBuf);
 
 impl Drop for Temporary {

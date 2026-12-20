@@ -204,11 +204,11 @@ impl GitReference {
         match self {
             Self::Head => reference == "HEAD",
             Self::Branch(name) => reference == format!("refs/heads/{name}"),
-            Self::Tag(name) => reference == format!("refs/tags/{name}"),
-            Self::Release(value) if value == "latest" => {
+            Self::Tag(value) | Self::Release(value) if value == "latest" => {
                 reference.starts_with("refs/tags/")
                     && run_git(None, &["check-ref-format".into(), reference.into()]).is_ok()
             }
+            Self::Tag(name) => reference == format!("refs/tags/{name}"),
             Self::Release(value) if is_commit(value) => reference.eq_ignore_ascii_case(value),
             Self::Release(value) => {
                 reference == format!("refs/tags/{value}")
@@ -234,6 +234,7 @@ impl GitReference {
         let reference = match self {
             Self::Head => return Ok("HEAD".into()),
             Self::Branch(name) if !name.starts_with('-') => format!("refs/heads/{name}"),
+            Self::Tag(name) if name == "latest" => return Ok("tag:latest".into()),
             Self::Tag(name) => format!("refs/tags/{name}"),
             _ => return Err(t!("git.reference").into_owned()),
         };

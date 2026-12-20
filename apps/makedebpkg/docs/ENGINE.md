@@ -277,6 +277,12 @@ Repository packages are `Architecture: all`; their APT architecture restrictions
 are separate. Keys are scoped with `Signed-By`; configuration packages do not
 run APT transactions. Fast Forward and Backports use priority 100.
 
+A binary artifact may also use `from = "apt"`, `type = "deb"`, and an HTTPS
+`Packages` index URL. The engine reads the package version, filename and SHA256
+from the index, uses native Debian version comparison and publishes the selected
+binary through the artifact backend. See the
+[Debscript guide](DEBSCRIPT.md#debian-binary-artifacts-from-apt-indexes).
+
 Repository recipes use the same `extramakedepends` and `extradepends` fields
 as other recipe prerequisites. Their `type = "repository"` identifies them.
 They participate in grouping and cache identities. The engine enables

@@ -43,9 +43,13 @@ For Git sources, set `from = "git"` and an HTTPS repository URL. Select at most
 one of `branch`, `tag` and `release`. Without a selector, the engine uses HEAD.
 `release` accepts a complete commit ID, a version tag or `latest`; the latter
 currently queries GitHub's published latest stable release.
+`tag = "latest"` selects the first version-like tag in descending native Git
+version order (`git ls-remote --sort=-version:refname`). Tags must be valid
+Debian versions after removing an optional `v` prefix. Prerelease tags are
+eligible; non-version tags are ignored. This works with native Git HTTPS sources.
 
-A tag or fixed release requires a 64-digit `sha256` value. For HEAD, a named
-branch or `release = "latest"`, omitting the checksum has the same effect as
+A fixed tag or fixed release requires a 64-digit `sha256` value. For HEAD, a named
+branch, `tag = "latest"` or `release = "latest"`, omitting the checksum has the same effect as
 `skip`. A provided digest is still verified.
 The Git digest covers committed source content before patches. Calculate it with
 `makedebpkg --git-sha256 LOCAL_REPOSITORY REFERENCE`.
@@ -69,14 +73,14 @@ version or a named Debian source can use the plain project name.
 
 | Recipe suffix | Source and update policy |
 | --- | --- |
-| `-latest` | Compile the latest published stable Git release (`from = "git"`, `release = "latest"`). |
+| `-latest` | Compile the latest published stable Git release (`release = "latest"`) or the latest versioned Git tag (`tag = "latest"`). |
 | `-git` | Follow Git HEAD or a named development branch. |
 | `-bin` | Package a precompiled binary or archive at a fixed version. |
 | `-deb` | Repackage an upstream Debian binary at a fixed version. |
 | `-appimage` | Package an AppImage at a fixed version. |
-| `-latest-bin` | Follow the latest published stable binary or archive release. |
-| `-latest-deb` | Follow the latest published stable `.deb` release. |
-| `-latest-appimage` | Follow the latest published stable AppImage release. |
+| `-latest-bin` | Follow the latest published stable binary or archive release, or the release attached to the latest versioned tag. |
+| `-latest-deb` | Follow the latest published `.deb` release, the release attached to the latest versioned tag, or the latest matching candidate from an HTTPS APT index. |
+| `-latest-appimage` | Follow the latest published stable AppImage release or the release attached to the latest versioned tag. |
 | `-dkms` | Package a DKMS module at a fixed source version. |
 | `-dkms-git` | Follow Git HEAD or a named branch for a DKMS module. |
 | `-repo` | Install an APT repository configuration. |
@@ -106,7 +110,11 @@ source selection and packaging are controlled by the declared fields.
 The `binary`, `deb` and `appimage` types take an HTTPS URL or a file relative
 to the recipe as `source`. Specify `pkgver` and the supported Debian
 architectures. A direct artifact can use `pkgver = "latest"` with Repology. HTTPS
-artifacts require a fixed or published remote SHA256 checksum.
+artifacts require a fixed or published remote SHA256 checksum, or an explicit
+`sha256 = "skip"` for publishers that only offer an HTTPS download. With `skip`,
+the engine computes and records the downloaded SHA256, verifies it before
+reusing the cache, and refreshes the URL according to the metadata TTL and
+`--refresh`. No independent publisher checksum is available in this mode.
 Local files are snapshotted and any declared checksum is verified. For a
 different artifact on another supported architecture, use `source.ARCH` with
 Debian architecture names. `sha256.ARCH` and `sourcedir.ARCH` follow the same
@@ -158,6 +166,25 @@ pkgver = "1"
 depends = ["git", "curl", "vim | nano"]
 ```
 
+A direct HTTPS `.deb` with `pkgver = "latest"` and `sha256 = "skip"` may use a
+mobile installer URL, even if its path has no `.deb` extension. When the URL
+has no `${pkgver}` placeholder, the version is read from the downloaded Debian
+control metadata, without Repology. For example:
+
+```toml
+pkgname = "discord-latest-deb"
+packages = ["discord"]
+pkgver = "latest"
+type = "deb"
+arch = ["amd64"]
+source = "https://discord.com/api/downloads/distributions/app/installers/latest?channel=stable&platform=linux&arch=x64&format=deb"
+sha256 = "skip"
+```
+
+Binary and AppImage artifacts still need a version, either explicit or resolved
+through Repology. For named HTTPS archives and architecture variants, `skip`
+can be inherited just like a remote checksum.
+
 Direct artifact URLs and local files do not use `from` or `buildsystem`. Use the usual `depends`,
 `recommends`, `suggests`, and local recipe dependencies as applicable.
 
@@ -165,7 +192,11 @@ For `binary`, `deb` and `appimage`, use the same GitHub selector as a Git
 recipe (`source` is the repository, `from = "git"`, `release = "latest"`).
 The engine selects a matching release asset by type and target architecture.
 A URL ending in `/releases/latest` is also accepted as a shorthand for this
-selector. An optional `filename` pattern containing `*` resolves ambiguity,
+selector. For projects such as FreeTube that publish their regular releases as
+GitHub prereleases, use `tag = "latest"` with `from = "git"` and the repository
+URL. The engine resolves the versioned Git tag and retrieves its published
+GitHub release, including a prerelease if present. A tag without an associated
+published release fails acquisition. An optional `filename` pattern containing `*` resolves ambiguity,
 for example `filename = "tool-*-linux-*.tar.gz"`.
 
 For a floating release, omit `sha256` or set it to `skip` to use the digest
@@ -176,7 +207,8 @@ packages, or from the downloaded package's control metadata for `.deb` files.
 An explicit `pkgver` takes precedence (and is checked for an upstream `.deb`).
 Use architecture-specific `source.ARCH` with fixed artifact URLs. Release metadata respects the
 cache TTL and `--refresh`; all architectures in a single invocation use the
-same release. Validation and planning remain offline.
+same release. The latest stable release and latest tag selectors have separate
+cache entries. Validation and planning remain offline.
 
 ```toml
 pkgname = "heroic-games-launcher"
@@ -187,6 +219,71 @@ source = "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher.git"
 from = "git"
 release = "latest"
 ```
+
+## Debian binary artifacts from APT indexes
+
+Use `type = "deb"`, `from = "apt"` and the HTTPS URL of an uncompressed
+`Packages` index in `source`. The `packages` field identifies the upstream
+binaries. `pkgver = "latest"` is optional: makedebpkg reads the matching records
+for the requested architecture and selects the newest Debian version using
+`dpkg --compare-versions`. A `${arch}` placeholder in the index URL expands to
+the target architecture. The engine reads `Version`, `Filename` and `SHA256`,
+resolves `Filename` relative to the repository root (the URL before `/dists/`,
+or the index directory for a flat repository), and verifies the archive against
+the published checksum before repackaging.
+
+```toml
+pkgname = "steam-latest-deb"
+packages = ["steam-launcher"]
+pkgver = "latest"
+type = "deb"
+arch = ["amd64"]
+source = "https://repo.steampowered.com/steam/dists/stable/steam/binary-${arch}/Packages"
+from = "apt"
+```
+
+This mode reads metadata via HTTPS using the same trust model as direct URLs
+and remote checksums. The complete upstream Debian version includes the epoch.
+An optional fixed `sha256` must match the published checksum. Each architecture
+uses its corresponding index, and selected metadata respects the usual cache
+TTL and `--refresh`. For an `arch = ["all"]` recipe, the index architecture is
+the build target and the selected package must declare `Architecture: all`.
+The ordinary `.deb` backend keeps the upstream payload and maintainer scripts,
+including any repository configuration supplied by the upstream package itself.
+
+Several independent upstream binaries can share a recipe. A single `source`
+applies to all listed packages, or each `[package.NAME]` declares its own index
+instead. Each binary becomes its own build job, keeping its own version and
+checksum. Architecture-specific sources, `arch = ["all"]`, `pkgdesc`, `depends`
+and an optional per-package fixed `sha256` are supported. Each output is repackaged separately.
+The normal `--package NAME` selection controls which built outputs are published.
+
+```toml
+pkgname = "brave-latest-deb"
+packages = ["brave-browser", "brave-browser-beta", "brave-browser-nightly", "brave-keyring"]
+type = "deb"
+from = "apt"
+pkgver = "latest"
+arch = ["amd64", "arm64"]
+
+[package.brave-browser]
+source = "https://brave-browser-apt-release.s3.brave.com/dists/stable/main/binary-${arch}/Packages"
+
+[package.brave-browser-beta]
+source = "https://brave-browser-apt-beta.s3.brave.com/dists/stable/main/binary-${arch}/Packages"
+
+[package.brave-browser-nightly]
+source = "https://brave-browser-apt-nightly.s3.brave.com/dists/stable/main/binary-${arch}/Packages"
+
+[package.brave-keyring]
+arch = ["all"]
+source = "https://brave-browser-apt-release.s3.brave.com/dists/stable/main/binary-${arch}/Packages"
+```
+
+The `remote:` checksum selector also accepts an uncompressed HTTPS `Packages`
+index as a checksum list. It finds the unique entry with the selected artifact's
+filename and verifies its SHA256. This can be combined with Repology-based
+version resolution for direct HTTPS artifact URLs.
 
 ## Multiple binary archives
 
@@ -285,7 +382,10 @@ ambiguous entry, or failed download aborts the build.
 
 Direct `binary`, `deb` and `appimage` recipes may declare `pkgver = "latest"`
 with one `repology = ["project: NAME"]` entry. The engine queries Repology for a
-unique valid `newest` version and uses remote checksums for HTTPS artifacts.
+unique valid `newest` version and uses remote checksums or explicit `skip` for
+HTTPS artifacts. A `.deb` from a mobile HTTPS URL with `sha256 = "skip"` derives
+its version from the downloaded control metadata when no URL version template
+is used.
 `${pkgver}` can appear in artifact URLs and archive source directory paths.
 Dependencies can use `${pkgver}` for the upstream version and `${version}`
 for the generated Debian package version including the packaging revision.

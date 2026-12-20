@@ -198,7 +198,8 @@ réellement sélectionnées. [Notes de version NVIDIA 615](https://docs.nvidia.c
 
 ### Comparaison avec VSCodium
 
-La recette `vscodium-repo` déclare les paquets `codium` et `codium-insiders`.
+L’ancienne recette `vscodium-repo` déclarait les paquets `codium` et `codium-insiders`,
+désormais suivis par `vscodium-latest-deb`.
 Le dépôt utilise la même suite `vscodium` pour Debian 12 et Debian 13.
 Vérification des index APT signés le 19 décembre 2026 avec la clé de la recette
 et les empreintes des index `Packages.gz`.

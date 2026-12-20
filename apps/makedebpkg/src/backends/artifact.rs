@@ -49,6 +49,13 @@ pub(crate) fn latest_repository(recipe: &Recipe) -> Option<&str> {
     {
         return None;
     }
+    if recipe.tag.is_some() {
+        return (recipe.tag.as_deref() == Some("latest")
+            && recipe.from.as_deref() == Some("git")
+            && recipe.release.is_none())
+        .then(|| crate::releases::github_repository(&recipe.source))
+        .flatten();
+    }
     if let Some(repository) = crate::releases::latest_repository(&recipe.source) {
         Some(repository)
     } else if recipe.release.as_deref() == Some("latest") {
@@ -59,6 +66,9 @@ pub(crate) fn latest_repository(recipe: &Recipe) -> Option<&str> {
 }
 
 fn validate_location(source: &str, checksum: Option<&str>, latest: bool) -> Result<(), String> {
+    if checksum == Some("skip") && !source.starts_with("https://") {
+        return Err(t!("recipe.sha_skip").into_owned());
+    }
     if source.starts_with("https://") {
         if !latest && checksum.is_none() {
             return Err(t!("artifact.checksum").into_owned());
@@ -87,7 +97,7 @@ fn validate_templates(
     if source.starts_with("https://") {
         crate::artifact_metadata::version_template(source, version)?;
         if recipe.pkgver.as_deref() == Some("latest")
-            && !checksum.is_some_and(|value| value.starts_with("remote:"))
+            && !checksum.is_some_and(|value| value.starts_with("remote:") || value == "skip")
         {
             return Err(t!("artifact.latest_checksum").into_owned());
         }
@@ -113,7 +123,8 @@ fn validate_named_archive(
         return Err(t!("artifact.named_sources").into_owned());
     }
     if checksum.is_some_and(|digest| {
-        !digest.starts_with("remote:")
+        digest != "skip"
+            && !digest.starts_with("remote:")
             && (digest.len() != 64 || !digest.bytes().all(|c| c.is_ascii_hexdigit()))
     }) {
         return Err(t!("recipe.sha_value").into_owned());
@@ -189,10 +200,21 @@ fn validate_named_sources(recipe: &Recipe) -> Result<(), String> {
 
 pub(crate) fn validate(recipe: &Recipe) -> Result<(), String> {
     let kind = recipe.kind.as_deref().unwrap();
-    let latest = latest_repository(recipe).is_some();
+    let latest = latest_repository(recipe).is_some() || recipe.apt_artifact();
+    if recipe.apt_artifact() {
+        crate::apt_artifact::validate(recipe)?;
+    }
     if latest
-        && (!recipe.source_variants.is_empty()
+        && ((!recipe.apt_artifact() && !recipe.source_variants.is_empty())
             || (kind == "deb" && recipe.pkgver.is_none() && recipe.epoch.is_some()))
+    {
+        return Err(t!("artifact.latest_fields").into_owned());
+    }
+    if kind == "deb"
+        && recipe.pkgver.as_deref() == Some("latest")
+        && recipe.sha256.as_deref() == Some("skip")
+        && !latest
+        && recipe.epoch.is_some()
     {
         return Err(t!("artifact.latest_fields").into_owned());
     }
@@ -256,6 +278,7 @@ pub(crate) fn validate(recipe: &Recipe) -> Result<(), String> {
         return Err(t!("backend.single").into_owned());
     }
     if !latest
+        && !(recipe.source.starts_with("https://") && recipe.sha256.as_deref() == Some("skip"))
         && (kind == "deb" && !name.to_ascii_lowercase().ends_with(".deb")
             || kind == "appimage" && !name.to_ascii_lowercase().ends_with(".appimage"))
     {
@@ -359,31 +382,23 @@ fn acquire_source(
     policy: &crate::cache::CachePolicy,
 ) -> Result<(), String> {
     if source.starts_with("https://") {
-        let expected = checksum.expect("validated checksum").to_ascii_lowercase();
-        let cache = root
-            .join("sources-cache")
-            .join(format!("artifact-{expected}"));
-        fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
-        let cached = cache.join("source");
-        if policy.force_refresh
-            || !cached.is_file()
-            || crate::sources::verify_file_sha256(&cached, &expected).is_err()
-        {
-            let temporary = tempfile::NamedTempFile::new_in(&cache).map_err(|e| e.to_string())?;
-            let target = format!(
-                "/{}",
-                temporary
-                    .path()
-                    .strip_prefix(root)
-                    .map_err(|e| e.to_string())?
-                    .display()
-            );
-            crate::sources_debian::download(root, source, &target)?;
-            crate::sources::verify_file_sha256(temporary.path(), &expected)?;
-            temporary.persist(&cached).map_err(|e| e.to_string())?;
-        }
-        fs::copy(&cached, dest).map_err(|e| e.to_string())?;
-        crate::sources::verify_file_sha256(dest, &expected)?;
+        acquire_remote(
+            &root.join("sources-cache"),
+            source,
+            checksum.expect("validated checksum"),
+            dest,
+            policy,
+            |temporary| {
+                let target = format!(
+                    "/{}",
+                    temporary
+                        .strip_prefix(root)
+                        .map_err(|error| error.to_string())?
+                        .display()
+                );
+                crate::sources_debian::download(root, source, &target)
+            },
+        )?;
     } else {
         let input = inputs
             .iter()
@@ -396,6 +411,60 @@ fn acquire_source(
         }
     }
     Ok(())
+}
+
+/// A mutable URL has a TTL and a recorded digest; a pinned artifact remains
+/// content-addressed and can be reused indefinitely after verification.
+fn acquire_remote(
+    cache_root: &Path,
+    source: &str,
+    checksum: &str,
+    dest: &Path,
+    policy: &crate::cache::CachePolicy,
+    download: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let mutable = checksum == "skip";
+    let expected = checksum.to_ascii_lowercase();
+    let key = if mutable {
+        format!("artifact-url-{:x}", Sha256::digest(source.as_bytes()))
+    } else {
+        format!("artifact-{expected}")
+    };
+    let cache = cache_root.join(key);
+    fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
+    let cached = cache.join("source");
+    let verified = if mutable {
+        crate::cache::mutable_source_digest(&cache, policy)?
+    } else if !policy.force_refresh
+        && crate::sources::verify_file_sha256(&cached, &expected).is_ok()
+    {
+        Some(expected.clone())
+    } else {
+        None
+    };
+    let sha256 = if let Some(sha256) = verified {
+        sha256
+    } else {
+        let temporary =
+            tempfile::NamedTempFile::new_in(&cache).map_err(|error| error.to_string())?;
+        download(temporary.path())?;
+        let sha256 = if mutable {
+            crate::output::digest(temporary.path())?
+        } else {
+            crate::sources::verify_file_sha256(temporary.path(), &expected)?;
+            expected
+        };
+        temporary
+            .persist(&cached)
+            .map_err(|error| error.to_string())?;
+        if mutable {
+            crate::cache::record_source_digest(&cache, &sha256)?;
+        }
+        sha256
+    };
+    fs::copy(&cached, dest).map_err(|error| error.to_string())?;
+    crate::sources::verify_file_sha256(dest, &sha256)
 }
 
 /// A floating release is versioned by the actual Debian package metadata.
@@ -543,6 +612,107 @@ mod tests {
     }
 
     #[test]
+    fn direct_https_artifacts_accept_explicit_skip() {
+        for (kind, url) in [
+            ("deb", "https://example.invalid/installer/latest?format=deb"),
+            ("binary", "https://example.invalid/tool"),
+            ("appimage", "https://example.invalid/download/latest"),
+        ] {
+            let text = format!(
+                "pkgname='probe'\ntype='{kind}'\npkgver='1'\nsource='{url}'\nsha256='skip'"
+            );
+            assert!(
+                Recipe::parse(Path::new("probe.debscript"), &text).is_ok(),
+                "{text}"
+            );
+            assert!(
+                Recipe::parse(
+                    Path::new("probe.debscript"),
+                    &text.replace(url, "local.deb")
+                )
+                .is_err()
+            );
+            assert!(
+                Recipe::parse(
+                    Path::new("probe.debscript"),
+                    &text.replace("https://", "http://")
+                )
+                .is_err()
+            );
+            let latest = text.replace("pkgver='1'", "pkgver='latest'");
+            assert_eq!(
+                Recipe::parse(Path::new("probe.debscript"), &latest).is_ok(),
+                kind == "deb"
+            );
+            assert!(
+                Recipe::parse(
+                    Path::new("probe.debscript"),
+                    &format!("{latest}\nrepology=['project: probe']")
+                )
+                .is_ok()
+            );
+        }
+        let named = "pkgname='probe'\ntype='binary'\npkgver='1'\nsha256='skip'\nfiles=['tool/bin/probe:/usr/bin/probe']\n[sources.tool]\nsource='https://example.invalid/tool.tar.xz'";
+        let named = recipe(named);
+        assert_eq!(named.sources["tool"].sha256.as_deref(), Some("skip"));
+    }
+
+    #[test]
+    fn mutable_remote_artifacts_cache_verified_bytes_and_refresh_safely() {
+        let root = tempfile::tempdir().unwrap();
+        let url = "https://example.invalid/download/latest?format=deb";
+        let cache_root = root.path().join("cache");
+        let output = root.path().join("output");
+        let policy = crate::cache::CachePolicy::default();
+        let fetch =
+            |path: &Path| fs::write(path, b"first package").map_err(|error| error.to_string());
+        acquire_remote(&cache_root, url, "skip", &output, &policy, fetch).unwrap();
+        let cache = fs::read_dir(&cache_root)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let hash = fs::read_to_string(cache.join("source.sha256")).unwrap();
+        crate::sources::verify_file_sha256(&output, &hash).unwrap();
+        acquire_remote(&cache_root, url, "skip", &output, &policy, |_| {
+            panic!("fresh verified cache must be reused")
+        })
+        .unwrap();
+        let refresh = crate::cache::CachePolicy {
+            force_refresh: true,
+            ..policy.clone()
+        };
+        assert!(
+            acquire_remote(&cache_root, url, "skip", &output, &refresh, |_| Err(
+                "download failed".into()
+            ))
+            .is_err()
+        );
+        acquire_remote(&cache_root, url, "skip", &output, &policy, |_| {
+            panic!("failed refresh preserves cache")
+        })
+        .unwrap();
+        fs::write(cache.join("source"), b"corrupt").unwrap();
+        acquire_remote(&cache_root, url, "skip", &output, &policy, fetch).unwrap();
+        let expired = crate::cache::CachePolicy {
+            ttl: std::time::Duration::ZERO,
+            ..policy.clone()
+        };
+        acquire_remote(&cache_root, url, "skip", &output, &expired, |path| {
+            fs::write(path, b"second package").map_err(|error| error.to_string())
+        })
+        .unwrap();
+        assert_eq!(fs::read(&output).unwrap(), b"second package");
+        assert_ne!(
+            fs::read_to_string(cache.join("source.sha256")).unwrap(),
+            hash
+        );
+        acquire_remote(&cache_root, url, "skip", &output, &refresh, fetch).unwrap();
+        assert_eq!(fs::read(&output).unwrap(), b"first package");
+    }
+
+    #[test]
     fn architecture_source_fields_select_shared_and_specific_values() {
         let content = r#"
 pkgname = "probe"
@@ -607,6 +777,28 @@ sourcedir.amd64 = "payload"
     }
 
     #[test]
+    fn latest_tag_artifacts_require_a_github_repository_and_exclusive_selector() {
+        for kind in ["binary", "appimage", "deb"] {
+            let text = format!(
+                "pkgname='probe'\ntype='{kind}'\nsource='https://github.com/owner/project.git'\nfrom='git'\ntag='latest'\nfilename='probe-*'\nsha256='skip'"
+            );
+            assert_eq!(latest_repository(&recipe(&text)), Some("owner/project"));
+            for invalid in [
+                format!("{text}\nrelease='latest'"),
+                format!("{text}\nbranch='main'"),
+                text.replace("tag='latest'", "tag='v1'"),
+                text.replace("github.com", "example.invalid"),
+                text.replace("from='git'\n", ""),
+            ] {
+                assert!(
+                    Recipe::parse(Path::new("probe.debscript"), &invalid).is_err(),
+                    "{invalid}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn latest_artifacts_share_git_release_selector() {
         for kind in ["binary", "appimage", "deb"] {
             let text = format!(
@@ -655,10 +847,12 @@ sourcedir.amd64 = "payload"
             ),
             content.replace("type='binary'", "type='deb'"),
             content.replace("pkgver='1'", "pkgver='1'\nsource='tool.tar.xz'"),
-            content.replace(
-                "sha256='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
-                "sha256='skip'",
-            ),
+            content
+                .replace("https://example.invalid/tool.tar.xz", "tool.tar.xz")
+                .replace(
+                    "sha256='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
+                    "sha256='skip'",
+                ),
             content.replace(
                 "sha256='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'",
                 "",
@@ -1050,6 +1244,197 @@ fn main() {
             fs::read_to_string(output.join("usr/share/applications/probe.desktop")).unwrap();
         assert!(desktop.contains("Exec=/usr/bin/probe-image %F"));
         assert!(desktop.contains("TryExec=/usr/bin/probe-image"));
+    }
+
+    #[test]
+    #[ignore = "requires HTTPS, native dpkg-deb, dpkg, fakeroot and the actual recipes repository"]
+    fn discord_latest_url_repackages_the_current_bootstrapper() {
+        let recipes = std::path::PathBuf::from(
+            std::env::var_os("MAKEDEBPKG_RECIPES").expect("recipes repository"),
+        );
+        let path = recipes.join("packages/discord-latest-deb/discord-latest-deb.debscript");
+        let root = tempfile::tempdir().unwrap();
+        let cache = crate::cache::Cache::new(root.path().join("cache"));
+        let policy = crate::cache::CachePolicy::default();
+        let mut recipe = Recipe::load(&path).unwrap();
+        crate::artifact_metadata::Resolver::default()
+            .resolve(&mut recipe, &cache, &policy)
+            .unwrap();
+        assert!(recipe.pkgver.is_none());
+        let input = root.path().join("upstream.deb");
+        let checksum = recipe.sha256.as_deref().unwrap();
+        acquire_remote(
+            cache.root(),
+            &recipe.source,
+            checksum,
+            &input,
+            &policy,
+            |path| {
+                crate::engine::checked(
+                    Command::new("curl")
+                        .args([
+                            "--disable",
+                            "--fail",
+                            "--silent",
+                            "--show-error",
+                            "--location",
+                            "--proto",
+                            "=https",
+                            "--proto-redir",
+                            "=https",
+                            "--output",
+                        ])
+                        .arg(path)
+                        .arg(&recipe.source),
+                )
+            },
+        )
+        .unwrap();
+        let cached = root.path().join("cached.deb");
+        acquire_remote(
+            cache.root(),
+            &recipe.source,
+            checksum,
+            &cached,
+            &policy,
+            |_| panic!("fresh verified URL cache must be reused"),
+        )
+        .unwrap();
+        let digest = crate::output::digest(&input).unwrap();
+        crate::sources::verify_file_sha256(&cached, &digest).unwrap();
+        let control = Command::new("dpkg-deb")
+            .arg("--field")
+            .arg(&input)
+            .args(["Package", "Version", "Architecture"])
+            .output()
+            .unwrap();
+        assert!(control.status.success());
+        recipe.pkgver = Some(
+            deb_version(
+                std::str::from_utf8(&control.stdout).unwrap(),
+                &recipe,
+                "amd64",
+            )
+            .unwrap(),
+        );
+        recipe.validate().unwrap();
+        let original = root.path().join("original-control");
+        run(Command::new("dpkg-deb")
+            .arg("--control")
+            .arg(&input)
+            .arg(&original));
+        let packaging = prepare(&recipe, "trixie", root.path(), &[]).unwrap();
+        fs::rename(input, packaging.directory.join("artifact.input")).unwrap();
+        stage(&root.path().join("source"), &recipe, &packaging, "amd64").unwrap();
+        let version = packaging
+            .version
+            .split_once(':')
+            .map_or(packaging.version.as_str(), |(_, version)| version);
+        let output = root.path().join(format!("discord_{version}_amd64.deb"));
+        let rebuilt = root.path().join("rebuilt-control");
+        run(Command::new("dpkg-deb")
+            .arg("--control")
+            .arg(output)
+            .arg(&rebuilt));
+        assert_eq!(
+            fs::read(original.join("postinst")).ok(),
+            fs::read(rebuilt.join("postinst")).ok()
+        );
+        let before =
+            crate::sources_debian::fields(&fs::read_to_string(original.join("control")).unwrap())
+                .unwrap();
+        let after =
+            crate::sources_debian::fields(&fs::read_to_string(rebuilt.join("control")).unwrap())
+                .unwrap();
+        for field in ["Package", "Architecture", "Depends", "Recommends"] {
+            assert_eq!(before.get(field), after.get(field), "{field}");
+        }
+        assert_eq!(after["Version"], packaging.version);
+        eprintln!(
+            "Discord {} reconditioned, downloaded SHA256 {digest}",
+            packaging.version
+        );
+    }
+
+    #[test]
+    #[ignore = "requires HTTPS, Git, dpkg-deb, dpkg and fakeroot"]
+    fn freetube_latest_tag_repackages_official_debs() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = crate::cache::Cache::new(temp.path().join("cache"));
+        let repository = "FreeTubeApp/FreeTube";
+        let release = crate::releases::cached_latest_release(
+            repository,
+            crate::releases::ReleaseSelection::LatestTag,
+            &cache,
+            &crate::cache::CachePolicy::default(),
+        )
+        .unwrap();
+        let original = recipe(
+            "pkgname='freetube-latest-deb'\npackages=['freetube']\ntype='deb'\nsource='https://github.com/FreeTubeApp/FreeTube.git'\nfrom='git'\ntag='latest'\narch=['amd64','arm64']",
+        );
+        for architecture in ["amd64", "arm64"] {
+            let (asset, sha256) = release
+                .artifact(repository, "deb", architecture, None, None)
+                .unwrap();
+            let bundle = temp.path().join(architecture);
+            fs::create_dir(&bundle).unwrap();
+            let input = bundle.join("upstream.deb");
+            run(Command::new("curl")
+                .args([
+                    "--disable",
+                    "--fail",
+                    "--silent",
+                    "--show-error",
+                    "--location",
+                    "--proto",
+                    "=https",
+                    "--proto-redir",
+                    "=https",
+                    "--max-time",
+                    "300",
+                    "--output",
+                ])
+                .arg(&input)
+                .arg(&asset.browser_download_url));
+            crate::sources::verify_file_sha256(&input, &sha256).unwrap();
+            let control = Command::new("dpkg-deb")
+                .arg("--field")
+                .arg(&input)
+                .args(["Package", "Version", "Architecture"])
+                .output()
+                .unwrap();
+            assert!(control.status.success());
+            let mut recipe = original.clone();
+            recipe.pkgver = Some(
+                deb_version(
+                    std::str::from_utf8(&control.stdout).unwrap(),
+                    &recipe,
+                    architecture,
+                )
+                .unwrap(),
+            );
+            recipe.source = asset.browser_download_url.clone();
+            recipe.sha256 = Some(sha256);
+            recipe.from = None;
+            recipe.tag = None;
+            recipe.validate().unwrap();
+            let packaging = prepare(&recipe, "trixie", &bundle, &[]).unwrap();
+            fs::rename(input, packaging.directory.join("artifact.input")).unwrap();
+            stage(&bundle.join("source"), &recipe, &packaging, architecture).unwrap();
+            let output = bundle.join(format!("freetube_{}_{architecture}.deb", packaging.version));
+            let fields = Command::new("dpkg-deb")
+                .arg("--field")
+                .arg(output)
+                .args(["Package", "Version", "Architecture"])
+                .output()
+                .unwrap();
+            assert!(fields.status.success());
+            let fields = String::from_utf8(fields.stdout).unwrap();
+            assert!(fields.contains("Package: freetube\n"));
+            assert!(fields.contains(&format!("Version: {}\n", packaging.version)));
+            assert!(fields.contains(&format!("Architecture: {architecture}\n")));
+            eprintln!("{fields}");
+        }
     }
 
     #[test]

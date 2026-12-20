@@ -30,14 +30,13 @@ run the `debstall-sh` commands below as your regular user.
 
 ## Find and install a package
 
-VSCodium is available through an APT repository recipe. The installation
-opens a menu where you can choose `codium` or `codium-insiders`.
-[Installed APT repositories](apt-repositories.md#install-and-choose-packages)
+VSCodium is available through a recipe that follows the latest binary packages
+in its APT archive. Choose `codium` or `codium-insiders` from the recipe.
 
 ```sh
 debstall-sh -S vscodium
-debstall-sh -Si vscodium-repo
-debstall-sh -I vscodium-repo
+debstall-sh -Si vscodium-latest-deb
+debstall-sh -I vscodium-latest-deb:codium
 debstall-sh -L --groups
 ```
 

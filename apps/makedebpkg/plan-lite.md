@@ -41,6 +41,24 @@ Voir le [plan détaillé](plan-backend.md), le [format Debscript](docs/DEBSCRIPT
 
 ### Priorité 1 — Stabilisation
 
+- [ ] Revoir rapidement les champs de contrôle personnalisés `X-Debstall-*`
+  écrits dans les paquets Debian. Choisir la nomenclature et les données
+  réellement nécessaires au moteur autonome makedebpkg et au futur client Rust,
+  puis définir la migration ou la suppression des champs existants.
+  - Champs émis actuellement par makedebpkg :
+    - `X-Debstall-Kind: repository` — identifie un paquet de configuration APT.
+    - `X-Debstall-Engine: makedebpkg-rs` — identifie le moteur sur ces paquets
+      de configuration APT.
+    - `X-Debstall-Required-Repositories` — liste les paquets de configuration
+      APT requis par une recette et ses dépendances.
+  - Champs historiques encore lus par le client Bash :
+    `X-Debstall-Recipe`, `X-Debstall-Package`, `X-Debstall-Catalog`,
+    `X-Debstall-Recipe-Depends`, `X-Debstall-Masks` et
+    `X-Debstall-Selected-Packages` (ainsi que `X-Debstall-Kind`).
+  - Vérifier la propagation `XB-X-Debstall-*` dans le control source,
+    le reconditionnement des `.deb`, les consommateurs de métadonnées et
+    la compatibilité avec les paquets déjà installés.
+
 - [x] Distribuer la traduction Pacscript dans un plugin séparé, installé dans
   `/usr/lib/makedebpkg/plugins/`, avec découverte par extension et protocole
   JSON versionné ouvert aux traducteurs externes.
@@ -156,6 +174,25 @@ Les types existants sont `dkms`, `repository`, `binary`, `appimage`, `deb` et
 - [x] Partager `from = "git"` et `release = "latest"` entre les sources Git
   et les types `binary`, `deb`, `appimage`. Sélectionner les artefacts de
   release GitHub par type et architecture, avec motif `filename` facultatif.
+- [x] Accepter `tag = "latest"` pour suivre les tags versionnés Git et les
+  artefacts de la release GitHub associée (pré-releases incluses), avec
+  vérification SHA256 et cache distinct du sélecteur de releases stables.
+  FreeTube 0.26.1-beta est résolu sur amd64 et arm64 ; les deux `.deb` officiels
+  sont vérifiés et reconditionnés en `0.26.1+makedebpkg1` avec dpkg-deb/fakeroot.
+- [x] Accepter `type = "deb"`, `from = "apt"` et une URL HTTPS d’index `Packages`
+  pour suivre directement la dernière version binaire par architecture. Comparer
+  les versions Debian avec dpkg, extraire `Filename` et `SHA256`, puis réutiliser
+  le backend de reconditionnement. Accepter aussi les index `Packages` comme
+  liste de checksums `remote:`. Steam, Signal, Element et Brave servent de cas
+  de référence.
+- [x] Regrouper plusieurs paquets provenant d’index `Packages` dans une recette,
+  avec source et version indépendantes par paquet et prise en charge d’une
+  dépendance `Architecture: all` (Brave et son keyring).
+- [x] Autoriser `sha256 = "skip"` explicitement pour les artefacts HTTPS directs
+  `deb`, `binary` et `appimage`. Calculer et enregistrer le SHA256, appliquer
+  le TTL et `--refresh`, et vérifier les octets du cache. Pour un `.deb` mobile
+  (`pkgver = "latest"`), lire la version réelle du paquet sans Repology.
+  Discord sert de cas de référence.
 - [x] En l’absence de `buildsystem` sur une recette Git, installer directement
   les fichiers déclarés (scripts, polices, thèmes, firmwares). Utiliser `files`,
   `folders` et `local_files`. Conserver `auto` comme choix explicite.

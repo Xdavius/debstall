@@ -78,24 +78,23 @@ keep the Debian package name equal to the recipe name. The selected package
 names stay as declared. Debstall can translate their menu descriptions
 through its gettext catalog when a translation is available.
 
-This excerpt from the Brave recipe shows the declarations for a named APT
-suite. The recipe metadata also declares its version, supported Debian
-releases and architectures.
-[Complete Brave recipe and keyring](https://github.com/Xdavius/debstall-recipes/tree/main/packages/brave-repo)
+For example, the NVIDIA archive for Debian 13 can be declared using these Pacscript fields.
+The recipe metadata also declares its version, supported Debian releases and
+architectures.
+[Complete NVIDIA recipe and keyring](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
 
 ```bash
-pkgname=brave-repo
+pkgname=nvidia-repo
 clean_build=false
 
-apt_repo_url='https://brave-browser-apt-release.s3.brave.com/'
-apt_repo_suite='stable'
-apt_repo_components=('main')
-apt_repo_key='brave-browser-archive-keyring.gpg'
-apt_repo_packages=('brave-browser: Brave Browser stable')
+apt_repo_url='https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/'
+apt_repo_suite='./'
+apt_repo_key='cuda-archive-keyring.gpg'
+apt_repo_packages=('nvidia-open: Driver with open kernel modules' 'cuda-toolkit: CUDA development toolkit')
 
 source=("$apt_repo_key")
 sha256sums=(
-'c85e85aa3d1783ffaa649ee8dbbc22af7f87192d304602d37e3018226b394788'
+'77f0992eb9dfa444422b86e9857599df03172b2b0f9cf58047bc49ff66034bbe'
 )
 ```
 

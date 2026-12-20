@@ -207,6 +207,8 @@ commun. La délégation à l’ancien moteur Bash a été supprimée.
 - [x] HTTPS, branches, tags annotés, HEAD et commit exact enregistré.
 - [x] `release` exclusif avec `tag` et `branch` : commit complet, version de
   release avec tag exact puis préfixe `v`, ou `latest` stable publié sur GitHub.
+- [x] `tag = "latest"` sélectionne le dernier tag versionné via le tri natif Git.
+  Les pré-releases sont autorisées.
 - [x] Cache d’objets par dépôt et fraîcheur par référence ; fetch verrouillé
   et checkout détaché indépendant, sans objets partagés modifiables.
 - [x] Empreinte SHA256 obligatoire pour tag ou release fixe. Pour HEAD,
@@ -220,8 +222,8 @@ commun. La délégation à l’ancien moteur Bash a été supprimée.
 - [x] Appliquer les patches ordonnés avec `git apply --index`, puis recontrôler
   les chemins. Publier la préparation par renommage sans remplacement.
 
-Seul GitHub dispose actuellement d’un adaptateur pour `latest`. Les sélecteurs
-fixes utilisent Git natif. Les debscripts n’acquièrent pas encore les sous-modules
+Seul GitHub dispose actuellement d’un adaptateur pour `release = "latest"`.
+Les sélecteurs de tags utilisent Git natif. Les debscripts n’acquièrent pas encore les sous-modules
 ni les objets LFS ; le traducteur PAC ajoute ces étapes, décrites en section 4.
 Les signatures de tags ne sont pas vérifiées.
 
@@ -282,6 +284,21 @@ Les signatures de tags ne sont pas vérifiées.
   des recettes Git avec `binary`, `deb` et `appimage`. Résoudre l'artefact par
   type et architecture, avec motif `filename` facultatif, SHA256 et cache commun.
   Lire la version Debian réelle des `.deb` et dériver les autres versions du tag.
+  `tag = "latest"` suit la release associée au dernier tag, pré-releases incluses,
+  avec un cache distinct de `release = "latest"` (FreeTube).
+- [x] **Artefacts binaires APT** : `type = "deb"`, `from = "apt"` et URL de
+  l’index `Packages` HTTPS. Lire directement les versions, noms de fichiers et
+  SHA256, sélectionner la dernière version Debian grâce à dpkg et mettre en
+  cache la résolution par architecture. Réutiliser le backend `.deb` et
+  permettre à `remote:` d’exploiter également ces listes de checksums.
+  Les sources APT par `[package.NOM]` créent des tâches indépendantes, chacune
+  avec sa version et son SHA256. Un paquet `arch = ["all"]` peut accompagner
+  les autres architectures avec un reconditionnement reproductible.
+- [x] **Artefacts HTTPS sans empreinte publiée** : `sha256 = "skip"` explicite,
+  empreinte calculée et vérifiée lors de la réutilisation du cache, TTL et
+  `--refresh`. Pour un `.deb` mobile avec `pkgver = "latest"`, lire la version
+  dans le paquet téléchargé (Discord). Les binaires et AppImages conservent une
+  version explicite ou résolue via Repology.
 - [x] **Meta** : générer des paquets de dépendances `Architecture: all`.
 - [ ] Rejouer les quatre types d'empaquetage direct dans une session Debian 13
   complète avec le moteur, après validation des règles générées et du
@@ -462,8 +479,10 @@ Les recettes sont dans [recipes/packages](../../../recipes/packages/).
   Rust est fourni par la recette `makedebpkg` autonome.
 - Les recettes Git existantes ont leurs empreintes ; la contrainte de version
   de la recette Debstall utilise maintenant le marqueur `makedebpkg`.
-- Les cinq recettes Backports, Fast Forward, Brave, VSCodium et NVIDIA existent
-  en debscript. Les copies pacscript ont été retirées pour ces dépôts, Debstall
+- Les trois recettes de dépôts Backports, Fast Forward et NVIDIA
+  existent en debscript. Brave et VSCodium utilisent désormais leurs recettes
+  `-latest-deb` pour suivre les binaires via les index Packages HTTPS. Les copies pacscript ont été retirées
+  pour ces dépôts, Debstall
   et les trois prérequis de Mesa. Les recettes sans équivalent debscript restent
   présentes. L’index du dépôt lit les métadonnées debscript avec le moteur Rust ;
   les lecteurs et transactions des clients Bash restent à raccorder séparément.

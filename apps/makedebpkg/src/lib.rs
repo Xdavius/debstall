@@ -2,6 +2,7 @@
 
 //! Package build engine modules for the incremental Rust migration.
 
+mod apt_artifact;
 mod artifact_metadata;
 pub mod backends;
 pub mod cache;

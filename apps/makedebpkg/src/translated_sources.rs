@@ -3,7 +3,7 @@
 //! Acquire translator-provided source descriptions with the normal build isolation.
 
 use crate::{
-    cache::{Cache, CachePolicy, Status},
+    cache::{CachePolicy, mutable_source_digest, record_source_digest},
     sources::InputRecord,
     translator::{TranslatedSource, Translation},
 };
@@ -13,7 +13,6 @@ use std::{
     collections::BTreeSet,
     fs,
     path::{Component, Path},
-    time::SystemTime,
 };
 
 fn filename(name: &str) -> bool {
@@ -186,7 +185,6 @@ pub(crate) fn acquire(
                 .join(format!("{}-{key}", translation.format));
             fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
             let cached = cache.join("source");
-            let state = Cache::new(cache.clone());
             let valid = verified_cache(&cache, sha256.as_deref(), sha512.as_deref(), policy)?;
             if !valid {
                 let temporary =
@@ -204,9 +202,7 @@ pub(crate) fn acquire(
                 temporary
                     .persist(&cached)
                     .map_err(|error| error.to_string())?;
-                fs::write(cache.join("source.sha256"), crate::output::digest(&cached)?)
-                    .map_err(|error| error.to_string())?;
-                state.record_success("source", SystemTime::now())?;
+                record_source_digest(&cache, &crate::output::digest(&cached)?)?;
             }
             crate::output::snapshot(&cached, &destination)?;
         } else {
@@ -331,18 +327,15 @@ fn verified_cache(
     if sha256.is_some() || sha512.is_some() {
         return Ok(verify_checksums(&source, sha256, sha512).is_ok());
     }
-    let state = Cache::new(cache.into());
-    Ok(
-        state.status_at("source", policy, SystemTime::now())? == Status::Fresh
-            && fs::read_to_string(cache.join("source.sha256"))
-                .is_ok_and(|hash| crate::sources::verify_file_sha256(&source, &hash).is_ok()),
-    )
+    Ok(mutable_source_digest(cache, policy)?.is_some())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cache::{Cache, Status};
     use sha2::Sha512;
+    use std::time::SystemTime;
 
     #[test]
     #[ignore = "requires bsdtar"]

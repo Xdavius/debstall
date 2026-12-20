@@ -214,10 +214,12 @@ impl Plan {
                         .into_owned());
                     }
                 }
-                jobs.push(Job {
-                    path: canonical.clone(),
-                    recipe: recipe.clone(),
-                });
+                for recipe in crate::apt_artifact::build_recipes(&recipe)? {
+                    jobs.push(Job {
+                        path: canonical.clone(),
+                        recipe,
+                    });
+                }
             }
         }
         for jobs in groups.values() {

@@ -64,6 +64,8 @@ fn checksum_rules_distinguish_fixed_and_floating_selectors() {
         "sha256 = 'skip'",
         "release = 'latest'\nsha256 = 'skip'",
         "release = 'latest'",
+        "tag = 'latest'",
+        "tag = 'latest'\nsha256 = 'skip'",
         "branch = 'main'",
         "branch = 'main'\nsha256 = 'skip'",
     ] {
@@ -81,6 +83,8 @@ fn checksum_rules_distinguish_fixed_and_floating_selectors() {
     assert!(parse(&format!("branch = 'main'\nsha256 = '{}'", "a".repeat(64))).is_ok());
     for value in [
         "release = 'latest'\nbranch = 'main'",
+        "tag = 'latest'\nbranch = 'main'",
+        "tag = 'latest'\nrelease = 'latest'",
         "release = '1.2.3'\ntag = 'v1'",
         "sha256 = 'abc'",
         "sha256 = true",
@@ -182,6 +186,48 @@ fn latest_tracks_release_metadata_and_obeys_cache_and_forced_refresh() {
             .is_err()
     );
     assert!(!directory.path().join("failed").exists());
+}
+
+#[test]
+fn latest_tag_uses_version_order_and_refreshes_cached_source() {
+    let directory = tempfile::tempdir().unwrap();
+    let remote = origin(directory.path());
+    git(&remote, &["tag", "v1.9-beta"]);
+    let second = commit(&remote, "second");
+    git(
+        &remote,
+        &["tag", "--annotate", "v1.10-beta", "-m", "Release"],
+    );
+    git(&remote, &["tag", "z-non-version"]);
+    let source = GitSource {
+        remote: GitRemote::Local(remote.clone()),
+        reference: GitReference::Tag("latest".into()),
+    };
+    let cache = Cache::new(directory.path().join("cache"));
+    let policy = CachePolicy::default();
+    let prepared = source
+        .prepare(&cache, &policy, &directory.path().join("first"))
+        .unwrap();
+    assert_eq!(prepared.reference, "refs/tags/v1.10-beta");
+    assert_eq!(prepared.commit, second);
+    let third = commit(&remote, "third");
+    git(&remote, &["tag", "v1.11-beta"]);
+    let cached = source
+        .prepare(&cache, &policy, &directory.path().join("cached"))
+        .unwrap();
+    assert_eq!(cached.commit, second);
+    let refreshed = source
+        .prepare(
+            &cache,
+            &CachePolicy {
+                force_refresh: true,
+                ..policy
+            },
+            &directory.path().join("refreshed"),
+        )
+        .unwrap();
+    assert_eq!(refreshed.reference, "refs/tags/v1.11-beta");
+    assert_eq!(refreshed.commit, third);
 }
 
 #[test]

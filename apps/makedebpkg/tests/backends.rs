@@ -455,8 +455,6 @@ fn native_real_repository_packages_pass_lintian_and_preserve_configuration() {
     let names = [
         "debian-backports-repo",
         "debian-fastforward-repo",
-        "brave-repo",
-        "vscodium-repo",
         "nvidia-repo",
     ];
     let mut command = Command::new(&engine);
@@ -487,7 +485,7 @@ fn native_real_repository_packages_pass_lintian_and_preserve_configuration() {
         String::from_utf8_lossy(&result.stderr)
     );
     let paths = String::from_utf8(result.stdout).unwrap();
-    assert_eq!(paths.lines().count(), 5);
+    assert_eq!(paths.lines().count(), names.len());
     for path in paths.lines() {
         let extracted = root.path().join(Path::new(path).file_stem().unwrap());
         checked(Command::new("dpkg-deb").arg("-x").arg(path).arg(&extracted));

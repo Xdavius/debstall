@@ -27,6 +27,9 @@ impl GitSource {
         remote: &std::ffi::OsStr,
         latest: impl FnOnce(&GitRemote) -> Result<String, String>,
     ) -> Result<String, String> {
+        if matches!(&self.reference, GitReference::Tag(value) if value == "latest") {
+            return Ok(format!("refs/tags/{}", latest_version_tag(remote)?));
+        }
         let GitReference::Release(value) = &self.reference else {
             return self.reference.remote_ref();
         };
@@ -65,15 +68,50 @@ impl GitSource {
     }
 }
 
-pub fn github_release_tag(json: &[u8]) -> Result<String, String> {
-    Ok(parse_release(json)?.tag_name)
+/// Select the highest version-like Git tag, including prerelease suffixes.
+fn latest_version_tag(remote: &std::ffi::OsStr) -> Result<String, String> {
+    let output = run_git(
+        None,
+        &[
+            "ls-remote".into(),
+            "--tags".into(),
+            "--refs".into(),
+            "--sort=-version:refname".into(),
+            "--".into(),
+            remote.into(),
+        ],
+    )?;
+    String::from_utf8_lossy(&output)
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter_map(|(_, reference)| reference.strip_prefix("refs/tags/"))
+        .find(|tag| {
+            crate::dependencies::valid_version(tag.strip_prefix('v').unwrap_or(tag))
+                && run_git(
+                    None,
+                    &["check-ref-format".into(), format!("refs/tags/{tag}").into()],
+                )
+                .is_ok()
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| t!("release.missing").into_owned())
 }
 
-fn parse_release(json: &[u8]) -> Result<GithubRelease, String> {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ReleaseSelection {
+    Stable,
+    LatestTag,
+}
+
+pub fn github_release_tag(json: &[u8]) -> Result<String, String> {
+    Ok(parse_release(json, ReleaseSelection::Stable)?.tag_name)
+}
+
+fn parse_release(json: &[u8], selection: ReleaseSelection) -> Result<GithubRelease, String> {
     let release: GithubRelease = serde_json::from_slice(json)
         .map_err(|error| t!("release.response", error = error).into_owned())?;
     if release.draft
-        || release.prerelease
+        || (release.prerelease && selection == ReleaseSelection::Stable)
         || release.tag_name.is_empty()
         || release
             .tag_name
@@ -90,7 +128,7 @@ pub(crate) fn github_latest_release(remote: &GitRemote) -> Result<String, String
         return Err(t!("release.provider").into_owned());
     };
     let repository = github_repository(url).ok_or_else(|| t!("release.provider").into_owned())?;
-    github_release_tag(&fetch_latest(repository)?)
+    github_release_tag(&fetch_release(repository, ReleaseSelection::Stable)?)
 }
 
 pub(crate) fn github_repository(url: &str) -> Option<&str> {
@@ -121,11 +159,24 @@ pub(crate) fn latest_repository(url: &str) -> Option<&str> {
     valid_repository(repository).then_some(repository)
 }
 
-fn fetch_latest(repository: &str) -> Result<Vec<u8>, String> {
+fn fetch_release(repository: &str, selection: ReleaseSelection) -> Result<Vec<u8>, String> {
     if !valid_repository(repository) {
         return Err(t!("release.provider").into_owned());
     }
-    let endpoint = format!("https://api.github.com/repos/{repository}/releases/latest");
+    let tag = if selection == ReleaseSelection::LatestTag {
+        Some(latest_version_tag(std::ffi::OsStr::new(&format!(
+            "https://github.com/{repository}.git"
+        )))?)
+    } else {
+        None
+    };
+    // Version tags contain only Debian version characters. Escape '+' and ':',
+    // the reserved URL characters allowed by that syntax.
+    let selector = tag.as_ref().map_or_else(
+        || "latest".to_owned(),
+        |tag| format!("tags/{}", tag.replace('+', "%2B").replace(':', "%3A")),
+    );
+    let endpoint = format!("https://api.github.com/repos/{repository}/releases/{selector}");
     let output = crate::process::output(std::process::Command::new("curl").args([
         "--disable",
         "--fail",
@@ -154,28 +205,41 @@ fn fetch_latest(repository: &str) -> Result<Vec<u8>, String> {
         )
         .into_owned());
     }
+    if let Some(tag) = tag {
+        if parse_release(&output.stdout, selection)?.tag_name != tag {
+            return Err(t!("release.missing").into_owned());
+        }
+    }
     Ok(output.stdout)
 }
 
 /// Keep fetched release metadata consistent across architectures and invocations.
 pub(crate) fn cached_latest_release(
     repository: &str,
+    selection: ReleaseSelection,
     cache: &crate::cache::Cache,
     policy: &crate::cache::CachePolicy,
 ) -> Result<GithubRelease, String> {
-    cached_release_with(repository, cache, policy, || fetch_latest(repository))
+    cached_release_with(repository, selection, cache, policy, || {
+        fetch_release(repository, selection)
+    })
 }
 
 fn cached_release_with(
     repository: &str,
+    selection: ReleaseSelection,
     cache: &crate::cache::Cache,
     policy: &crate::cache::CachePolicy,
     fetch: impl FnOnce() -> Result<Vec<u8>, String>,
 ) -> Result<GithubRelease, String> {
     use sha2::{Digest, Sha256};
     use std::{fs, io::Write, time::SystemTime};
+    let prefix = match selection {
+        ReleaseSelection::Stable => "github-release",
+        ReleaseSelection::LatestTag => "github-tag-release",
+    };
     let key = format!(
-        "github-release-{:x}",
+        "{prefix}-{:x}",
         Sha256::digest(repository.to_ascii_lowercase())
     );
     let directory = cache.root().join("github-releases").join(&key);
@@ -192,13 +256,13 @@ fn cached_release_with(
     if cache.status_at(&key, policy, SystemTime::now())? == crate::cache::Status::Fresh {
         if let Ok(release) = fs::read(&path)
             .map_err(|error| error.to_string())
-            .and_then(|bytes| parse_release(&bytes))
+            .and_then(|bytes| parse_release(&bytes, selection))
         {
             return Ok(release);
         }
     }
     let bytes = fetch()?;
-    let release = parse_release(&bytes)?;
+    let release = parse_release(&bytes, selection)?;
     let mut temporary =
         tempfile::NamedTempFile::new_in(&directory).map_err(|error| error.to_string())?;
     temporary
@@ -431,7 +495,7 @@ mod asset_tests {
 
     #[test]
     fn latest_asset_selects_architecture_and_rejects_ambiguous_or_unverified_files() {
-        let mut release = parse_release(&response()).unwrap();
+        let mut release = parse_release(&response(), ReleaseSelection::Stable).unwrap();
         assert_eq!(
             latest_repository("https://github.com/owner/project/releases/latest"),
             Some("owner/project")
@@ -531,10 +595,21 @@ mod asset_tests {
         let temp = tempfile::tempdir().unwrap();
         let cache = crate::cache::Cache::new(temp.path().to_path_buf());
         let policy = crate::cache::CachePolicy::default();
-        cached_release_with("owner/project", &cache, &policy, || Ok(response())).unwrap();
-        let cached = cached_release_with("owner/project", &cache, &policy, || {
-            panic!("fresh metadata reused")
-        })
+        cached_release_with(
+            "owner/project",
+            ReleaseSelection::Stable,
+            &cache,
+            &policy,
+            || Ok(response()),
+        )
+        .unwrap();
+        let cached = cached_release_with(
+            "owner/project",
+            ReleaseSelection::Stable,
+            &cache,
+            &policy,
+            || panic!("fresh metadata reused"),
+        )
         .unwrap();
         assert_eq!(cached.tag_name, "v2.22.4");
         let refresh = crate::cache::CachePolicy {
@@ -542,16 +617,96 @@ mod asset_tests {
             ..policy.clone()
         };
         assert!(
-            cached_release_with("owner/project", &cache, &refresh, || Err(
-                "unavailable".into()
-            ))
+            cached_release_with(
+                "owner/project",
+                ReleaseSelection::Stable,
+                &cache,
+                &refresh,
+                || Err("unavailable".into())
+            )
             .is_err()
         );
-        let cached = cached_release_with("owner/project", &cache, &policy, || {
-            panic!("failed refresh preserves metadata")
-        })
+        let cached = cached_release_with(
+            "owner/project",
+            ReleaseSelection::Stable,
+            &cache,
+            &policy,
+            || panic!("failed refresh preserves metadata"),
+        )
         .unwrap();
         assert_eq!(cached.tag_name, "v2.22.4");
+    }
+
+    #[test]
+    fn tag_release_cache_accepts_prereleases_without_affecting_stable_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = crate::cache::Cache::new(temp.path().to_path_buf());
+        let policy = crate::cache::CachePolicy::default();
+        let repository = "owner/project";
+        let mut prerelease: serde_json::Value = serde_json::from_slice(&response()).unwrap();
+        prerelease["prerelease"] = true.into();
+        prerelease["tag_name"] = "v2.23.0-beta".into();
+        let bytes = serde_json::to_vec(&prerelease).unwrap();
+        assert!(parse_release(&bytes, ReleaseSelection::Stable).is_err());
+        let tag = cached_release_with(
+            repository,
+            ReleaseSelection::LatestTag,
+            &cache,
+            &policy,
+            || Ok(bytes),
+        )
+        .unwrap();
+        assert_eq!(tag.tag_name, "v2.23.0-beta");
+        let stable = cached_release_with(
+            repository,
+            ReleaseSelection::Stable,
+            &cache,
+            &policy,
+            || Ok(response()),
+        )
+        .unwrap();
+        assert_eq!(stable.tag_name, "v2.22.4");
+        let cached = cached_release_with(
+            repository,
+            ReleaseSelection::LatestTag,
+            &cache,
+            &policy,
+            || panic!("fresh tag release cached"),
+        )
+        .unwrap();
+        assert_eq!(cached.tag_name, tag.tag_name);
+        prerelease["draft"] = true.into();
+        assert!(
+            parse_release(
+                &serde_json::to_vec(&prerelease).unwrap(),
+                ReleaseSelection::LatestTag
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    #[ignore = "requires HTTPS access to live FreeTube Git tags and the GitHub release API"]
+    fn freetube_latest_tag_publishes_verified_debs_for_both_architectures() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = crate::cache::Cache::new(temp.path().to_path_buf());
+        let repository = "FreeTubeApp/FreeTube";
+        let release = cached_latest_release(
+            repository,
+            ReleaseSelection::LatestTag,
+            &cache,
+            &crate::cache::CachePolicy::default(),
+        )
+        .unwrap();
+        for architecture in ["amd64", "arm64"] {
+            let (asset, sha256) = release
+                .artifact(repository, "deb", architecture, None, None)
+                .unwrap();
+            eprintln!(
+                "{} {architecture}: {} sha256:{sha256}",
+                release.tag_name, asset.name
+            );
+        }
     }
 
     #[test]
@@ -560,9 +715,13 @@ mod asset_tests {
         let temp = tempfile::tempdir().unwrap();
         let cache = crate::cache::Cache::new(temp.path().to_path_buf());
         let repository = "Heroic-Games-Launcher/HeroicGamesLauncher";
-        let release =
-            cached_latest_release(repository, &cache, &crate::cache::CachePolicy::default())
-                .unwrap();
+        let release = cached_latest_release(
+            repository,
+            ReleaseSelection::Stable,
+            &cache,
+            &crate::cache::CachePolicy::default(),
+        )
+        .unwrap();
         for kind in ["deb", "appimage", "binary"] {
             for architecture in ["amd64", "arm64"] {
                 let (asset, sha256) = release

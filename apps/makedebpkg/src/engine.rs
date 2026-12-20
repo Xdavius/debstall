@@ -120,6 +120,7 @@ pub fn run_with_sources(
     let policy = config.cache_policy()?;
     let mut latest_releases = BTreeMap::new();
     let mut artifact_metadata = crate::artifact_metadata::Resolver::default();
+    let mut apt_artifacts = crate::apt_artifact::Resolver::default();
     let mut sessions = Vec::new();
     let mut outputs = Vec::new();
     for (group_index, (environment, jobs)) in plan.groups.iter().enumerate() {
@@ -166,27 +167,46 @@ pub fn run_with_sources(
                         .join(name)
                         .canonicalize()
                         .map_err(|e| e.to_string())?;
-                    if crate::debscript::Recipe::load(&path)
-                        .map_err(|e| e.to_string())?
-                        .kind
-                        .as_deref()
-                        == Some("repository")
-                    {
+                    let dependency_recipe =
+                        crate::debscript::Recipe::load(&path).map_err(|e| e.to_string())?;
+                    if dependency_recipe.kind.as_deref() == Some("repository") {
                         continue;
                     }
-                    let dependency_index = jobs
+                    let candidates: Vec<_> = jobs
                         .iter()
-                        .position(|candidate| candidate.path == path)
-                        .filter(|position| *position < index)
-                        .ok_or_else(|| t!("engine.cycle", path = path.display()).into_owned())?;
-                    dependencies.push(LocalDependency {
-                        job: dependency_index,
-                        build,
-                        selection: crate::planner::resolve_dependency_selection(
-                            &jobs[dependency_index].recipe,
-                            selector,
-                        )?,
-                    });
+                        .enumerate()
+                        .filter(|(_, candidate)| candidate.path == path)
+                        .collect();
+                    if candidates.is_empty() {
+                        return Err(t!("engine.cycle", path = path.display()).into_owned());
+                    }
+                    let selection_recipe = match candidates.as_slice() {
+                        [(_, candidate)] => &candidate.recipe,
+                        _ => &dependency_recipe,
+                    };
+                    let selection =
+                        crate::planner::resolve_dependency_selection(selection_recipe, selector)?;
+                    let mut matched = false;
+                    for (dependency_index, candidate) in candidates {
+                        if crate::apt_artifact::grouped(&dependency_recipe)
+                            && matches!(&selection, DependencySelection::Package(name)
+                                if !candidate.recipe.binary_names().contains(name))
+                        {
+                            continue;
+                        }
+                        if dependency_index >= index {
+                            return Err(t!("engine.cycle", path = path.display()).into_owned());
+                        }
+                        matched = true;
+                        dependencies.push(LocalDependency {
+                            job: dependency_index,
+                            build,
+                            selection: selection.clone(),
+                        });
+                    }
+                    if !matched {
+                        return Err(t!("engine.cycle", path = path.display()).into_owned());
+                    }
                 }
             }
             let translated_prepared = if recipe.is_translated() {
@@ -229,21 +249,28 @@ pub fn run_with_sources(
                     .contains("cargo build --release --frozen");
                 (Some(packaging), prepared.inputs, cargo)
             } else {
-                if crate::debscript::Recipe::load(&job.path)
+                let current = crate::debscript::Recipe::load(&job.path)
                     .map_err(|e| e.to_string())?
-                    .for_target(&environment.suite, &environment.architecture)?
-                    != job.recipe
-                {
+                    .for_target(&environment.suite, &environment.architecture)?;
+                if !crate::apt_artifact::build_recipes(&current)?.contains(&job.recipe) {
                     return Err(t!("engine.recipe_changed", path = job.path.display()).into_owned());
                 }
                 let snapshots = crate::sources::snapshot_recipe(&job.path, &recipe, &destination)?;
                 if let Some(repository) = crate::backends::artifact::latest_repository(&recipe) {
-                    let release = match latest_releases.entry(repository.to_ascii_lowercase()) {
-                        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                        std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
-                            crate::releases::cached_latest_release(repository, &cache, &policy)?,
-                        ),
+                    let selection = if recipe.tag.as_deref() == Some("latest") {
+                        crate::releases::ReleaseSelection::LatestTag
+                    } else {
+                        crate::releases::ReleaseSelection::Stable
                     };
+                    let release =
+                        match latest_releases.entry((repository.to_ascii_lowercase(), selection)) {
+                            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                            std::collections::btree_map::Entry::Vacant(entry) => {
+                                entry.insert(crate::releases::cached_latest_release(
+                                    repository, selection, &cache, &policy,
+                                )?)
+                            }
+                        };
                     let architecture = if recipe.arch.iter().any(|arch| arch == "all") {
                         "all"
                     } else {
@@ -264,10 +291,19 @@ pub fn run_with_sources(
                     recipe.sha256 = Some(sha256);
                     recipe.from = None;
                     recipe.release = None;
+                    recipe.tag = None;
                     recipe.filename = None;
                     if recipe.pkgver.is_some() {
                         recipe.validate()?;
                     }
+                }
+                if recipe.apt_artifact() {
+                    apt_artifacts.resolve(
+                        &mut recipe,
+                        &environment.architecture,
+                        &cache,
+                        &policy,
+                    )?;
                 }
                 artifact_metadata.resolve(&mut recipe, &cache, &policy)?;
                 let packaging = if recipe.kind.as_deref() == Some("repository") {

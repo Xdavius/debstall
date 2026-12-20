@@ -250,6 +250,19 @@ impl Recipe {
         )
     }
 
+    pub(crate) fn apt_artifact(&self) -> bool {
+        self.kind.as_deref() == Some("deb") && self.from.as_deref() == Some("apt")
+    }
+
+    pub(crate) fn deb_version_from_download(&self) -> bool {
+        self.kind.as_deref() == Some("deb")
+            && self.from.is_none()
+            && self.sha256.as_deref() == Some("skip")
+            && self.source.starts_with("https://")
+            && !self.source.contains("${pkgver}")
+            && crate::backends::artifact::latest_repository(self).is_none()
+    }
+
     pub(crate) fn source_inputs(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
         std::iter::once((self.source.as_str(), self.sha256.as_deref()))
             .filter(|(source, _)| !source.is_empty())
@@ -634,6 +647,12 @@ impl Recipe {
                 return Err(t!("recipe.coinstallable").into_owned());
             }
         }
+        if crate::apt_artifact::grouped(self) {
+            for recipe in crate::apt_artifact::build_recipes(self)? {
+                recipe.validate()?;
+            }
+            return Ok(());
+        }
         if self.source.is_empty() && self.sources.is_empty() {
             return Err(t!("recipe.empty_source").into());
         }
@@ -778,13 +797,17 @@ impl Recipe {
             return Err(t!("recipe.release_value").into_owned());
         }
         let floating_git = git
-            && self.tag.is_none()
+            && self.tag.as_deref().is_none_or(|value| value == "latest")
             && self
                 .release
                 .as_deref()
                 .is_none_or(|value| value == "latest");
+        let direct_https_artifact =
+            matches!(self.kind.as_deref(), Some("deb" | "binary" | "appimage"))
+                && self.from.is_none()
+                && self.source.starts_with("https://");
         match self.sha256.as_deref() {
-            Some("skip") if !floating_git && !latest_artifact => {
+            Some("skip") if !floating_git && !latest_artifact && !direct_https_artifact => {
                 return Err(t!("recipe.sha_skip").into_owned());
             }
             Some("skip") => {}
@@ -800,7 +823,7 @@ impl Recipe {
             None if git && !floating_git => return Err(t!("recipe.sha_required").into_owned()),
             None => {}
         }
-        if (self.branch.is_some() || self.tag.is_some()) && !git {
+        if (self.branch.is_some() && !git) || (self.tag.is_some() && !git && !latest_artifact) {
             return Err(t!("recipe.git_refs").into());
         }
         if self.branch.is_some() && self.tag.is_some() {
@@ -1025,12 +1048,14 @@ impl Recipe {
             return Err(t!("recipe.revision").into());
         }
         if self.pkgver.as_deref() == Some("latest") {
-            if !matches!(self.kind.as_deref(), Some("binary" | "deb" | "appimage"))
-                || latest_artifact
-            {
-                return Err(t!("artifact.repology_project").into_owned());
+            if !self.apt_artifact() && !self.deb_version_from_download() {
+                if !matches!(self.kind.as_deref(), Some("binary" | "deb" | "appimage"))
+                    || latest_artifact
+                {
+                    return Err(t!("artifact.repology_project").into_owned());
+                }
+                crate::artifact_metadata::repology_project(self)?;
             }
-            crate::artifact_metadata::repology_project(self)?;
         } else if self
             .pkgver
             .as_deref()
@@ -1270,7 +1295,7 @@ fn normalize_package_sources(table: &mut toml::Table) -> Result<(), String> {
     let default = table
         .get("sha256")
         .and_then(toml::Value::as_str)
-        .filter(|value| value.starts_with("remote:"))
+        .filter(|value| value.starts_with("remote:") || *value == "skip")
         .map(str::to_owned);
     if package_sources.is_empty() && !table.contains_key("sources") {
         if let Some(checksum) = default {
@@ -1315,7 +1340,7 @@ fn normalize_package_sources(table: &mut toml::Table) -> Result<(), String> {
         let inherited = source
             .get("sha256")
             .and_then(toml::Value::as_str)
-            .filter(|value| value.starts_with("remote:"))
+            .filter(|value| value.starts_with("remote:") || *value == "skip")
             .map(str::to_owned)
             .or_else(|| default.clone());
         if let Some(checksum) = inherited {

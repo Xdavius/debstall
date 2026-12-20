@@ -102,6 +102,48 @@ fn different_recipes_cannot_publish_the_same_binary_in_one_target() {
 }
 
 #[test]
+fn apt_package_collection_plans_independent_binaries_for_each_architecture() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("browser.debscript");
+    let text = "pkgname='browser-latest-deb'\npackages=['browser','browser-beta','browser-keyring']\nfrom='apt'\ntype='deb'\npkgver='latest'\narch=['amd64','arm64']\n[package.browser]\nsource='https://example.org/stable/binary-${arch}/Packages'\n[package.browser-beta]\nsource.amd64='https://example.org/beta-amd64/Packages'\nsource.arm64='https://example.org/beta-arm64/Packages'\npkgdesc='Browser beta'\ndepends=['additional-library']\n[package.browser-keyring]\nsource='https://example.org/stable/binary-${arch}/Packages'\narch=['all']\n";
+    std::fs::write(&path, text).unwrap();
+    let mut options = config();
+    options.architectures.push("arm64".into());
+    options.selected_packages = vec!["browser-beta".into()];
+    let plan = Plan::prepare(std::slice::from_ref(&path), &options).unwrap();
+    assert_eq!(plan.groups.len(), 2);
+    for (environment, jobs) in &plan.groups {
+        assert_eq!(jobs.len(), 3);
+        assert_eq!(jobs[0].recipe.binary_names(), ["browser"]);
+        assert_eq!(jobs[1].recipe.binary_names(), ["browser-beta"]);
+        assert_eq!(jobs[1].recipe.pkgver.as_deref(), Some("latest"));
+        assert_eq!(jobs[1].recipe.pkgdesc.as_deref(), Some("Browser beta"));
+        assert_eq!(jobs[1].recipe.depends, ["additional-library"]);
+        assert_eq!(
+            jobs[1].recipe.source,
+            format!(
+                "https://example.org/beta-{}/Packages",
+                environment.architecture
+            )
+        );
+        assert!(jobs[1].recipe.sources.is_empty());
+        assert_eq!(jobs[2].recipe.binary_names(), ["browser-keyring"]);
+        assert_eq!(jobs[2].recipe.arch, ["all"]);
+    }
+    for invalid in [
+        text.replace("[package.browser-beta]", "[package.unlisted]"),
+        text.replace(
+            "https://example.org/beta-arm64/Packages",
+            "http://example.org/beta-arm64/Packages",
+        ),
+        text.replace("source.amd64=", "sha256.amd64="),
+    ] {
+        std::fs::write(&path, invalid).unwrap();
+        assert!(Plan::prepare(std::slice::from_ref(&path), &options).is_err());
+    }
+}
+
+#[test]
 fn optional_binaries_and_local_descriptor_outputs_can_be_selected() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("probe.debscript");
