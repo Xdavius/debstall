@@ -1359,22 +1359,65 @@ fn main() {
     #[test]
     #[ignore = "requires HTTPS, Git, dpkg-deb, dpkg and fakeroot"]
     fn freetube_latest_tag_repackages_official_debs() {
+        let original = recipe(
+            "pkgname='freetube-latest-deb'\npackages=['freetube']\ntype='deb'\nsource='https://github.com/FreeTubeApp/FreeTube.git'\nfrom='git'\ntag='latest'\narch=['amd64','arm64']",
+        );
+        repack_latest_github_debs(
+            &original,
+            "FreeTubeApp/FreeTube",
+            crate::releases::ReleaseSelection::LatestTag,
+            &["amd64", "arm64"],
+        );
+    }
+
+    #[test]
+    #[ignore = "requires HTTPS, native dpkg-deb, dpkg, fakeroot and the actual recipes repository"]
+    fn faugus_latest_release_repackages_architecture_all() {
+        let recipes = std::path::PathBuf::from(
+            std::env::var_os("MAKEDEBPKG_RECIPES").expect("recipes repository"),
+        );
+        let original = Recipe::load(
+            &recipes
+                .join("packages/faugus-launcher-latest-deb/faugus-launcher-latest-deb.debscript"),
+        )
+        .unwrap();
+        repack_latest_github_debs(
+            &original,
+            "Faugus/faugus-launcher",
+            crate::releases::ReleaseSelection::Stable,
+            &["amd64"],
+        );
+    }
+
+    fn repack_latest_github_debs(
+        original: &Recipe,
+        repository: &str,
+        selection: crate::releases::ReleaseSelection,
+        architectures: &[&str],
+    ) {
         let temp = tempfile::tempdir().unwrap();
         let cache = crate::cache::Cache::new(temp.path().join("cache"));
-        let repository = "FreeTubeApp/FreeTube";
         let release = crate::releases::cached_latest_release(
             repository,
-            crate::releases::ReleaseSelection::LatestTag,
+            selection,
             &cache,
             &crate::cache::CachePolicy::default(),
         )
         .unwrap();
-        let original = recipe(
-            "pkgname='freetube-latest-deb'\npackages=['freetube']\ntype='deb'\nsource='https://github.com/FreeTubeApp/FreeTube.git'\nfrom='git'\ntag='latest'\narch=['amd64','arm64']",
-        );
-        for architecture in ["amd64", "arm64"] {
+        for &architecture in architectures {
+            let output_arch = if original.arch == ["all"] {
+                "all"
+            } else {
+                architecture
+            };
             let (asset, sha256) = release
-                .artifact(repository, "deb", architecture, None, None)
+                .artifact(
+                    repository,
+                    "deb",
+                    output_arch,
+                    original.filename.as_deref(),
+                    original.sha256.as_deref(),
+                )
                 .unwrap();
             let bundle = temp.path().join(architecture);
             fs::create_dir(&bundle).unwrap();
@@ -1417,11 +1460,18 @@ fn main() {
             recipe.sha256 = Some(sha256);
             recipe.from = None;
             recipe.tag = None;
+            recipe.release = None;
+            recipe.filename = None;
             recipe.validate().unwrap();
             let packaging = prepare(&recipe, "trixie", &bundle, &[]).unwrap();
             fs::rename(input, packaging.directory.join("artifact.input")).unwrap();
             stage(&bundle.join("source"), &recipe, &packaging, architecture).unwrap();
-            let output = bundle.join(format!("freetube_{}_{architecture}.deb", packaging.version));
+            let package = &recipe.primary_packages()[0];
+            let version = packaging
+                .version
+                .split_once(':')
+                .map_or(packaging.version.as_str(), |(_, version)| version);
+            let output = bundle.join(format!("{package}_{version}_{output_arch}.deb"));
             let fields = Command::new("dpkg-deb")
                 .arg("--field")
                 .arg(output)
@@ -1430,9 +1480,9 @@ fn main() {
                 .unwrap();
             assert!(fields.status.success());
             let fields = String::from_utf8(fields.stdout).unwrap();
-            assert!(fields.contains("Package: freetube\n"));
+            assert!(fields.contains(&format!("Package: {package}\n")));
             assert!(fields.contains(&format!("Version: {}\n", packaging.version)));
-            assert!(fields.contains(&format!("Architecture: {architecture}\n")));
+            assert!(fields.contains(&format!("Architecture: {output_arch}\n")));
             eprintln!("{fields}");
         }
     }
