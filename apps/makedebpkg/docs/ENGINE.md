@@ -880,3 +880,12 @@ schema and planning tests. Acquisition tests generate real expected digests
 from their small local repositories.
 
 The GitHub behavior follows the [latest release endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
+
+## Moving AppImage URLs
+
+For `type = "appimage"`, `from = "url"` and `pkgver = "latest"`, the target
+installs `squashfs-tools` alongside the usual build tools. Before generating
+Debian packaging, the unprivileged build user reads the root desktop metadata
+with `unsquashfs -cat` (1 MiB limit). The SquashFS payload must immediately
+follow the ELF section header table. Version detection does not execute the
+AppImage. The usual extraction stage reuses the same downloaded file.

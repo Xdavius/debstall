@@ -18,6 +18,8 @@
 "artifact.variant" = "source.<architecture> : architecture concrète autorisée par la recette de l’artefact préconstruit attendue"
 "artifact.architecture_fields" = "les tables par architecture de source, sha256 et sourcedir nécessitent une source et sont incompatibles avec les anciennes variantes"
 "artifact.architecture_missing" = "%{field} : déclarez toutes les architectures prises en charge ou une valeur commune .all"
+"artifact.appimage_version" = "AppImage : champ X-AppImage-Version absent, ambigu ou invalide dans le fichier .desktop à la racine"
+"artifact.url_fields" = "from = url exige type = deb ou appimage, pkgver = latest et une seule URL HTTPS directe sans ${pkgver}. Omettez sha256 ou utilisez skip."
 "artifact.metadata" = "artefact : précisez une architecture compatible et pkgver pour les fichiers directs ; les dépôts GitHub exigent release = latest"
 "artifact.fields" = "artefact : patches, sourcedir par paquet et install_files sont indisponibles pour l’empaquetage direct"
 "artifact.meta" = "meta : source meta, architecture all et aucune correspondance de fichiers sources attendues"

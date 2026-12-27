@@ -223,9 +223,10 @@ impl Resolver {
         if !matches!(recipe.kind.as_deref(), Some("binary" | "deb" | "appimage")) {
             return Ok(());
         }
-        let floating_deb =
-            recipe.kind.as_deref() == Some("deb") && recipe.pkgver.as_deref() == Some("latest");
-        if recipe.pkgver.as_deref() == Some("latest") && !recipe.deb_version_from_download() {
+        let deferred_version = (recipe.kind.as_deref() == Some("deb")
+            || recipe.version_from_download())
+            && recipe.pkgver.as_deref() == Some("latest");
+        if recipe.pkgver.as_deref() == Some("latest") && !recipe.version_from_download() {
             let project = repology_project(recipe)?.to_owned();
             let version = if let Some(version) = self.versions.get(&project) {
                 version.clone()
@@ -274,14 +275,15 @@ impl Resolver {
                 &mut fetch,
             )?;
         }
-        if !floating_deb {
+        if !deferred_version {
             expand_relations(recipe, &version)?;
         }
         if recipe.pkgver.is_some() {
             recipe.validate()?;
         }
-        if floating_deb {
-            // The chosen artifact's Debian control file provides its full version.
+        if deferred_version {
+            // Read the version from the downloaded artifact.
+            recipe.from = None;
             recipe.pkgver = None;
         }
         Ok(())
@@ -491,24 +493,44 @@ mod tests {
     }
 
     #[test]
-    fn direct_latest_deb_defers_version_resolution_without_repology() {
+    fn url_installer_rejects_incompatible_sources() {
+        for fields in [
+            "type='binary'\npkgver='latest'\nsource='https://example.org/app'",
+            "type='deb'\npkgver='1'\nsource='https://example.org/app.deb'",
+            "type='deb'\npkgver='latest'\nsource='http://example.org/app'",
+            "type='deb'\npkgver='latest'\nsource='https://example.org/${pkgver}'",
+            "type='deb'\npkgver='latest'\nsource='https://example.org/app'\nsha256='remote:https://example.org/hash'",
+        ] {
+            let text = format!("pkgname='probe'\nfrom='url'\n{fields}");
+            assert!(Recipe::parse(Path::new("probe.debscript"), &text).is_err());
+        }
+    }
+
+    #[test]
+    fn direct_url_defers_version_resolution_without_repology() {
         let temp = tempfile::tempdir().unwrap();
         let cache = Cache::new(temp.path().to_path_buf());
         let policy = CachePolicy::default();
         let url = "https://example.invalid/installers/latest?format=deb";
-        let mut recipe = Recipe::parse(
-            Path::new("probe.debscript"),
-            &format!("pkgname='probe'\ntype='deb'\npkgver='latest'\nsource='{url}'\nsha256='skip'"),
-        )
-        .unwrap();
-        Resolver::default()
-            .resolve_with(&mut recipe, &cache, &policy, |_| {
-                panic!("a mutable DEB URL does not need Repology or remote checksum metadata")
-            })
+        for (kind, mode) in [
+            ("deb", "from='url'"),
+            ("deb", "sha256='skip'"),
+            ("appimage", "from='url'"),
+        ] {
+            let mut recipe = Recipe::parse(
+                Path::new("probe.debscript"),
+                &format!("pkgname='probe'\ntype='{kind}'\npkgver='latest'\nsource='{url}'\n{mode}"),
+            )
             .unwrap();
-        assert_eq!(recipe.source, url);
-        assert_eq!(recipe.sha256.as_deref(), Some("skip"));
-        assert!(recipe.pkgver.is_none());
+            Resolver::default()
+                .resolve_with(&mut recipe, &cache, &policy, |_| {
+                    panic!("a mutable DEB URL does not need Repology or remote checksum metadata")
+                })
+                .unwrap();
+            assert_eq!(recipe.source, url);
+            assert_eq!(recipe.sha256.as_deref(), Some("skip"));
+            assert!(recipe.pkgver.is_none());
+        }
         let mut binary = Recipe::parse(Path::new("probe.debscript"), "pkgname='probe'\ntype='binary'\npkgver='latest'\nrepology=['project: probe']\nsource='https://example.invalid/probe-${pkgver}'\nsha256='skip'").unwrap();
         Resolver::default()
             .resolve_with(&mut binary, &cache, &policy, |_| {

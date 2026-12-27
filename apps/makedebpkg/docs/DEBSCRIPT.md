@@ -79,8 +79,8 @@ version or a named Debian source can use the plain project name.
 | `-deb` | Repackage an upstream Debian binary at a fixed version. |
 | `-appimage` | Package an AppImage at a fixed version. |
 | `-latest-bin` | Follow the latest published stable binary or archive release, or the release attached to the latest versioned tag. |
-| `-latest-deb` | Follow the latest published `.deb` release, the release attached to the latest versioned tag, or the latest matching candidate from an HTTPS APT index. |
-| `-latest-appimage` | Follow the latest published stable AppImage release or the release attached to the latest versioned tag. |
+| `-latest-deb` | Follow the latest published `.deb` release, the release attached to the latest versioned tag, a matching candidate from an HTTPS APT index, or a moving HTTPS installer. |
+| `-latest-appimage` | Follow a stable AppImage release, a versioned tag or a moving HTTPS URL. |
 | `-dkms` | Package a DKMS module at a fixed source version. |
 | `-dkms-git` | Follow Git HEAD or a named branch for a DKMS module. |
 | `-repo` | Install an APT repository configuration. |
@@ -166,10 +166,12 @@ pkgver = "1"
 depends = ["git", "curl", "vim | nano"]
 ```
 
-A direct HTTPS `.deb` with `pkgver = "latest"` and `sha256 = "skip"` may use a
-mobile installer URL, even if its path has no `.deb` extension. When the URL
-has no `${pkgver}` placeholder, the version is read from the downloaded Debian
-control metadata, without Repology. For example:
+Use `from = "url"` for a single moving HTTPS installer with `type = "deb"`
+and `pkgver = "latest"`. The URL must not contain `${pkgver}` and needs no
+`.deb` extension. The engine reads the version from the downloaded package
+without querying Repology. Omit `sha256` or set it to `"skip"`. This trusts
+the initial HTTPS download and verifies cached bytes against the computed
+SHA256. The older form with `sha256 = "skip"` and no `from` remains valid.
 
 ```toml
 pkgname = "discord-latest-deb"
@@ -178,14 +180,20 @@ pkgver = "latest"
 type = "deb"
 arch = ["amd64"]
 source = "https://discord.com/api/downloads/distributions/app/installers/latest?channel=stable&platform=linux&arch=x64&format=deb"
-sha256 = "skip"
+from = "url"
 ```
 
-Binary and AppImage artifacts still need a version, either explicit or resolved
-through Repology. For named HTTPS archives and architecture variants, `skip`
+For a type 2 AppImage, use the same URL mode with `type = "appimage"`.
+The engine reads a single Debian-compatible `X-AppImage-Version` from the
+`[Desktop Entry]` section of a top-level `.desktop` file. It ignores the
+desktop specification's `Version` key. Missing, invalid or ambiguous versions
+stop the build. Use a fixed version or Repology without `from` for such images.
+The URL mode accepts one HTTPS source without a version template or Repology.
+
+Binary artifacts still need an explicit version or Repology. For named HTTPS archives and architecture variants, `skip`
 can be inherited just like a remote checksum.
 
-Direct artifact URLs and local files do not use `from` or `buildsystem`. Use the usual `depends`,
+Other direct artifact URLs and local files do not use `from` or `buildsystem`. Use the usual `depends`,
 `recommends`, `suggests`, and local recipe dependencies as applicable.
 
 For `binary`, `deb` and `appimage`, use the same GitHub selector as a Git
@@ -391,7 +399,7 @@ Dependencies can use `${pkgver}` for the upstream version and `${version}`
 for the generated Debian package version including the packaging revision.
 For a followed `.deb`, Repology selects the release URL and the downloaded
 package's control metadata provides its full Debian version.
-Metadata resolution takes place during construction, before artifact acquisition;
+Embedded versions are read after acquisition. Other metadata is resolved before acquisition;
 validation and planning remain offline. The metadata respects the normal cache
 TTL and `--refresh`, and is resolved consistently across the target groups in
 one invocation. GitHub latest release recipes retain their existing resolution

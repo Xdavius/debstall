@@ -518,7 +518,8 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
     let root = root.as_path();
     let work: Work = serde_json::from_slice(&fs::read(manifest).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    checked(target(root, "/usr/bin/apt-get").args([
+    let mut install = target(root, "/usr/bin/apt-get");
+    install.args([
         "-y",
         "--no-install-recommends",
         "install",
@@ -527,7 +528,15 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
         "git",
         "passwd",
         "curl",
-    ]))?;
+    ]);
+    if work
+        .jobs
+        .iter()
+        .any(|job| job.recipe.kind.as_deref() == Some("appimage") && job.recipe.pkgver.is_none())
+    {
+        install.arg("squashfs-tools");
+    }
+    checked(&mut install)?;
     if work.lintian {
         checked(target(root, "/usr/bin/apt-get").args([
             "-y",
@@ -614,12 +623,12 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             force_refresh: work.refresh,
         };
         let mut build_recipe = job.recipe.clone();
-        let floating_deb =
-            build_recipe.kind.as_deref() == Some("deb") && build_recipe.pkgver.is_none();
+        let deferred_version = matches!(build_recipe.kind.as_deref(), Some("deb" | "appimage"))
+            && build_recipe.pkgver.is_none();
         let mut prepared_packaging = None;
         let packaging = if let Some(packaging) = &job.packaging {
             packaging
-        } else if floating_deb {
+        } else if deferred_version {
             let artifact = bundle.join("artifact.input");
             crate::backends::artifact::acquire(
                 root,
@@ -629,16 +638,17 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
                 &artifact,
                 &source_policy,
             )?;
-            build_recipe.pkgver = Some(crate::backends::artifact::resolve_deb_version(
-                root,
-                &artifact,
-                &build_recipe,
-                &work.architecture,
-            )?);
-            let version = build_recipe
-                .pkgver
-                .clone()
-                .expect("resolved Debian version");
+            let version = if build_recipe.kind.as_deref() == Some("appimage") {
+                crate::backends::appimage_version::resolve(root, &uid, &directory, &artifact)?
+            } else {
+                crate::backends::artifact::resolve_deb_version(
+                    root,
+                    &artifact,
+                    &build_recipe,
+                    &work.architecture,
+                )?
+            };
+            build_recipe.pkgver = Some(version.clone());
             crate::artifact_metadata::expand_relations(&mut build_recipe, &version)?;
             build_recipe.validate()?;
             let packaging = crate::backends::artifact::prepare(
@@ -727,7 +737,9 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             "build-dep",
             &format!("{directory}/source"),
         ]))?;
-        if job.recipe.artifact_type() && job.recipe.kind.as_deref() != Some("meta") && !floating_deb
+        if job.recipe.artifact_type()
+            && job.recipe.kind.as_deref() != Some("meta")
+            && !deferred_version
         {
             crate::backends::artifact::acquire(
                 root,

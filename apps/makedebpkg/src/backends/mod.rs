@@ -1,3 +1,4 @@
+pub(crate) mod appimage_version;
 pub(crate) mod artifact;
 mod artifact_stage;
 pub mod cargo;

@@ -18,6 +18,8 @@
 "artifact.variant" = "source.<architecture>: expected a concrete architecture enabled by the prebuilt artifact recipe"
 "artifact.architecture_fields" = "source, sha256 and sourcedir architecture maps require a source and cannot be mixed with legacy variants"
 "artifact.architecture_missing" = "%{field}: declare all supported architectures or a common .all value"
+"artifact.appimage_version" = "AppImage: missing, ambiguous or invalid X-AppImage-Version in the top-level .desktop file"
+"artifact.url_fields" = "from = url requires type = deb or appimage, pkgver = latest and one direct HTTPS URL without ${pkgver}. Omit sha256 or use skip."
 "artifact.metadata" = "artifact: specify a compatible architecture and pkgver for direct files; GitHub repository sources require release = latest"
 "artifact.fields" = "artifact: patches, per-package sourcedir and install_files are unavailable for direct packaging"
 "artifact.meta" = "meta: expected source meta, architecture all and no source file mappings"

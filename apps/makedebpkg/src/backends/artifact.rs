@@ -218,7 +218,8 @@ pub(crate) fn validate(recipe: &Recipe) -> Result<(), String> {
     {
         return Err(t!("artifact.latest_fields").into_owned());
     }
-    if !latest && (recipe.from.is_some() || recipe.pkgver.is_none()) {
+    if !latest && (!matches!(recipe.from.as_deref(), None | Some("url")) || recipe.pkgver.is_none())
+    {
         return Err(t!("artifact.metadata").into_owned());
     }
     if let Some(name) = &recipe.filename {

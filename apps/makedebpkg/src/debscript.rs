@@ -254,10 +254,11 @@ impl Recipe {
         self.kind.as_deref() == Some("deb") && self.from.as_deref() == Some("apt")
     }
 
-    pub(crate) fn deb_version_from_download(&self) -> bool {
-        self.kind.as_deref() == Some("deb")
-            && self.from.is_none()
-            && self.sha256.as_deref() == Some("skip")
+    pub(crate) fn version_from_download(&self) -> bool {
+        matches!(
+            (self.kind.as_deref(), self.from.as_deref()),
+            (Some("deb"), None | Some("url")) | (Some("appimage"), Some("url"))
+        ) && self.sha256.as_deref() == Some("skip")
             && self.source.starts_with("https://")
             && !self.source.contains("${pkgver}")
             && crate::backends::artifact::latest_repository(self).is_none()
@@ -553,7 +554,7 @@ impl Recipe {
         }
         normalize_architecture_sources(&mut table).map_err(&error)?;
         normalize_package_sources(&mut table).map_err(&error)?;
-        let recipe: Self =
+        let mut recipe: Self =
             toml::Value::Table(table)
                 .try_into()
                 .map_err(|error: toml::de::Error| RecipeError {
@@ -565,6 +566,16 @@ impl Recipe {
                 path: path.into(),
                 message: t!("translator.internal").into_owned(),
             });
+        }
+        if recipe.from.as_deref() == Some("url") {
+            recipe.sha256.get_or_insert_with(|| "skip".into());
+            if recipe.pkgver.as_deref() != Some("latest")
+                || !recipe.source_variants.is_empty()
+                || !recipe.repology.is_empty()
+                || !recipe.version_from_download()
+            {
+                return Err(error(t!("artifact.url_fields").into_owned()));
+            }
         }
         recipe.validate().map_err(|message| RecipeError {
             path: path.into(),
@@ -804,7 +815,7 @@ impl Recipe {
                 .is_none_or(|value| value == "latest");
         let direct_https_artifact =
             matches!(self.kind.as_deref(), Some("deb" | "binary" | "appimage"))
-                && self.from.is_none()
+                && matches!(self.from.as_deref(), None | Some("url"))
                 && self.source.starts_with("https://");
         match self.sha256.as_deref() {
             Some("skip") if !floating_git && !latest_artifact && !direct_https_artifact => {
@@ -1048,7 +1059,7 @@ impl Recipe {
             return Err(t!("recipe.revision").into());
         }
         if self.pkgver.as_deref() == Some("latest") {
-            if !self.apt_artifact() && !self.deb_version_from_download() {
+            if !self.apt_artifact() && !self.version_from_download() {
                 if !matches!(self.kind.as_deref(), Some("binary" | "deb" | "appimage"))
                     || latest_artifact
                 {
