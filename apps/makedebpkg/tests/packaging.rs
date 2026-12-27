@@ -658,7 +658,7 @@ fn branch_versions_and_architecture_independent_metadata_have_explicit_defaults(
     let directory = tempfile::tempdir().unwrap();
     let prepared = prepared(
         directory.path(),
-        "pkgname = 'hello-native'\narch = ['all']",
+        "pkgname = 'hello-native'\narch = ['all']\npkgver = 'latest'",
         false,
     );
     let generated = generate_makefile(&prepared, "trixie").unwrap();

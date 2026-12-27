@@ -39,20 +39,31 @@ architecture. An explicit selection must match an actual built output.
 Older declarations using `pkgbase` or an array-valued `pkgname` are accepted
 for compatibility with existing catalogs.
 
-For Git sources, set `from = "git"` and an HTTPS repository URL. Select at most
-one of `branch`, `tag` and `release`. Without a selector, the engine uses HEAD.
-`release` accepts a complete commit ID, a version tag or `latest`; the latter
-currently queries GitHub's published latest stable release.
-`tag = "latest"` selects the first version-like tag in descending native Git
-version order (`git ls-remote --sort=-version:refname`). Tags must be valid
-Debian versions after removing an optional `v` prefix. Prerelease tags are
-eligible; non-version tags are ignored. This works with native Git HTTPS sources.
+For Git sources, use the HTTPS repository URL as `source` and select the
+reference in `from`.
 
-A fixed tag or fixed release requires a 64-digit `sha256` value. For HEAD, a named
-branch, `tag = "latest"` or `release = "latest"`, omitting the checksum has the same effect as
-`skip`. A provided digest is still verified.
-The Git digest covers committed source content before patches. Calculate it with
+| Selector | Reference |
+| --- | --- |
+| `git` | Remote HEAD |
+| `git:branch:<name>` | Named branch |
+| `git:release` | Latest stable release published on GitHub |
+| `git:tag` | First versioned tag in descending native Git version order, including prereleases |
+| `git:tag:<name>` | Exact tag, including any prefix |
+| `git:commit:<id>` | Full Git commit ID |
+
+Declare `pkgver` explicitly. With a moving reference, use `pkgver = "latest"`
+to derive the package version or supply a fixed version. For compiled sources,
+a versioned tag supplies the version when available. HEAD and branches use a
+generated version based on the commit timestamp and ID. A versioned tag must
+be a valid Debian version after removing an optional `v` prefix.
+
+A pinned tag or commit requires a fixed `pkgver` and a 64-digit `sha256` for the
+committed source content before patches. Moving references can omit `sha256`
+or declare `skip`. A provided digest is still verified. Calculate it with
 `makedebpkg --git-sha256 LOCAL_REPOSITORY REFERENCE`.
+
+Existing recipes with `from = "git"` and a separate `branch`, `tag` or `release`
+field can still be read. Use one syntax per recipe.
 
 For a named Debian source, `source` is its source-package name and `from` is the
 source suite. The source suite can differ from the build target. Local `.dsc`
@@ -73,7 +84,7 @@ version or a named Debian source can use the plain project name.
 
 | Recipe suffix | Source and update policy |
 | --- | --- |
-| `-latest` | Compile the latest published stable Git release (`release = "latest"`) or the latest versioned Git tag (`tag = "latest"`). |
+| `-latest` | Compile the latest published stable Git release (`from = "git:release"`) or the latest versioned Git tag (`from = "git:tag"`). |
 | `-git` | Follow Git HEAD or a named development branch. |
 | `-bin` | Package a precompiled binary or archive at a fixed version. |
 | `-deb` | Repackage an upstream Debian binary at a fixed version. |
@@ -94,14 +105,14 @@ dependencies.
 pkgname = "mangohud-latest"
 packages = ["mangohud"]
 source = "https://github.com/flightlessmango/MangoHud.git"
-from = "git"
-release = "latest"
+from = "git:release"
+pkgver = "latest"
 buildsystem = "meson"
 ```
 
-A recipe following a moving Git reference normally omits `pkgver` and `sha256`
-so the engine can resolve the upstream version and record the acquired commit
-and digest. For a floating release artifact, the engine verifies the published
+A recipe following a moving Git reference normally declares `pkgver = "latest"`
+and omits `sha256`. The engine resolves the upstream version and records the
+acquired commit and digest. For a floating release artifact, the engine verifies the published
 SHA256 of the selected asset. These naming conventions describe the recipe;
 source selection and packaging are controlled by the declared fields.
 
@@ -196,13 +207,14 @@ can be inherited just like a remote checksum.
 Other direct artifact URLs and local files do not use `from` or `buildsystem`. Use the usual `depends`,
 `recommends`, `suggests`, and local recipe dependencies as applicable.
 
-For `binary`, `deb` and `appimage`, use the same GitHub selector as a Git
-recipe (`source` is the repository, `from = "git"`, `release = "latest"`).
+For `binary`, `deb` and `appimage` release assets, set `source` to the GitHub
+repository and use `from = "git:release"` or `from = "git:tag"`. Declare
+`pkgver = "latest"` to derive the version. For a pinned artifact, use its
+asset URL and a fixed `pkgver`.
 The engine selects a matching release asset by type and target architecture.
 A URL ending in `/releases/latest` is also accepted as a shorthand for this
 selector. For projects such as FreeTube that publish their regular releases as
-GitHub prereleases, use `tag = "latest"` with `from = "git"` and the repository
-URL. The engine resolves the versioned Git tag and retrieves its published
+GitHub prereleases, use `from = "git:tag"` with the repository URL. The engine resolves the versioned Git tag and retrieves its published
 GitHub release, including a prerelease if present. A tag without an associated
 published release fails acquisition. An optional `filename` pattern containing `*` resolves ambiguity,
 for example `filename = "tool-*-linux-*.tar.gz"`.
@@ -212,7 +224,7 @@ published by GitHub. A declared SHA256 is checked and must match the published
 digest when available. The downloaded files are always checked against a
 SHA256 value. The version comes from the release tag for binary and AppImage
 packages, or from the downloaded package's control metadata for `.deb` files.
-An explicit `pkgver` takes precedence (and is checked for an upstream `.deb`).
+A fixed `pkgver` takes precedence and is checked for an upstream `.deb`.
 Use architecture-specific `source.ARCH` with fixed artifact URLs. Release metadata respects the
 cache TTL and `--refresh`; all architectures in a single invocation use the
 same release. The latest stable release and latest tag selectors have separate
@@ -224,8 +236,8 @@ packages = ["heroic"]
 type = "deb"
 arch = ["amd64", "arm64"]
 source = "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher.git"
-from = "git"
-release = "latest"
+from = "git:release"
+pkgver = "latest"
 ```
 
 ## Debian binary artifacts from APT indexes
@@ -407,8 +419,8 @@ mechanism.
 
 ## Versions, descriptions and defaults
 
-`pkgrel` defaults to `1`. Git `pkgver` uses an explicit value, then a resolved
-version tag, or a generated Git version. Generated Git, repository, binary,
+`pkgrel` defaults to `1`. Git sources use the fixed `pkgver` if supplied. With `pkgver = "latest"`,
+the source backend uses a resolved version tag or a generated Git version. Generated Git, repository, binary,
 AppImage and metapackages use `UPSTREAM-makedebpkgREVISION`. Existing Debian
 sources and repackaged Debian binaries retain their original version and append
 `+makedebpkgREVISION`.
@@ -568,6 +580,7 @@ pkgname = "example"
 packages = ["example", "example-data"]
 source = "https://example.org/project.git"
 from = "git"
+pkgver = "latest"
 sha256 = "skip"
 buildsystem = "cmake"
 

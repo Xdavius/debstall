@@ -174,7 +174,7 @@ fn optional_group_selectors_and_grouped_prerequisites_are_resolved_without_acqui
     let prerequisite = temp.path().join("library.debscript");
     std::fs::write(&prerequisite, "pkgname='library'\nsource='library'\nfrom='sid'\npackage.optional.dev=['library-dev']\npackage.optional.tests=['library-tests']\n").unwrap();
     let consumer = temp.path().join("app.debscript");
-    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\nextramakedepends=['library.debscript:dev']\nextradepends=['library.debscript']\n").unwrap();
+    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\npkgver = 'latest'\nextramakedepends=['library.debscript:dev']\nextradepends=['library.debscript']\n").unwrap();
     let mut options = config();
     options.selected_optional_groups = vec!["library:dev".into()];
     let plan = Plan::prepare(std::slice::from_ref(&consumer), &options).unwrap();
@@ -187,7 +187,7 @@ fn optional_group_selectors_and_grouped_prerequisites_are_resolved_without_acqui
     assert_eq!(inputs[0].path, prerequisite);
     let row = makedebpkg::metadata::candidate(&prerequisite, &jobs[0].recipe);
     assert!(row.ends_with("|dev=library-dev;tests=library-tests"));
-    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\nextramakedepends=['library.debscript:library-dev','library.debscript:package=library']\n").unwrap();
+    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\npkgver = 'latest'\nextramakedepends=['library.debscript:library-dev','library.debscript:package=library']\n").unwrap();
     assert_eq!(
         Plan::prepare(std::slice::from_ref(&consumer), &options)
             .unwrap()
@@ -200,7 +200,7 @@ fn optional_group_selectors_and_grouped_prerequisites_are_resolved_without_acqui
     );
     options.selected_optional_groups = vec!["library:missing".into()];
     assert!(Plan::prepare(std::slice::from_ref(&consumer), &options).is_err());
-    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\nextramakedepends=['library.debscript:missing']\n").unwrap();
+    std::fs::write(&consumer, "pkgname='app'\nsource='https://example.invalid/app.git'\nfrom='git'\npkgver = 'latest'\nextramakedepends=['library.debscript:missing']\n").unwrap();
     assert!(makedebpkg::debscript::Recipe::load(&consumer).is_err());
 }
 

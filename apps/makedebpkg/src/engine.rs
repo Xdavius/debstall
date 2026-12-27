@@ -81,9 +81,7 @@ pub fn run_with_sources(
     }
     let cancellation = crate::process::Cancellation::new()?;
     let native_architecture = if plan.groups.values().flatten().any(|job| {
-        (job.recipe.from.as_deref() == Some("git")
-            || job.recipe.is_translated()
-            || job.recipe.artifact_type())
+        (job.recipe.git_source() || job.recipe.is_translated() || job.recipe.artifact_type())
             && job
                 .recipe
                 .binary_names()
@@ -235,7 +233,7 @@ pub fn run_with_sources(
                 translated_prepared
             {
                 (Some(packaging), snapshots, false)
-            } else if job.recipe.from.as_deref() == Some("git") && !job.recipe.artifact_type() {
+            } else if job.recipe.git_source() && !job.recipe.artifact_type() {
                 let source = source_for(job)?;
                 let mut prepared =
                     source.prepare_recipe(&job.path, &cache, &policy, &destination)?;
@@ -256,12 +254,9 @@ pub fn run_with_sources(
                     return Err(t!("engine.recipe_changed", path = job.path.display()).into_owned());
                 }
                 let snapshots = crate::sources::snapshot_recipe(&job.path, &recipe, &destination)?;
-                if let Some(repository) = crate::backends::artifact::latest_repository(&recipe) {
-                    let selection = if recipe.tag.as_deref() == Some("latest") {
-                        crate::releases::ReleaseSelection::LatestTag
-                    } else {
-                        crate::releases::ReleaseSelection::Stable
-                    };
+                if let Some((repository, selection)) =
+                    crate::backends::artifact::release_source(&recipe)
+                {
                     let release =
                         match latest_releases.entry((repository.to_ascii_lowercase(), selection)) {
                             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -284,8 +279,12 @@ pub fn run_with_sources(
                         recipe.filename.as_deref(),
                         recipe.sha256.as_deref(),
                     )?;
-                    if kind != "deb" && recipe.pkgver.is_none() {
-                        recipe.pkgver = Some(release.package_version()?);
+                    if recipe.fixed_pkgver().is_none() {
+                        recipe.pkgver = if kind == "deb" {
+                            None
+                        } else {
+                            Some(release.package_version()?)
+                        };
                     }
                     recipe.source = asset.browser_download_url.clone();
                     recipe.sha256 = Some(sha256);
@@ -579,7 +578,7 @@ pub fn worker(root: &Path, manifest: &Path) -> Result<(), String> {
             }
             if dependency.build {
                 build_names.extend(selected);
-            } else if job.recipe.from.as_deref() == Some("git")
+            } else if job.recipe.git_source()
                 || job.recipe.is_translated()
                 || job.recipe.artifact_type()
             {

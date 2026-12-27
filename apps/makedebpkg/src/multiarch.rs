@@ -49,7 +49,7 @@ mod tests {
         let debian = root.path().join("debian");
         fs::create_dir_all(debian.join("probe")).unwrap();
         let recipe = Recipe::parse(Path::new("probe.debscript"), &format!(
-            "pkgname='probe'\nsource='https://example.invalid/probe.git'\nfrom='git'\ncoinstallable=true\n{extra}\n"
+            "pkgname='probe'\nsource='https://example.invalid/probe.git'\nfrom='git'\npkgver = 'latest'\ncoinstallable=true\n{extra}\n"
         )).unwrap();
         let mut rules = String::new();
         install(&recipe, &debian, &mut rules).unwrap();

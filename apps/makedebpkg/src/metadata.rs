@@ -160,7 +160,7 @@ pub fn candidate(path: &Path, recipe: &Recipe) -> String {
     let version = upstream
         .map(|version| recipe.generated_version(version))
         .unwrap_or_default();
-    let source = if recipe.from.as_deref() == Some("git") || recipe.artifact_type() {
+    let source = if recipe.git_source() || recipe.artifact_type() {
         base
     } else {
         &recipe.source

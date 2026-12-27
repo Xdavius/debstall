@@ -7,8 +7,7 @@ fn parse(text: &str) -> Result<Recipe, String> {
     Recipe::parse(Path::new("example.debscript"), text).map_err(|error| error.to_string())
 }
 
-const BASE: &str =
-    "pkgname = 'example'\nsource = 'https://example.org/project.git'\nfrom = 'git'\n";
+const BASE: &str = "pkgname = 'example'\nsource = 'https://example.org/project.git'\nfrom = 'git'\npkgver = 'latest'\n";
 
 #[test]
 fn root_and_main_optional_binary_outputs_are_independent() {
@@ -38,7 +37,7 @@ fn root_and_main_optional_binary_outputs_are_independent() {
     ] {
         assert!(parse(&format!("{BASE}{fields}\n")).is_err(), "{fields}");
     }
-    let legacy = parse("pkgbase='example'\npkgname=['example-bin','example-doc']\nsource='https://example.org/project.git'\nfrom='git'\n").unwrap();
+    let legacy = parse("pkgbase='example'\npkgname=['example-bin','example-doc']\nsource='https://example.org/project.git'\nfrom='git'\npkgver='latest'\n").unwrap();
     assert_eq!(legacy.pkgname, "example");
     assert_eq!(legacy.primary_packages(), ["example-bin", "example-doc"]);
 }
@@ -450,7 +449,11 @@ fn native_backends_and_package_install_rules_are_declarative() {
 fn epoch_is_optional_unsigned_integer_and_separate_from_pkgver() {
     assert_eq!(parse(BASE).unwrap().epoch, None);
     for value in [0, 1, 42] {
-        let recipe = parse(&format!("{BASE}pkgver = '1.2'\nepoch = {value}\n")).unwrap();
+        let recipe = parse(&format!(
+            "{}epoch = {value}\n",
+            BASE.replace("'latest'", "'1.2'")
+        ))
+        .unwrap();
         assert_eq!(recipe.epoch, Some(value));
         assert_eq!(
             recipe.generated_version("1.2"),
@@ -468,9 +471,12 @@ fn epoch_is_optional_unsigned_integer_and_separate_from_pkgver() {
         );
     }
     assert!(
-        parse(&format!("{BASE}pkgver = '2:1.2'\nepoch = 2\n"))
-            .unwrap_err()
-            .contains("epoch")
+        parse(&format!(
+            "{}epoch = 2\n",
+            BASE.replace("'latest'", "'2:1.2'")
+        ))
+        .unwrap_err()
+        .contains("epoch")
     );
     let mut recipe = parse(BASE).unwrap();
     assert_eq!(

@@ -1,7 +1,7 @@
 # makedebpkg
 
 Rust package build engine for Debstall, under development.
-The [backend plan](plan-backend.md) records decisions and remaining work.
+The [development plan](plan-lite.md) records the current status, decisions and remaining work.
 The [Debscript guide](docs/DEBSCRIPT.md) explains required fields, defaults and backend limits.
 See the [installed documentation](docs/README.md) and [sample recipes](docs/samples/README.md).
 

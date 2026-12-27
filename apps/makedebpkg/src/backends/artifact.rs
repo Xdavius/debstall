@@ -42,27 +42,39 @@ pub(crate) fn archive(name: &str) -> bool {
     .any(|ext| name.ends_with(ext))
 }
 
-pub(crate) fn latest_repository(recipe: &Recipe) -> Option<&str> {
-    if !matches!(recipe.kind.as_deref(), Some("deb" | "appimage" | "binary"))
-        || !matches!(recipe.from.as_deref(), None | Some("git"))
-        || !matches!(recipe.release.as_deref(), None | Some("latest"))
-    {
+pub(crate) fn release_source(recipe: &Recipe) -> Option<(&str, crate::releases::ReleaseSelection)> {
+    use crate::releases::{ReleaseSelection, github_repository, latest_repository};
+    use crate::sources::GitReference;
+
+    if !matches!(recipe.kind.as_deref(), Some("deb" | "appimage" | "binary")) {
         return None;
     }
-    if recipe.tag.is_some() {
-        return (recipe.tag.as_deref() == Some("latest")
-            && recipe.from.as_deref() == Some("git")
-            && recipe.release.is_none())
-        .then(|| crate::releases::github_repository(&recipe.source))
-        .flatten();
-    }
-    if let Some(repository) = crate::releases::latest_repository(&recipe.source) {
-        Some(repository)
-    } else if recipe.release.as_deref() == Some("latest") {
-        crate::releases::github_repository(&recipe.source)
+    let selection = if recipe.git_source() {
+        match recipe.git_reference().ok()? {
+            GitReference::LatestTag => ReleaseSelection::LatestTag,
+            GitReference::Release(value) if value == "latest" => ReleaseSelection::Stable,
+            GitReference::Head if latest_repository(&recipe.source).is_some() => {
+                ReleaseSelection::Stable
+            }
+            _ => return None,
+        }
+    } else if recipe.from.is_none()
+        && recipe.tag.is_none()
+        && matches!(recipe.release.as_deref(), None | Some("latest"))
+    {
+        ReleaseSelection::Stable
     } else {
-        None
-    }
+        return None;
+    };
+    let repository = match selection {
+        ReleaseSelection::Stable => latest_repository(&recipe.source).or_else(|| {
+            (recipe.git_source() || recipe.release.is_some())
+                .then(|| github_repository(&recipe.source))
+                .flatten()
+        }),
+        ReleaseSelection::LatestTag => github_repository(&recipe.source),
+    }?;
+    Some((repository, selection))
 }
 
 fn validate_location(source: &str, checksum: Option<&str>, latest: bool) -> Result<(), String> {
@@ -200,13 +212,13 @@ fn validate_named_sources(recipe: &Recipe) -> Result<(), String> {
 
 pub(crate) fn validate(recipe: &Recipe) -> Result<(), String> {
     let kind = recipe.kind.as_deref().unwrap();
-    let latest = latest_repository(recipe).is_some() || recipe.apt_artifact();
+    let latest = release_source(recipe).is_some() || recipe.apt_artifact();
     if recipe.apt_artifact() {
         crate::apt_artifact::validate(recipe)?;
     }
     if latest
         && ((!recipe.apt_artifact() && !recipe.source_variants.is_empty())
-            || (kind == "deb" && recipe.pkgver.is_none() && recipe.epoch.is_some()))
+            || (kind == "deb" && recipe.fixed_pkgver().is_none() && recipe.epoch.is_some()))
     {
         return Err(t!("artifact.latest_fields").into_owned());
     }
@@ -783,7 +795,13 @@ sourcedir.amd64 = "payload"
             let text = format!(
                 "pkgname='probe'\ntype='{kind}'\nsource='https://github.com/owner/project.git'\nfrom='git'\ntag='latest'\nfilename='probe-*'\nsha256='skip'"
             );
-            assert_eq!(latest_repository(&recipe(&text)), Some("owner/project"));
+            assert_eq!(
+                release_source(&recipe(&text)),
+                Some((
+                    "owner/project",
+                    crate::releases::ReleaseSelection::LatestTag
+                ))
+            );
             for invalid in [
                 format!("{text}\nrelease='latest'"),
                 format!("{text}\nbranch='main'"),
@@ -800,13 +818,30 @@ sourcedir.amd64 = "payload"
     }
 
     #[test]
+    fn explicit_git_deb_selectors_keep_stable_and_prerelease_channels_distinct() {
+        for (selector, selection) in [
+            ("git:release", crate::releases::ReleaseSelection::Stable),
+            ("git:tag", crate::releases::ReleaseSelection::LatestTag),
+        ] {
+            let recipe = recipe(&format!(
+                "pkgname='probe'\ntype='deb'\nsource='https://github.com/owner/project.git'\nfrom='{selector}'\npkgver='latest'"
+            ));
+            assert_eq!(release_source(&recipe), Some(("owner/project", selection)));
+            assert!(!recipe.version_from_download());
+        }
+    }
+
+    #[test]
     fn latest_artifacts_share_git_release_selector() {
         for kind in ["binary", "appimage", "deb"] {
             let text = format!(
                 "pkgname='probe'\ntype='{kind}'\nsource='https://github.com/owner/project.git'\nfrom='git'\nrelease='latest'\nfilename='probe-*'\nsha256='skip'"
             );
             let recipe = recipe(&text);
-            assert_eq!(latest_repository(&recipe), Some("owner/project"));
+            assert_eq!(
+                release_source(&recipe),
+                Some(("owner/project", crate::releases::ReleaseSelection::Stable))
+            );
             assert!(recipe.pkgver.is_none());
             assert!(
                 Recipe::parse(

@@ -449,3 +449,68 @@ fn new_cached_sources_and_worktrees_are_private() {
         );
     }
 }
+
+#[test]
+fn explicit_selectors_distinguish_an_exact_tag_and_commit_from_moving_refs() {
+    use makedebpkg::debscript::Recipe;
+
+    let directory = tempfile::tempdir().unwrap();
+    let remote = origin(directory.path(), "origin");
+    let older = git(&remote, &["rev-parse", "HEAD"]);
+    git(&remote, &["tag", "latest"]);
+    let newer = commit(&remote, "second");
+    git(&remote, &["tag", "v2.0"]);
+
+    let fields = "pkgname='example'\nsource='https://example.invalid/project.git'\n";
+    let cache = Cache::new(directory.path().join("cache"));
+    let digest = "a".repeat(64);
+    for (selector, version, expected_commit, reference) in [
+        ("git", "latest", &newer, "HEAD"),
+        ("git:branch:main", "latest", &newer, "refs/heads/main"),
+        ("git:tag", "latest", &newer, "refs/tags/v2.0"),
+        ("git:tag:latest", "1.0", &older, "refs/tags/latest"),
+        (
+            &format!("git:commit:{}", older.to_ascii_uppercase()),
+            "1.0",
+            &older,
+            &older,
+        ),
+    ] {
+        let recipe = Recipe::parse(
+            Path::new("example.debscript"),
+            &format!("{fields}from='{selector}'\npkgver='{version}'\nsha256='{digest}'\n"),
+        )
+        .unwrap();
+        let mut source = GitSource::from_recipe(&recipe).unwrap();
+        source.remote = GitRemote::Local(remote.clone());
+        let target = tempfile::tempdir_in(directory.path()).unwrap();
+        let prepared = source
+            .prepare(
+                &cache,
+                &CachePolicy::default(),
+                &target.path().join("checkout"),
+            )
+            .unwrap();
+        assert_eq!(&prepared.commit, expected_commit);
+        assert_eq!(prepared.reference, reference);
+    }
+
+    for suffix in [
+        "from='git'".to_owned(),
+        "from='git:branch:main'".to_owned(),
+        "from='git:branch:'\npkgver='latest'".to_owned(),
+        "from='git:release'\npkgver='latest'\ntag='v1'".to_owned(),
+        "from='git:commit:ab01'\npkgver='1.0'".to_owned(),
+        format!("from='git:tag:latest'\npkgver='latest'\nsha256='{digest}'"),
+        format!("from='git:commit:{older}'\npkgver='latest'\nsha256='{digest}'"),
+    ] {
+        assert!(
+            Recipe::parse(
+                Path::new("example.debscript"),
+                &format!("{fields}{suffix}\n"),
+            )
+            .is_err(),
+            "{suffix}"
+        );
+    }
+}

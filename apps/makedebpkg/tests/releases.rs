@@ -61,7 +61,7 @@ fn parse(extra: &str) -> Result<Recipe, String> {
 #[test]
 fn checksum_rules_distinguish_fixed_and_floating_selectors() {
     for value in [
-        "sha256 = 'skip'",
+        "pkgver = 'latest'\nsha256 = 'skip'",
         "release = 'latest'\nsha256 = 'skip'",
         "release = 'latest'",
         "tag = 'latest'",
@@ -201,7 +201,7 @@ fn latest_tag_uses_version_order_and_refreshes_cached_source() {
     git(&remote, &["tag", "z-non-version"]);
     let source = GitSource {
         remote: GitRemote::Local(remote.clone()),
-        reference: GitReference::Tag("latest".into()),
+        reference: GitReference::LatestTag,
     };
     let cache = Cache::new(directory.path().join("cache"));
     let policy = CachePolicy::default();

@@ -132,7 +132,7 @@ fn extra_dependencies_select_the_format_by_extension_without_executing_pacscript
 #[test]
 fn extra_dependencies_reject_other_extensions_and_removed_fields() {
     use makedebpkg::debscript::Recipe;
-    let base = "pkgname = 'probe'\nsource = 'https://example.invalid/probe.git'\nfrom = 'git'\n";
+    let base = "pkgname = 'probe'\nsource = 'https://example.invalid/probe.git'\nfrom = 'git'\npkgver = 'latest'\n";
     for field in ["extramakedepends", "extradepends"] {
         for extension in ["debscript", "pacscript"] {
             let text = format!("{base}{field} = ['helper.{extension}']\n");

@@ -93,7 +93,7 @@ pub fn inspect_local_inputs(
         }
     }
     if !recipe.artifact_type()
-        && recipe.from.as_deref() != Some("git")
+        && !recipe.git_source()
         && recipe.source.ends_with(".dsc")
         && !recipe.source.starts_with("https://")
         && !recipe.source.starts_with("http://")
@@ -196,6 +196,8 @@ pub enum GitReference {
     Head,
     Branch(String),
     Tag(String),
+    LatestTag,
+    Commit(String),
     Release(String),
 }
 
@@ -204,16 +206,28 @@ impl GitReference {
         match self {
             Self::Head => reference == "HEAD",
             Self::Branch(name) => reference == format!("refs/heads/{name}"),
-            Self::Tag(value) | Self::Release(value) if value == "latest" => {
-                reference.starts_with("refs/tags/")
-                    && run_git(None, &["check-ref-format".into(), reference.into()]).is_ok()
-            }
+            Self::LatestTag => Self::accepts_tag(reference),
+            Self::Release(value) if value == "latest" => Self::accepts_tag(reference),
             Self::Tag(name) => reference == format!("refs/tags/{name}"),
+            Self::Commit(value) => reference.eq_ignore_ascii_case(value),
             Self::Release(value) if is_commit(value) => reference.eq_ignore_ascii_case(value),
             Self::Release(value) => {
                 reference == format!("refs/tags/{value}")
                     || (!value.starts_with('v') && reference == format!("refs/tags/v{value}"))
             }
+        }
+    }
+
+    fn accepts_tag(reference: &str) -> bool {
+        reference.starts_with("refs/tags/")
+            && run_git(None, &["check-ref-format".into(), reference.into()]).is_ok()
+    }
+
+    pub(crate) fn pinned(&self) -> bool {
+        match self {
+            Self::Commit(_) | Self::Tag(_) => true,
+            Self::Release(value) => value != "latest",
+            _ => false,
         }
     }
 
@@ -234,7 +248,8 @@ impl GitReference {
         let reference = match self {
             Self::Head => return Ok("HEAD".into()),
             Self::Branch(name) if !name.starts_with('-') => format!("refs/heads/{name}"),
-            Self::Tag(name) if name == "latest" => return Ok("tag:latest".into()),
+            Self::LatestTag => return Ok("tag:latest".into()),
+            Self::Commit(id) if is_commit(id) => return Ok(id.to_ascii_lowercase()),
             Self::Tag(name) => format!("refs/tags/{name}"),
             _ => return Err(t!("git.reference").into_owned()),
         };
@@ -259,21 +274,12 @@ pub struct PreparedGit {
 
 impl GitSource {
     pub fn from_recipe(recipe: &Recipe) -> Result<Self, String> {
-        if recipe.from.as_deref() != Some("git") || recipe.artifact_type() {
+        if !recipe.git_source() || recipe.artifact_type() {
             return Err(t!("git.recipe").into_owned());
         }
-        let reference = if let Some(release) = &recipe.release {
-            GitReference::Release(release.clone())
-        } else if let Some(tag) = &recipe.tag {
-            GitReference::Tag(tag.clone())
-        } else if let Some(branch) = &recipe.branch {
-            GitReference::Branch(branch.clone())
-        } else {
-            GitReference::Head
-        };
         Ok(Self {
             remote: GitRemote::Https(recipe.source.clone()),
-            reference,
+            reference: recipe.git_reference()?,
         })
     }
 
@@ -386,6 +392,9 @@ impl GitSource {
             .filter(|value| self.reference.accepts_resolved(value));
         let cached = resolve_commit(&repository, &cache_ref);
         let fixed_commit_matches = match &self.reference {
+            GitReference::Commit(value) => cached
+                .as_ref()
+                .is_ok_and(|commit| commit.eq_ignore_ascii_case(value)),
             GitReference::Release(value) if is_commit(value) => cached
                 .as_ref()
                 .is_ok_and(|commit| commit.eq_ignore_ascii_case(value)),

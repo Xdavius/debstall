@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::dependencies::package_name;
+use crate::sources::{GitReference, is_commit};
 
 #[derive(Debug)]
 pub struct RecipeError {
@@ -243,6 +244,50 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    pub(crate) fn git_source(&self) -> bool {
+        self.from
+            .as_deref()
+            .is_some_and(|from| from == "git" || from.starts_with("git:"))
+    }
+
+    pub(crate) fn git_reference(&self) -> Result<GitReference, String> {
+        match self.from.as_deref() {
+            Some("git") => Ok(if let Some(release) = &self.release {
+                GitReference::Release(release.clone())
+            } else if let Some(tag) = &self.tag {
+                if tag == "latest" {
+                    GitReference::LatestTag
+                } else {
+                    GitReference::Tag(tag.clone())
+                }
+            } else if let Some(branch) = &self.branch {
+                GitReference::Branch(branch.clone())
+            } else {
+                GitReference::Head
+            }),
+            Some("git:release") => Ok(GitReference::Release("latest".into())),
+            Some("git:tag") => Ok(GitReference::LatestTag),
+            Some(from) => match from
+                .strip_prefix("git:")
+                .and_then(|selector| selector.split_once(':'))
+            {
+                Some(("branch", name)) if !name.is_empty() => Ok(GitReference::Branch(name.into())),
+                Some(("tag", name)) if !name.is_empty() => Ok(GitReference::Tag(name.into())),
+                Some(("commit", id)) if is_commit(id) => {
+                    Ok(GitReference::Commit(id.to_ascii_lowercase()))
+                }
+                _ => Err(t!("recipe.git_from").into_owned()),
+            },
+            None => Err(t!("recipe.git_from").into_owned()),
+        }
+    }
+
+    pub(crate) fn fixed_pkgver(&self) -> Option<&str> {
+        self.pkgver
+            .as_deref()
+            .filter(|version| *version != "latest")
+    }
+
     pub(crate) fn artifact_type(&self) -> bool {
         matches!(
             self.kind.as_deref(),
@@ -261,7 +306,7 @@ impl Recipe {
         ) && self.sha256.as_deref() == Some("skip")
             && self.source.starts_with("https://")
             && !self.source.contains("${pkgver}")
-            && crate::backends::artifact::latest_repository(self).is_none()
+            && crate::backends::artifact::release_source(self).is_none()
     }
 
     pub(crate) fn source_inputs(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
@@ -284,7 +329,7 @@ impl Recipe {
 
     pub fn automatic_packages(&self) -> bool {
         self.packages.is_none()
-            && self.from.as_deref() != Some("git")
+            && !self.git_source()
             && !self.is_translated()
             && self.kind.as_deref() != Some("repository")
             && !self.artifact_type()
@@ -428,7 +473,7 @@ impl Recipe {
         let separator = if self.kind.as_deref() == Some("deb") {
             '+'
         } else if self.is_translated()
-            || self.from.as_deref() == Some("git")
+            || self.git_source()
             || matches!(
                 self.kind.as_deref(),
                 Some("repository" | "binary" | "appimage" | "meta")
@@ -678,8 +723,27 @@ impl Recipe {
             return Err(t!("artifact.named_sources").into_owned());
         }
         let artifact = self.artifact_type();
-        let git = self.from.as_deref() == Some("git") && !artifact;
-        let latest_artifact = crate::backends::artifact::latest_repository(self).is_some();
+        let git = self.git_source() && !artifact;
+        let legacy_git = self.branch.is_some() || self.tag.is_some() || self.release.is_some();
+        let git_reference = self
+            .git_source()
+            .then(|| self.git_reference())
+            .transpose()?;
+        let pinned_git = git_reference.as_ref().is_some_and(GitReference::pinned);
+        if let Some(reference) = &git_reference {
+            if self.from.as_deref() != Some("git") && legacy_git {
+                return Err(t!("recipe.git_mixed").into_owned());
+            }
+            if pinned_git && self.pkgver.as_deref() == Some("latest")
+                || !legacy_git && self.pkgver.is_none()
+            {
+                return Err(t!("recipe.git_pkgver").into_owned());
+            }
+            if self.from.as_deref() != Some("git") {
+                reference.remote_ref()?;
+            }
+        }
+        let latest_artifact = crate::backends::artifact::release_source(self).is_some();
         if self.filename.is_some() && !latest_artifact {
             return Err(t!("artifact.filename").into_owned());
         }
@@ -807,12 +871,7 @@ impl Recipe {
         }) {
             return Err(t!("recipe.release_value").into_owned());
         }
-        let floating_git = git
-            && self.tag.as_deref().is_none_or(|value| value == "latest")
-            && self
-                .release
-                .as_deref()
-                .is_none_or(|value| value == "latest");
+        let floating_git = git && !pinned_git;
         let direct_https_artifact =
             matches!(self.kind.as_deref(), Some("deb" | "binary" | "appimage"))
                 && matches!(self.from.as_deref(), None | Some("url"))
@@ -1046,9 +1105,10 @@ impl Recipe {
             }
         }
         for (field, value) in [("target", &self.target), ("from", &self.from)] {
-            if value
-                .as_deref()
-                .is_some_and(|s| !crate::config::valid_target(s))
+            if !(field == "from" && self.git_source())
+                && value
+                    .as_deref()
+                    .is_some_and(|s| !crate::config::valid_target(s))
             {
                 return Err(t!("recipe.invalid_target", field = field).into_owned());
             }
@@ -1059,10 +1119,8 @@ impl Recipe {
             return Err(t!("recipe.revision").into());
         }
         if self.pkgver.as_deref() == Some("latest") {
-            if !self.apt_artifact() && !self.version_from_download() {
-                if !matches!(self.kind.as_deref(), Some("binary" | "deb" | "appimage"))
-                    || latest_artifact
-                {
+            if !git && !latest_artifact && !self.apt_artifact() && !self.version_from_download() {
+                if !matches!(self.kind.as_deref(), Some("binary" | "deb" | "appimage")) {
                     return Err(t!("artifact.repology_project").into_owned());
                 }
                 crate::artifact_metadata::repology_project(self)?;

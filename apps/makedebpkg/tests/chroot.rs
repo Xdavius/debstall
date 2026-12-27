@@ -220,7 +220,7 @@ fn check_cli_applies_cache_policy_and_prepares_declared_repositories() {
     let hash = makedebpkg::output::digest(&directory.path().join("key.gpg")).unwrap();
     std::fs::write(directory.path().join("mirror.debscript"), format!("pkgname = 'mirror-repo'\npkgver = '1.0'\nsource = 'repository'\ntype = 'repository'\narch = ['all']\n[repository]\nuri = 'https://example.invalid/debian'\nsuites = ['stable']\ncomponents = ['main']\nkey = 'key.gpg'\nkey_sha256 = '{hash}'\n")).unwrap();
     let recipe = directory.path().join("probe.debscript");
-    std::fs::write(&recipe, "pkgname = 'probe'\nsource = 'https://example.invalid/probe.git'\nfrom = 'git'\nextramakedepends = ['mirror.debscript']\n").unwrap();
+    std::fs::write(&recipe, "pkgname = 'probe'\nsource = 'https://example.invalid/probe.git'\nfrom = 'git'\npkgver = 'latest'\nextramakedepends = ['mirror.debscript']\n").unwrap();
     let run = |options: &[&str]| {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_makedebpkg"))
             .args([

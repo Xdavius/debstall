@@ -5,6 +5,8 @@ It uses the Pacstall recipe format and keeps its own configuration and package
 metadata. It can be installed alongside upstream Pacstall.
 
 See the [Debstall documentation](docs/README.md) for user and recipe guides.
+For development, see the [Rust client plan](apps/debstall-rs/plan-lite.md)
+and the [makedebpkg plan](apps/makedebpkg/plan-lite.md).
 
 ## Install on Debian 13
 

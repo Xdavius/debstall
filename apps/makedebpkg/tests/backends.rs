@@ -158,7 +158,7 @@ fn repository_type_in_extra_dependencies_selects_apt_configuration_and_shared_gr
         ),
         (&independent, "independent", ""),
     ] {
-        fs::write(path, format!("pkgname = '{name}'\nsource = 'https://example.invalid/source.git'\nfrom = 'git'\nsha256 = 'skip'\nbuildsystem = 'makefile'\narch = ['all']\n{extra}\n")).unwrap();
+        fs::write(path, format!("pkgname = '{name}'\nsource = 'https://example.invalid/source.git'\nfrom = 'git'\npkgver = 'latest'\nsha256 = 'skip'\nbuildsystem = 'makefile'\narch = ['all']\n{extra}\n")).unwrap();
     }
     let options = Config {
         suite: Some("trixie".into()),

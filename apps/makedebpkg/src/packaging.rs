@@ -151,8 +151,8 @@ fn generate_inner(
         .into_owned());
     }
     let upstream = recipe
-        .pkgver
-        .clone()
+        .fixed_pkgver()
+        .map(String::from)
         .or_else(|| {
             prepared
                 .source

@@ -27,7 +27,7 @@ impl GitSource {
         remote: &std::ffi::OsStr,
         latest: impl FnOnce(&GitRemote) -> Result<String, String>,
     ) -> Result<String, String> {
-        if matches!(&self.reference, GitReference::Tag(value) if value == "latest") {
+        if self.reference == GitReference::LatestTag {
             return Ok(format!("refs/tags/{}", latest_version_tag(remote)?));
         }
         let GitReference::Release(value) = &self.reference else {
@@ -97,7 +97,7 @@ fn latest_version_tag(remote: &std::ffi::OsStr) -> Result<String, String> {
         .ok_or_else(|| t!("release.missing").into_owned())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ReleaseSelection {
     Stable,
     LatestTag,

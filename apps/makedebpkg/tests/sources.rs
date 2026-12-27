@@ -5,8 +5,7 @@ use std::path::Path;
 
 use makedebpkg::{debscript::Recipe, sources::inspect_local_inputs};
 
-const BASE: &str =
-    "pkgname = 'example'\nsource = 'https://example.org/project.git'\nfrom = 'git'\n";
+const BASE: &str = "pkgname = 'example'\nsource = 'https://example.org/project.git'\nfrom = 'git'\npkgver = 'latest'\n";
 
 fn write_recipe(directory: &Path, suffix: &str) -> std::path::PathBuf {
     let path = directory.join("example.debscript");

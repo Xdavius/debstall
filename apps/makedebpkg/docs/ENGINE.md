@@ -29,7 +29,7 @@ files use the target's `dpkg-deb` with fakeroot to preserve upstream ownership
 and maintainer scripts. Rust edits the control fields between extraction and
 rebuilding; Rust also stages binary and AppImage payloads as the isolated
 build user. AppImage launchers and the co-installability filter are compiled
-from Rust within the target. GitHub `release = "latest"` selects a published stable
+from Rust within the target. `from = "git:release"` selects a published stable GitHub
 release for `binary`, `deb` and `appimage` recipes, using matching asset types,
 architectures and optional filename patterns. The SHA256 is resolved before
 download, and the actual Debian version is read in the target environment for
@@ -826,32 +826,29 @@ cargo test --locked --test packaging native_makefile_build -- --ignored --nocapt
 
 ## Release selection and source checksums
 
-`release`, `tag` and `branch` are mutually exclusive Git selectors.
+Git references are selected with `from`.
 
 ```toml
 source = "https://github.com/owner/project.git"
-from = "git"
-release = "latest"
-sha256 = "skip"
+from = "git:release"
+pkgver = "latest"
 ```
 
-A fixed `release` accepts a complete Git commit ID or a release version.
-Versions resolve to the exact tag first, then to the same version prefixed
-with `v` when appropriate. `latest` uses GitHub's published latest stable
-release API. Other hosting providers
-need their own release API integration and currently report an unsupported
-provider error for `latest`. Fixed versions and commits use native Git.
+`git:release` uses GitHub's latest stable release API. `git:tag` uses the
+first versioned tag in Git's descending version order, including prereleases.
+For release assets, the requested tag must have a published GitHub release.
+Release metadata follows the cache lifetime, normally 24 hours, and the
+forced-refresh policy. Failed API requests produce an error.
 
-The resolved tag and commit are recorded. The selected tag supplies the
-package version when `pkgver` is absent. An explicit `pkgver` remains an
-intentional version override. Latest release metadata follows the cache
-lifetime, normally 24 hours, and the forced-refresh policy. Failed API requests
-report an error without silently selecting an unrelated tag.
+`git` follows remote HEAD. `git:branch:<name>` follows a named branch.
+`git:tag:<name>` matches an exact tag and `git:commit:<id>` selects a full
+commit ID. Both pinned selectors require a fixed `pkgver` and a 64-digit
+hexadecimal `sha256`. Moving selectors can use `pkgver = "latest"` and omit
+the digest. A supplied digest is always verified.
 
-A Git `tag` or fixed `release` requires `sha256` with 64 hexadecimal digits.
-For HEAD, a named `branch` or `release = "latest"`, the checksum is optional.
-Omitting it has the same effect as `skip`; an explicitly provided digest is
-still verified. Other sources reject the `skip` value.
+The resolved reference and commit are recorded. With `pkgver = "latest"`,
+a source build uses the versioned tag or generates a version from the commit.
+A repackaged Debian binary reads the upstream version from its own metadata.
 
 For Git, the checksum describes the committed source snapshot before patches.
 Use the maintenance command to calculate it from a local repository.
