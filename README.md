@@ -6,7 +6,7 @@ metadata. It can be installed alongside upstream Pacstall.
 
 See the [Debstall documentation](docs/README.md) for user and recipe guides.
 For development, see the [Rust client plan](apps/debstall-rs/plan-lite.md)
-and the [makedebpkg plan](apps/makedebpkg/plan-lite.md).
+and the [standalone makedebpkg repository](https://github.com/Xdavius/makedebpkg).
 
 ## Maintenance status
 
@@ -133,30 +133,12 @@ The builder packages the APT source configuration, its signing key and the
 list of offered packages. Debstall installs that package and handles the menu. The package name must end in `-repo`. The NVIDIA
 recipe in Debstall Recipes is a complete example.
 
-## Install from a checkout
+## Historical build workflow
 
-Each application has its own Makefile. Use `make check` in its directory
-to check the Bash sources. Use `DESTDIR` to stage one application for
-packaging.
-
-```sh
-make -C apps/makedebpkg install DESTDIR="$PWD/stage-engine"
-make -C apps/debstall-sh install DESTDIR="$PWD/stage-cli"
-```
-
-The Debstall Makefile uses `msgfmt` from gettext to compile the
-translations. `install.sh` installs the runtime dependencies, calls both
-Makefiles and preserves the existing recipe catalog and update channel.
-
-## Building packages
-
-`makedebpkg` is the standalone Bash builder in `apps/makedebpkg/`.
-It reads a local pacscript and produces Debian packages. Debstall owns
-catalog lookup, package selection, APT transactions and installed-package
-tracking. Debstall calls the builder as a separate command and reads its
-NUL-separated list of absolute package paths from `--print0`. The two
-applications install their scripts into their own directories under
-`/usr/share/`.
+Previously installed versions of Debstall called a separate builder and read
+the NUL-separated paths to the built packages. Debstall handled catalog lookup,
+package selection, APT transactions and installed-package tracking. Current
+engine documentation lives in the [makedebpkg repository](https://github.com/Xdavius/makedebpkg).
 
 Debstall uses a fresh Debian chroot by default. A recipe that declares
 `clean_build=false` uses the builder’s `--host` mode on the current system.

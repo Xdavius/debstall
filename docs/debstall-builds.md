@@ -340,7 +340,7 @@ within the copied recipe tree. Publish the `.dsc`, patches, and prerequisite
 recipe files through
 [`.debstall-files`](maintaining-recipes.md#lay-out-the-recipe) for Pacscript
 recipes. Mesa now uses a
-[mesa.debscript](https://github.com/Xdavius/debstall-recipes/blob/feat/makedebpkg-rework/packages/mesa/mesa.debscript)
+[mesa.debscript](https://github.com/Xdavius/debstall-recipes/blob/main/packages/mesa/mesa.debscript)
 to rebuild the Debian Sid source for Debian 13 with a patched toolchain and
 a selected set of runtime binaries. Its patches and prerequisite recipes
 remain alongside the debscript.

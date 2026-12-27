@@ -1,6 +1,0 @@
-pkgname = "venus-protocol"
-source = "venus-protocol"
-from = "sid"
-target = "trixie"
-arch = ["amd64", "i386"]
-debian_backports = true

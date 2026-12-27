@@ -1,6 +1,0 @@
-pkgname = "libgbm1"
-packages = ["libgbm1"]
-source = "mesa"
-from = "sid"
-target = "trixie"
-debian_backports = true

@@ -1,7 +1,0 @@
-pkgname = "wayland-protocols"
-source = "wayland-protocols"
-from = "sid"
-target = "trixie"
-arch = ["all"]
-debian_backports = true
-repology = ["project: wayland-protocols"]
