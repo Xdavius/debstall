@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 root=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)
-recipe_dir="$root/../recipes/packages/debian-fastforward-repo"
-if [[ ! -d $recipe_dir ]]; then
-    printf '%s\n' 'SKIP: the sibling Fast Forward recipe is needed'
+recipe_dir="$root/../makedebpkg-recipes/packages/debian-fastforward-repo"
+if [[ ! -r $recipe_dir/debian-fastforward-repo.pacscript || ! -r $root/apps/makedebpkg/scripts/package-repository.sh ]]; then
+    printf '%s\n' 'SKIP: the legacy Bash builder and Fast Forward Pacscript are needed'
     exit 0
 fi
 source "$root/apps/makedebpkg/scripts/package-repository.sh"

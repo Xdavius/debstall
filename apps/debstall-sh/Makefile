@@ -29,7 +29,7 @@ install: check
 	done
 ifeq ($(INSTALL_CATALOG),yes)
 	@test -e "$(DESTDIR)/usr/share/debstall/repo/debstallrepo" || \
-		printf '%s\n' https://raw.githubusercontent.com/Xdavius/debstall-recipes/main > "$(DESTDIR)/usr/share/debstall/repo/debstallrepo"
+		printf '%s\n' https://raw.githubusercontent.com/Xdavius/makedebpkg-recipes/main > "$(DESTDIR)/usr/share/debstall/repo/debstallrepo"
 	@test -e "$(DESTDIR)/usr/share/debstall/repo/update" || \
 		printf '%s\n' 'Xdavius/debstall main' > "$(DESTDIR)/usr/share/debstall/repo/update"
 endif

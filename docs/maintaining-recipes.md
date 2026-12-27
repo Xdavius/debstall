@@ -2,7 +2,7 @@
 
 ## Lay out the recipe
 
-Use `packages/NAME/NAME.pacscript` for a recipe in the Debstall Recipes
+Use `packages/NAME/NAME.pacscript` for a recipe in the makedebpkg Recipes
 repository. For a split recipe, `NAME` is its `pkgbase`. Keep the `.SRCINFO`
 and companion files beside the pacscript or in subdirectories of that
 recipe.
@@ -11,7 +11,7 @@ In `.debstall-files`, list the relative paths of companion files needed to
 fetch and build the published recipe, one per line. Include patches, source
 descriptors, signing keys, helper sources and files needed by nested
 prerequisite recipes.
-[Mesa manifest](https://github.com/Xdavius/debstall-recipes/blob/main/packages/mesa/.debstall-files)
+[Mesa manifest](https://github.com/Xdavius/makedebpkg-recipes/blob/main/packages/mesa/.debstall-files)
 
 ## Style and source changes
 
@@ -22,7 +22,7 @@ prerequisite recipes.
 
 ## Regenerate and submit
 
-Run these commands from the root of Debstall Recipes after replacing `NAME`
+Run these commands from the root of makedebpkg Recipes after replacing `NAME`
 with the actual recipe name.
 
 ```sh
@@ -34,4 +34,4 @@ Include the pacscript, any changed companion files and their manifest, and
 the resulting changes to `.SRCINFO`, `packagelist` and `srclist` in the same
 revision. Describe the supported suites and architectures you tested when
 submitting the recipe.
-[Debstall Recipes](https://github.com/Xdavius/debstall-recipes)
+[makedebpkg Recipes](https://github.com/Xdavius/makedebpkg-recipes)

@@ -495,7 +495,8 @@ else
         echo
         # Prefer the official Debstall recipes when configured.
         for IDX in "${_LEN[@]}"; do
-            if [[ ${URLLIST[$IDX]} == 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' ]]; then
+            if [[ ${URLLIST[$IDX]} == 'https://raw.githubusercontent.com/Xdavius/makedebpkg-recipes/main' ||
+                  ${URLLIST[$IDX]} == 'https://raw.githubusercontent.com/Xdavius/debstall-recipes/main' ]]; then
                 official_repo_idx=$IDX
                 break
             fi

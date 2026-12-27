@@ -276,7 +276,7 @@ even if the host APT configuration lacks i386. Installing the i386 package
 on the host requires that architecture to be enabled in APT. `-P` selects
 the native build through this route. MangoHud uses the same recipe for both
 architectures and enables dependency detection and co-installation.
-[mangohud.pacscript](https://github.com/Xdavius/debstall-recipes/blob/main/packages/mangohud/mangohud.pacscript)
+[mangohud.pacscript](https://github.com/Xdavius/makedebpkg-recipes/blob/main/packages/mangohud/mangohud.pacscript)
 
 ## Rebuild a Debian source package
 
@@ -340,7 +340,7 @@ within the copied recipe tree. Publish the `.dsc`, patches, and prerequisite
 recipe files through
 [`.debstall-files`](maintaining-recipes.md#lay-out-the-recipe) for Pacscript
 recipes. Mesa now uses a
-[mesa.debscript](https://github.com/Xdavius/debstall-recipes/blob/main/packages/mesa/mesa.debscript)
+[mesa.debscript](https://github.com/Xdavius/makedebpkg-recipes/blob/main/packages/mesa/mesa.debscript)
 to rebuild the Debian Sid source for Debian 13 with a patched toolchain and
 a selected set of runtime binaries. Its patches and prerequisite recipes
 remain alongside the debscript.
@@ -370,7 +370,7 @@ Mesa may still be built in the chroot.
 
 ```sh
 ./makedebpkg --suite trixie --arch amd64 --check \
-  ../recipes/packages/mesa/mesa.debscript
+  ../makedebpkg-recipes/packages/mesa/mesa.debscript
 ```
 
 Add `--with-debs DIRECTORY` to install trusted local `.deb` prerequisites

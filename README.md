@@ -131,7 +131,7 @@ The default suite is `/` for a flat archive.
 
 The builder packages the APT source configuration, its signing key and the
 list of offered packages. Debstall installs that package and handles the menu. The package name must end in `-repo`. The NVIDIA
-recipe in Debstall Recipes is a complete example.
+recipe in makedebpkg Recipes is a complete example.
 
 ## Historical build workflow
 

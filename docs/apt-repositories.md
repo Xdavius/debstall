@@ -12,7 +12,7 @@ choose packages before activating the APT source. Debstall reads temporary,
 signed indexes to populate the menu. Press Enter or choose `0` to install
 only the source. The recipe offers `nvidia-open`, `cuda-drivers`
 and `cuda-toolkit`.
-[NVIDIA recipe](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
+[NVIDIA recipe](https://github.com/Xdavius/makedebpkg-recipes/tree/main/packages/nvidia-repo)
 
 ```sh
 debstall-sh -I nvidia-repo
@@ -81,7 +81,7 @@ through its gettext catalog when a translation is available.
 For example, the NVIDIA archive for Debian 13 can be declared using these Pacscript fields.
 The recipe metadata also declares its version, supported Debian releases and
 architectures.
-[Complete NVIDIA recipe and keyring](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
+[Complete NVIDIA recipe and keyring](https://github.com/Xdavius/makedebpkg-recipes/tree/main/packages/nvidia-repo)
 
 ```bash
 pkgname=nvidia-repo
@@ -110,7 +110,7 @@ including the keyring if the vendor uses separate keys. NVIDIA declares both
 `debian:bookworm` and `debian:trixie`, and selects the corresponding URL and
 key using `CDISTRO`. Increment `pkgver` or `pkgrel` and publish the
 regenerated metadata to make the new revision discoverable.
-[NVIDIA recipe](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
+[NVIDIA recipe](https://github.com/Xdavius/makedebpkg-recipes/tree/main/packages/nvidia-repo)
 
 On the upgraded Debian system, run `debstall-sh -Lu` to check for a newer
 compatible recipe and `debstall-sh -Up` to apply the updates. Debstall updates
@@ -124,7 +124,7 @@ The NVIDIA recipe declares both `conflicts` and `replaces` for the earlier
 `debstall-sh -I nvidia-repo` to replace the bootstrap package and move its
 tracked package selections to the new group. Debstall simulates the APT
 transaction before applying the replacement.
-[NVIDIA recipe](https://github.com/Xdavius/debstall-recipes/tree/main/packages/nvidia-repo)
+[NVIDIA recipe](https://github.com/Xdavius/makedebpkg-recipes/tree/main/packages/nvidia-repo)
 
 ## Fast Forward for Debian 13
 

@@ -63,7 +63,7 @@ function cleanup_qa() {
 }
 
 trap cleanup_qa EXIT INT
-metalink="${METAURL:-github:Xdavius/debstall-recipes}" number="$PRNUM" inst="$PACKAGE"
+metalink="${METAURL:-github:Xdavius/makedebpkg-recipes}" number="$PRNUM" inst="$PACKAGE"
 if [[ -z $number || -z $inst ]]; then
     fancy_message error $"'%s' and '%s' cannot be empty!" "number" "package"
     fancy_message sub $"use the syntax: %b" "-Qa ${GREEN}package${BYellow}#${YELLOW}NUM${NC}(${BPurple}@${PURPLE}metalink${NC})"

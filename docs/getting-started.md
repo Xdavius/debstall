@@ -1,32 +1,10 @@
 # Getting started with Debstall
 
-## Install on Debian 13
+## Maintenance status
 
-Run these commands from a Debian terminal. If your development container
-runs Arch Linux on a Debian host, open a terminal on the Debian host.
-
-```sh
-sudo apt-get update
-sudo apt-get install curl ca-certificates
-base=https://raw.githubusercontent.com/Xdavius
-curl -fL "$base/debstall/main/install.sh" \
-  -o install-debstall.sh
-sudo bash install-debstall.sh
-debstall-sh -V
-```
-
-On a fresh installation, Debstall adds its default recipe catalog. If the
-installer kept an existing catalog list and you need to add the default one,
-run the following command.
-[Debstall Recipes](https://github.com/Xdavius/debstall-recipes)
-
-```sh
-base=https://raw.githubusercontent.com/Xdavius
-debstall-sh -A "$base/debstall-recipes/main"
-```
-
-From a local client checkout, use `sudo bash ./install.sh`. Once installed,
-run the `debstall-sh` commands below as your regular user.
+Installation and updates from this fork are paused. The commands below document
+previously installed versions of Debstall. The recipe catalog now lives in
+[makedebpkg-recipes](https://github.com/Xdavius/makedebpkg-recipes).
 
 ## Find and install a package
 
