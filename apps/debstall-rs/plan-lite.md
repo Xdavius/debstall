@@ -63,9 +63,9 @@ Le [nom de la commande](naming.md) reste à choisir.
   l’état dpkg après application et définir la reprise après interruption.
 - [ ] Mémoriser fournisseur, version ou branche et ensemble de binaires
   sélectionnés. Réutiliser ces choix pour les mises à jour, les retraits et
-  le retour aux paquets Debian. Étudier la migration des métadonnées
-  [champs `X-Debstall-*`](../makedebpkg/plan-lite.md#priorité-1--champs-de-contrôle-x-debstall)
-  et des suffixes historiques avec le moteur.
+  le retour aux paquets Debian. Lire les champs de contrôle
+  [`Makedebpkg-*`](https://github.com/Xdavius/makedebpkg/blob/develop/plan-lite.md#champs-de-contrôle-makedebpkg)
+  pour retrouver la recette d’origine et les dépôts APT requis.
 - [ ] Valider d’abord les erreurs, les annulations et les parcours interactifs
   ou automatisés avec de petites recettes. Pour Mesa, comparer fournisseurs
   APT et reconstruction de sid pour Trixie. Tester le retour à Debian en amd64
