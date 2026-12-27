@@ -8,42 +8,11 @@ See the [Debstall documentation](docs/README.md) for user and recipe guides.
 For development, see the [Rust client plan](apps/debstall-rs/plan-lite.md)
 and the [makedebpkg plan](apps/makedebpkg/plan-lite.md).
 
-## Install on Debian 13
+## Maintenance status
 
-Run these commands in a **Debian** terminal. If you use an Arch Linux Distrobox
-on a Debian host, open a terminal on the Debian host for the installation.
-Use the `main` branch for both Debstall and its recipe repository.
-
-```sh
-sudo apt-get update
-sudo apt-get install -y curl ca-certificates
-curl -fL https://raw.githubusercontent.com/Xdavius/debstall/main/install.sh -o install-debstall.sh
-sudo bash install-debstall.sh
-debstall-sh -V
-debstall-sh -S mesa
-```
-
-A fresh installation adds [Debstall Recipes](https://github.com/Xdavius/debstall-recipes).
-If you already had a recipe list, the installer preserves it. To add Debstall
-Recipes to that list, run:
-
-```sh
-debstall-sh -A https://raw.githubusercontent.com/Xdavius/debstall-recipes/main
-```
-
-To install the code from a checkout you are developing, run `sudo bash ./install.sh`
-from its root. The standalone script downloaded above fetches the published client
-from GitHub. From an installed client, `debstall-sh -U .` applies your local checkout,
-and `debstall-sh -U` follows the configured update channel (`main` by default).
-
-From the client checkout, you can test the normal installation path with the
-small `zlib-probe` recipe checked into this repository:
-
-```sh
-debstall-sh -IP ./tests/fixtures/zlib-probe/zlib-probe.pacscript
-debstall-sh -L
-debstall-sh -R zlib-probe
-```
+The Bash client and the proposed Rust client are on hold in this Pacstall fork.
+Installation and update from this checkout are paused. The documentation below
+describes previously installed versions of the Bash client.
 
 ## Installed recipes and distribution versions
 
